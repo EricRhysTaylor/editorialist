@@ -4,7 +4,15 @@ import { formatRelativeTime } from "../core/RelativeTime";
 import { EditMatrixSlot } from "./EditMatrixSlot";
 import type { EditMatrixSubset } from "./primitives/EditMatrix";
 import { renderPanelHeader } from "./primitives/PanelHeader";
-import { ButtonComponent, DropdownComponent, ItemView, Menu, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
+import { ButtonComponent, DropdownComponent, ItemView, Menu, Notice, TFile, setIcon, type WorkspaceLeaf } from "obsidian";
+import {
+	readReviewedSort,
+	REVIEWED_SORT_KEY,
+	REVIEWED_SORT_LABEL,
+	REVIEWED_SORTS,
+	sortReviewedEntries,
+	type ReviewedSort,
+} from "./panels/ReviewedSort";
 import { formatContributorIdentityLabel } from "../core/ContributorIdentity";
 import { getEffectiveSuggestionStatus, getSuggestionCopyBlocks, getSuggestionReason as getOperationSuggestionReason, isImplicitlyAcceptedSuggestion, isMoveSuggestion } from "../core/OperationSupport";
 import { FORMATTING_CONFLICT_REASON } from "../core/EmphasisCarry";
@@ -556,75 +564,84 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		}
 	}
 
-	// Processed sweeps awaiting review-block cleanup. Its own collapsible group
-	// (the group header carries the caret + count + Clean actions), rendered as
-	// a standalone secondary card below recent reviews.
-	// Scenes already reviewed, in the same rows and story order as Up next, so
-	// the author can walk back as easily as forward: a row reopens the scene's
-	// review to step through what was decided. Scenes whose blocks are still in
-	// the note keep their Clean action.
+	// Scenes already reviewed, in the same rows as Up next, so the author can
+	// walk back as easily as forward: a row reopens the scene's review to step
+	// through what was decided. Scenes whose blocks are still in the note keep
+	// their Clean action. A collapsible card; its header carries the caret, the
+	// sort and the count. The list reads in narrative order, like Up next, or
+	// by the scene note's last change, as the author chooses.
 	private renderReviewedScenesCard(reviewed: ReviewStateIndexEntry[]): void {
 		const card = this.contentEl.createDiv({ cls: "editorialist-panel__review-state" });
-		this.renderReviewStateGroup(card, "Reviewed", reviewed, true, this.reviewStateProcessedExpanded, true);
-	}
+		const group = card.createDiv({ cls: "editorialist-panel__review-state-group" });
+		const isOpen = this.reviewStateProcessedExpanded;
+		const sort = this.getReviewedSort();
 
-	private renderReviewStateGroup(
-		parent: HTMLElement,
-		label: string,
-		entries: ReviewStateIndexEntry[],
-		showCleanAction: boolean,
-		expanded: boolean = true,
-		renderGroupHeader: boolean = true,
-	): void {
-		const group = parent.createDiv({ cls: "editorialist-panel__review-state-group" });
-		const isCollapsible = showCleanAction;
-		// Force the group open when its header isn't drawn — there'd be no way
-		// to expand it back.
-		const isOpen = !isCollapsible || expanded || !renderGroupHeader;
-
-		if (renderGroupHeader) {
-			const groupHeader = group.createDiv({
-				cls: `editorialist-panel__review-state-group-header${isCollapsible ? " editorialist-panel__review-state-group-header--collapsible" : ""}`,
+		const groupHeader = group.createDiv({
+			cls: "editorialist-panel__review-state-group-header editorialist-panel__review-state-group-header--collapsible",
+		});
+		const caret = groupHeader.createSpan({ cls: "editorialist-panel__review-state-group-caret" });
+		setIcon(caret, isOpen ? "chevron-down" : "chevron-right");
+		this.bindImmediateAction(groupHeader, () => {
+			this.reviewStateProcessedExpanded = !this.reviewStateProcessedExpanded;
+			this.render();
+		});
+		groupHeader.createSpan({ cls: "editorialist-panel__review-state-group-label", text: "Reviewed" });
+		// The sort sits in the header only while the list is showing; it is a
+		// button of its own, so choosing it never folds the list.
+		if (isOpen && reviewed.length > 1) {
+			const sortButton = groupHeader.createEl("button", {
+				cls: "editorialist-panel__review-state-sort",
+				attr: { type: "button", "aria-haspopup": "menu" },
 			});
-
-			if (isCollapsible) {
-				const caret = groupHeader.createSpan({ cls: "editorialist-panel__review-state-group-caret" });
-				setIcon(caret, isOpen ? "chevron-down" : "chevron-right");
-				this.bindImmediateAction(groupHeader, () => {
-					this.reviewStateProcessedExpanded = !this.reviewStateProcessedExpanded;
-					this.render();
-				});
-			}
-
-			groupHeader.createSpan({
-				cls: "editorialist-panel__review-state-group-label",
-				text: label,
-			});
-			groupHeader.createSpan({
-				cls: "editorialist-panel__review-state-group-count",
-				text: `${entries.length}`,
+			setAccessibleLabel(sortButton, `Sort reviewed scenes: ${REVIEWED_SORT_LABEL[sort]}`);
+			sortButton.createSpan({ text: REVIEWED_SORT_LABEL[sort] });
+			setIcon(sortButton.createSpan({ cls: "editorialist-panel__review-state-sort-icon" }), "chevron-down");
+			bindMenuAction(sortButton, () => {
+				const menu = new Menu();
+				for (const option of REVIEWED_SORTS) {
+					menu.addItem((item) =>
+						item
+							.setTitle(REVIEWED_SORT_LABEL[option])
+							.setChecked(option === sort)
+							.onClick(() => {
+								if (option === sort) return;
+								this.app.saveLocalStorage(REVIEWED_SORT_KEY, option);
+								this.render();
+							}),
+					);
+				}
+				const rect = sortButton.getBoundingClientRect();
+				menu.showAtPosition({ x: rect.left, y: rect.bottom }, sortButton.ownerDocument);
 			});
 		}
+		groupHeader.createSpan({ cls: "editorialist-panel__review-state-group-count", text: `${reviewed.length}` });
 
 		if (!isOpen) {
 			return;
 		}
 
 		const list = group.createDiv({ cls: "editorialist-panel__review-state-list" });
-
-		// Narrative order: ascending scene number so the author works the
-		// batches in story order. Notes without a scene number sort after
-		// numbered ones, alphabetically by title.
-		const sorted = [...entries].sort(compareReviewStateEntriesByNarrativeOrder);
-		for (const entry of sorted) {
-			this.renderReviewStateRow(list, entry, showCleanAction);
+		for (const entry of sortReviewedEntries(reviewed, sort, (path) => this.noteEditedAt(path))) {
+			this.renderReviewStateRow(list, entry, true, sort === "edited" ? this.noteEditedAt(entry.notePath) : null);
 		}
 	}
 
+	private getReviewedSort(): ReviewedSort {
+		return readReviewedSort(this.app.loadLocalStorage(REVIEWED_SORT_KEY));
+	}
+
+	/** When the scene note last changed; 0 for a note that is gone. */
+	private noteEditedAt(notePath: string): number {
+		const file = this.app.vault.getAbstractFileByPath(notePath);
+		return file instanceof TFile ? file.stat.mtime : 0;
+	}
+
+	/** `editedAt`, when given, replaces the cleaned time: the list is sorted by it. */
 	private renderReviewStateRow(
 		parent: HTMLElement,
 		entry: ReviewStateIndexEntry,
 		showCleanAction: boolean,
+		editedAt: number | null = null,
 	): void {
 		const row = parent.createDiv({ cls: "editorialist-panel__review-state-row" });
 
@@ -659,7 +676,12 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		if (entry.processedCount > 0) {
 			metaParts.push(`${entry.processedCount} reviewed`);
 		}
-		if (entry.cleaned) {
+		// Sorted by last edit, the row gives that time alone: "cleaned" beside it
+		// cut the scene's title short in a narrow sidebar, and a scene still
+		// holding its blocks keeps its Clean button, so the two stay apart.
+		if (editedAt !== null) {
+			if (editedAt > 0) metaParts.push(`edited ${formatRelativeTime(editedAt)}`);
+		} else if (entry.cleaned) {
 			metaParts.push(`cleaned ${formatRelativeTime(entry.lastUpdated)}`);
 		}
 		if (metaParts.length > 0) {
