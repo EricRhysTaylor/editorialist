@@ -395,10 +395,14 @@
 	box-shadow: none;
 }
 
+/* No fill here. On a real button Obsidian's own fill outranks the resting
+   one above, so a hover fill from this rule sat darker than the button at
+   rest: Obsidian's hover highlight came on, then the button faded back to
+   its resting look. Obsidian's hover fill is left to show; the close
+   control, which is not a button, sets its own below. */
 .ert-btn--flat:hover:not(:disabled),
 .ert-btn--flat:focus-visible {
 	border-color: color-mix(in srgb, var(--background-modifier-border) 94%, transparent);
-	background: color-mix(in srgb, var(--background-secondary) 82%, var(--background-primary) 18%);
 	box-shadow: none;
 }
 

@@ -1,4 +1,4 @@
-import { setAccessibleLabel } from "./primitives/AccessibleLabel";
+import { setAccessibleLabel, setIconLabel } from "./primitives/AccessibleLabel";
 import { t } from "../i18n";
 import { ButtonComponent, setIcon } from "obsidian";
 import type EditorialistPlugin from "../main";
@@ -211,10 +211,10 @@ export function createReviewToolbarElement(
 		renderMetaSegment(meta, state.currentIndexLabel);
 
 		const actions = toolbar.createDiv({ cls: "editorialist-toolbar__actions" });
-		buildButton(actions, tracker, t("toolbar.previous"), "arrow-left", () => {
+		buildButton(actions, tracker, t("toolbar.previousChange"), "arrow-left", () => {
 			void plugin.reviewActions.selectPreviousAppliedReviewChange();
 		}, false);
-		buildButton(actions, tracker, t("toolbar.next"), "arrow-right", () => {
+		buildButton(actions, tracker, t("toolbar.nextChange"), "arrow-right", () => {
 			void plugin.reviewActions.selectNextAppliedReviewChange();
 		}, false);
 		if (state.canUndo) {
@@ -239,10 +239,10 @@ export function createReviewToolbarElement(
 		renderMetaSegment(meta, state.currentIndexLabel);
 
 		const actions = toolbar.createDiv({ cls: "editorialist-toolbar__actions" });
-		buildButton(actions, tracker, t("toolbar.previous"), "arrow-left", () => {
+		buildButton(actions, tracker, t("toolbar.previousChange"), "arrow-left", () => {
 			void plugin.reviewActions.selectPreviousAcceptedSuggestion();
 		}, !state.canPrevious);
-		buildButton(actions, tracker, t("toolbar.next"), "arrow-right", () => {
+		buildButton(actions, tracker, t("toolbar.nextChange"), "arrow-right", () => {
 			void plugin.reviewActions.selectNextAcceptedSuggestion();
 		}, !state.canNext);
 		if (state.canUndo) {
@@ -312,7 +312,7 @@ export function createReviewToolbarElement(
 		markAsNonEditorSurface(action);
 
 		const actions = toolbar.createDiv({ cls: "editorialist-toolbar__actions" });
-		buildButton(actions, tracker, t("toolbar.previous"), "arrow-left", () => {
+		buildButton(actions, tracker, t("toolbar.previousPendingEdit"), "arrow-left", () => {
 			void plugin.pendingEdits.selectPreviousPendingEditSegment();
 		}, !state.canPrevious);
 		buildButton(
@@ -379,10 +379,10 @@ export function createReviewToolbarElement(
 		}
 
 		const actions = toolbar.createDiv({ cls: "editorialist-toolbar__actions" });
-		buildButton(actions, tracker, t("toolbar.previous"), "arrow-left", () => {
+		buildButton(actions, tracker, t("toolbar.previousChange"), "arrow-left", () => {
 			void plugin.reviewActions.selectPreviousCompletedReviewSuggestion();
 		}, !state.canPrevious);
-		buildButton(actions, tracker, t("toolbar.next"), "arrow-right", () => {
+		buildButton(actions, tracker, t("toolbar.nextChange"), "arrow-right", () => {
 			void plugin.reviewActions.selectNextCompletedReviewSuggestion();
 		}, !state.canNext);
 		if (state.canUndo) {
@@ -636,7 +636,7 @@ function buildFlatIconButton(
 	});
 	button.setAttribute("role", "button");
 	button.setAttribute("tabindex", "0");
-	setAccessibleLabel(button, label);
+	setIconLabel(button, label);
 	markAsNonEditorSurface(button);
 	const iconEl = button.createSpan({ cls: "ert-toolbar-close__icon" });
 	markAsNonEditorSurface(iconEl);
@@ -706,7 +706,9 @@ function buildButton(	parent: HTMLElement,
 		const activeAlternateAction = getActiveAlternateAction(state);
 		const nextLabel = activeAlternateAction?.label ?? label;
 		const nextIcon = activeAlternateAction?.icon ?? icon;
-		setAccessibleLabel(button.buttonEl, nextLabel);
+		// An icon alone: it says what it does on hover, and what a held
+		// modifier turns it into.
+		setIconLabel(button.buttonEl, nextLabel);
 		button.buttonEl.setAttribute("data-editorialist-modifier-mode", activeAlternateAction?.kind ?? "default");
 		setIcon(iconEl, nextIcon);
 	};
