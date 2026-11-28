@@ -338,6 +338,7 @@ export default class EditorialistPlugin extends Plugin {
 		app: this.app,
 		getImportEngine: () => this.importEngine,
 		isReviewTargetPath: (path) => this.isManuscriptTargetPath(path),
+		getReviewTargetKey: () => manuscriptScopeKey(this.getActiveBookScopeInfo()),
 		getActiveNoteContext: () => this.getActiveNoteContext(),
 		getReviewNoteContext: () => this.getReviewNoteContext(),
 		getNoteContextByPath: (filePath) => this.getNoteContextByPath(filePath),

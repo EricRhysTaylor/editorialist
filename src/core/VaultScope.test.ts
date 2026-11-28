@@ -105,6 +105,29 @@ describe("isSceneNoteForScope", () => {
 		expect(isSceneNoteForScope(appWith({}), file, structured, "")).toBe(false);
 	});
 
+	// Obsidian holds nothing for a note for a few milliseconds after a write.
+	it("keeps a scene a scene while Obsidian reads it again after a write", () => {
+		const file = fileAt("Book 1/27 Shail Grounded.md");
+		let indexed = true;
+		const app = {
+			metadataCache: { getFileCache: () => (indexed ? { frontmatter: { Class: "Scene" } } : null) },
+		} as unknown as App;
+		expect(isSceneNoteForScope(app, file, structured, "")).toBe(true);
+		indexed = false;
+		expect(isSceneNoteForScope(app, file, structured, "")).toBe(true);
+	});
+
+	it("takes the new class once Obsidian has read the note again", () => {
+		const file = fileAt("Book 1/27 Shail Grounded.md");
+		let cls = "Scene";
+		const app = {
+			metadataCache: { getFileCache: () => ({ frontmatter: { Class: cls } }) },
+		} as unknown as App;
+		expect(isSceneNoteForScope(app, file, structured, "")).toBe(true);
+		cls = "Beat";
+		expect(isSceneNoteForScope(app, file, structured, "")).toBe(false);
+	});
+
 	it("accepts an unclassified note in an unstructured scope", () => {
 		// Non-Radial-Timeline vaults have no Class frontmatter at all. Requiring
 		// it unconditionally would disable the feature for those vaults.

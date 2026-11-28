@@ -62,9 +62,22 @@ export function isPathInFolderScope(filePath: string, scopeRoot: string): boolea
 // imports this module, and would be a cycle.
 export const CUT_FOLDER_NAME = "Cut";
 
+// Obsidian holds nothing for a note for a few milliseconds after every write,
+// while it reads the note again. The note's class has not gone anywhere in that
+// time, so the class last read answers until the new reading arrives. Without
+// it a scene Editorialist had just written was briefly no scene of its book:
+// cleaning a batch stopped after its first scene, and the scan that follows a
+// cleanup skipped the scene written last and kept it on the batch.
+const lastClassValues = new WeakMap<TFile, string[]>();
+
 function classValuesFor(app: App, file: TFile): string[] {
-	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-	return getFrontmatterStringValues(frontmatter, ["class", "Class", "classes", "Classes"]);
+	const cache = app.metadataCache.getFileCache(file);
+	if (!cache) {
+		return lastClassValues.get(file) ?? [];
+	}
+	const values = getFrontmatterStringValues(cache.frontmatter, ["class", "Class", "classes", "Classes"]);
+	lastClassValues.set(file, values);
+	return values;
 }
 
 export function isSceneClassFile(app: App, file: TFile): boolean {

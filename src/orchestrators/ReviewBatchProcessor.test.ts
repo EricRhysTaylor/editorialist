@@ -317,19 +317,38 @@ describe("ReviewBatchProcessor.cleanupReviewBatch", () => {
 		expect(calls).toEqual([]);
 	});
 
-	it("stops cleanup if a later note leaves the target during the operation", async () => {
+	it("stops cleanup if the target changes during the operation", async () => {
 		const note = "Prose.\n```editorialist-review\nImportedBy: Editorialist\nBatchId: b1\n=== EDIT ===\nReviewer: Editor\n```";
-		let targetChanged = false;
+		let targetKey = "book-1";
 		const writeSecond = vi.fn();
 		const { host, calls } = makeHost({
 			getSweepRegistryEntry: () => ({ importedNotePaths: ["A.md", "B.md"] }) as never,
-			isReviewTargetPath: () => !targetChanged,
-			getNoteContextByPath: (path) => ({ filePath: path, view: { editor: { getValue: () => note, setValue: path === "A.md" ? () => { targetChanged = true; } : writeSecond } } }) as never,
+			isReviewTargetPath: () => true,
+			getReviewTargetKey: () => targetKey,
+			getNoteContextByPath: (path) => ({ filePath: path, view: { editor: { getValue: () => note, setValue: path === "A.md" ? () => { targetKey = "book-2"; } : writeSecond } } }) as never,
 		});
 		const outcome = await new ReviewBatchProcessor(host).cleanupReviewBatch("b1");
 		expect(writeSecond).not.toHaveBeenCalled();
 		expect(outcome).toMatchObject({ removedCount: 1, skipped: true });
 		expect(calls).not.toContain("updateSweepRegistry");
+	});
+
+	// Obsidian holds no properties for a note for a few milliseconds after a
+	// write, so a scene the run has just cleaned reads as outside a Radial
+	// Timeline book. That is the run's own write, not a changed target.
+	it("cleans every scene though a scene it just wrote briefly reads as outside the target", async () => {
+		const note = "Prose.\n```editorialist-review\nImportedBy: Editorialist\nBatchId: b1\n=== EDIT ===\nReviewer: Editor\n```";
+		const written = new Set<string>();
+		const { host, calls } = makeHost({
+			getSweepRegistryEntry: () => ({ importedNotePaths: ["A.md", "B.md", "C.md"] }) as never,
+			isReviewTargetPath: (path) => !written.has(path),
+			getReviewTargetKey: () => "book-1",
+			getNoteContextByPath: (path) => ({ filePath: path, view: { editor: { getValue: () => note, setValue: () => { written.add(path); } } } }) as never,
+		});
+		const outcome = await new ReviewBatchProcessor(host).cleanupReviewBatch("b1");
+		expect([...written]).toEqual(["A.md", "B.md", "C.md"]);
+		expect(outcome).toEqual({ removedCount: 3, skippedUnfencedCount: 0 });
+		expect(calls).toContain("updateSweepRegistry");
 	});
 	it("marks cleaned, clears the matching guided sweep, syncs and resyncs", async () => {
 		const { host, calls } = makeHost({

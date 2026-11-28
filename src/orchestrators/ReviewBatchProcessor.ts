@@ -49,6 +49,8 @@ export interface ReviewBatchProcessorHost {
 	readonly app: App;
 	getImportEngine(): ImportEngine;
 	isReviewTargetPath?(path: string): boolean;
+	/** Changes when the manuscript target does, and at no other time. */
+	getReviewTargetKey?(): string;
 	getActiveNoteContext(): BatchNoteContext | null;
 	getReviewNoteContext(): BatchNoteContext | null;
 	getNoteContextByPath(filePath: string): BatchNoteContext | null;
@@ -552,7 +554,14 @@ export class ReviewBatchProcessor {
 		let removedCount = 0;
 		let skippedUnfencedCount = 0;
 		let skipped = false;
-		const targetChanged = (): boolean => Boolean(this.host.isReviewTargetPath && entry.importedNotePaths.some((path) => !this.host.isReviewTargetPath!(path)));
+		// The notes were checked against the target above. From here the only
+		// question is whether the target itself changed, so it is asked of the
+		// target. Asking each note again stopped the run by itself: Obsidian
+		// holds no properties for a note for a few milliseconds after a write,
+		// a Radial Timeline book reads Class from them, and the scene this run
+		// had just cleaned read as outside the book.
+		const targetKey = this.host.getReviewTargetKey?.();
+		const targetChanged = (): boolean => this.host.getReviewTargetKey?.() !== targetKey;
 		for (const notePath of entry.importedNotePaths) {
 			if (targetChanged()) { skipped = true; break; }
 			const context = this.host.getNoteContextByPath(notePath);
