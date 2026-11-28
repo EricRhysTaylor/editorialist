@@ -32,7 +32,8 @@ export class ToolbarOverlayController {
 	private editorView: EditorView | null = null;
 	private frameId: number | null = null;
 	private height = 0;
-	private lastPosition: { hidden: boolean; left: string; top: string } | null = null;
+	// What the element holds now: null where no place has been written to it.
+	private lastPosition: { hidden: boolean; left: string | null; top: string | null } | null = null;
 	private state: ToolbarState | null = null;
 	private dismissedSignature: string | null = null;
 
@@ -201,13 +202,19 @@ export class ToolbarOverlayController {
 		if (this.lastPosition?.hidden !== nextPosition.hidden) {
 			this.el.classList.toggle("is-hidden", nextPosition.hidden);
 		}
-		if (!nextPosition.hidden) {
-			if (this.lastPosition?.left !== nextPosition.left) {
-				this.el.style.setProperty("--editorialist-toolbar-overlay-left", nextPosition.left);
-			}
-			if (this.lastPosition?.top !== nextPosition.top) {
-				this.el.style.setProperty("--editorialist-toolbar-overlay-top", nextPosition.top);
-			}
+		// A hidden toolbar is given no place, so the place it holds is the one
+		// it held before. Recording the unwritten place as held left a toolbar
+		// built while its passage was out of view with no left position once
+		// the passage scrolled in, and it showed in the window's corner.
+		if (nextPosition.hidden) {
+			this.lastPosition = { hidden: true, left: this.lastPosition?.left ?? null, top: this.lastPosition?.top ?? null };
+			return;
+		}
+		if (this.lastPosition?.left !== nextPosition.left) {
+			this.el.style.setProperty("--editorialist-toolbar-overlay-left", nextPosition.left);
+		}
+		if (this.lastPosition?.top !== nextPosition.top) {
+			this.el.style.setProperty("--editorialist-toolbar-overlay-top", nextPosition.top);
 		}
 		this.lastPosition = nextPosition;
 	}

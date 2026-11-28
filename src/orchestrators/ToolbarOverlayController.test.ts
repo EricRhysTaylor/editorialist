@@ -138,6 +138,31 @@ describe("ToolbarOverlayController", () => {
 		expect(appended).toBe(2);
 	});
 
+	// Built while its passage is out of view, the toolbar is given no place.
+	// Once the passage scrolls in it needs both, or it shows in the window's corner.
+	it("places a toolbar that was built while its passage was out of view", () => {
+		let passageTop = 500; // below the 200-high editor
+		let el: HTMLElement | null = null;
+		const controller = new ToolbarOverlayController({
+			getActiveHighlightRange: () => ({ start: 1, end: 5 }),
+			getSelectedSuggestionId: () => "s1",
+			createToolbarElement: () => (el = fakeToolbarEl()),
+		});
+		const editorView = { ...(fakeEditorView() as object), coordsAtPos: () => ({ top: passageTop, bottom: passageTop + 10 }) } as never;
+		controller.sync(editorView, { mode: "review" } as ToolbarState, { start: 1, end: 5 });
+		rafCallbacks[0]?.();
+		const setProperty = vi.mocked(el!.style.setProperty);
+		expect(setProperty).not.toHaveBeenCalled();
+
+		passageTop = 120;
+		controller.scheduleReposition();
+		rafCallbacks[1]?.();
+		expect(setProperty.mock.calls.map(([name]) => name).sort()).toEqual([
+			"--editorialist-toolbar-overlay-left",
+			"--editorialist-toolbar-overlay-top",
+		]);
+	});
+
 	it("handleResize() measures and schedules without throwing when idle", () => {
 		const { controller } = makeController();
 		expect(() => controller.handleResize()).not.toThrow();
