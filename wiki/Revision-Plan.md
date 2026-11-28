@@ -2,7 +2,7 @@ The **Schedule** section of [Editor Engagement](Editor-Engagement) brings person
 
 This page retains the scheduling reference and its original URL for existing links. For vault-wide personal writing goals, use [Author Planner](Author-Planner).
 
-<p align="center"><img src="images/panel-revision-plan.png" alt="Schedule tab of an editor engagement: Queue and Days, then Your days, the book's days as squares with the days due ringed, 11 sessions planned and the Fill my days button" width="460"></p>
+<p align="center"><img src="images/panel-revision-plan.png" alt="Schedule tab of an editor engagement: Queue and Days, then Your days from Nov 16 to Jan 3 with the line This week, 6.5 h done, 8.3 of 12 h planned. Last week's days are shaded by the sessions done, a thin bar sits over each day of this week, today is ringed, days due have amber rings, the editor's start has a red ring and the weeks with the editor are purple. 10 sessions planned and the Fill my days button are at the bottom" width="460"></p>
 
 ## Progress across the book
 

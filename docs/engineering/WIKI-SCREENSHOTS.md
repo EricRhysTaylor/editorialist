@@ -371,17 +371,20 @@ Nov 16 to Dec 11 (one on Nov 19 left undone), and four made-up export files in
 `Exports/`. The day of the capture is Saturday, Nov 28. No Author-vault content
 was used.
 
-The release notes for 3.6.0 use all three. The wiki does not show them yet.
+The release notes for 3.6.0 use all three, from commit `d339026`.
 
 - `schedule-calendar.png` (new) — the engagement's Schedule tab from the panel
   header through the Your days card (460 × 556 CSS px): last week, the day
   segments above this week, today ringed, and the weeks ahead. Rounded at 24.
-  `panel-revision-plan.png`, the wiki's picture of the same tab, still shows
-  the calendar as it was in 3.5.
+  After the release it replaced `panel-revision-plan.png`, the wiki's picture
+  of the same tab, under that name (same framing; 920 × 1112). The release
+  notes keep loading it from `d339026`.
 - `record-sending-recent-exports.png` (new) — the Record sending window for
   Series overview, cropped on its own border (560 × 676 CSS px), with three
   files under Recent exports. Focus was cleared first. Rounded at 44 to match
-  the window's corners.
+  the window's corners. Shown at 520 on Editor Engagement, under Record sending
+  a document.
 - `editor-dialog.png` (new) — the window the editor's name opens, cropped on
-  its own border (560 × 373 CSS px). Rounded at 44.
+  its own border (560 × 373 CSS px). Rounded at 44. Shown at 520 on Editor
+  Engagement, under Create an engagement.
 
