@@ -358,3 +358,30 @@ settings image.
   the due date", After the due date and Past the early completion date.
   1226 × 2202, 2x, dark, rounded at 24 px; the release notes for 3.5.1 use it.
 
+## 3.6.0 release pictures — November 28, 2026
+
+Captured from main at `ac90fab` in a separate Obsidian 1.15.1 with its own
+profile, driven and captured through its debugging port, so no pointer is in
+any image. Dark theme, page zoom 100%, 2x device scale, 460 CSS-pixel right
+sidebar. The vault is made up: `Demo Vaults/Testing Vaults/2026-11-28
+Editorialist 3.6.0 screenshots`, built from the 3.5.1 vault. Morgan Lee's
+developmental edit starts Dec 14, with a query letter, series overview,
+synopsis and manuscript, two hours set aside Monday to Saturday, sessions from
+Nov 16 to Dec 11 (one on Nov 19 left undone), and four made-up export files in
+`Exports/`. The day of the capture is Saturday, Nov 28. No Author-vault content
+was used.
+
+The release notes for 3.6.0 use all three. The wiki does not show them yet.
+
+- `schedule-calendar.png` (new) — the engagement's Schedule tab from the panel
+  header through the Your days card (460 × 556 CSS px): last week, the day
+  segments above this week, today ringed, and the weeks ahead. Rounded at 24.
+  `panel-revision-plan.png`, the wiki's picture of the same tab, still shows
+  the calendar as it was in 3.5.
+- `record-sending-recent-exports.png` (new) — the Record sending window for
+  Series overview, cropped on its own border (560 × 676 CSS px), with three
+  files under Recent exports. Focus was cleared first. Rounded at 44 to match
+  the window's corners.
+- `editor-dialog.png` (new) — the window the editor's name opens, cropped on
+  its own border (560 × 373 CSS px). Rounded at 44.
+
