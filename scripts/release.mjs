@@ -35,6 +35,7 @@ const ROOT = process.cwd();
 const MANIFEST = path.join(ROOT, "manifest.json");
 const VERSIONS = path.join(ROOT, "versions.json");
 const PKG = path.join(ROOT, "package.json");
+const LOCK = path.join(ROOT, "package-lock.json");
 const REPO_URL = "https://github.com/EricRhysTaylor/Editorialist";
 
 function run(command, description, { silent = false, allowFail = false } = {}) {
@@ -401,10 +402,18 @@ async function startRelease(bumpArg, { notesFile = null, title = null } = {}) {
 	writeJSON(PKG, pkg);
 	console.log(`\n→ Synced manifest.json, versions.json, package.json to ${targetVersion}`);
 
-	// 3. Sync package-lock.json to the bumped version and rebuild so the
-	// bundled manifest pickup is correct. main.js is gitignored — CI builds
-	// the release asset from the tag.
-	run("npm install --package-lock-only --ignore-scripts", "Syncing package-lock.json");
+	// 3. Set package-lock.json's own version and rebuild so the bundled
+	// manifest pickup is correct. main.js is gitignored — CI builds the
+	// release asset from the tag. The lockfile's two version lines are set
+	// here, not by `npm install --package-lock-only`: that rewrites the whole
+	// file by the rules of whichever npm is on this machine. For 3.6.0, npm 11
+	// dropped the optional peer entries that the npm 10 in CI's Node 22
+	// requires, and the release build stopped at `npm ci`.
+	const lock = readJSON(LOCK);
+	lock.version = targetVersion;
+	lock.packages[""].version = targetVersion;
+	writeJSON(LOCK, lock);
+	console.log(`→ Set package-lock.json to ${targetVersion}`);
 	run("node esbuild.config.mjs production", `Rebuilding production bundle for ${targetVersion}`);
 
 	// 4. Commit, tag (bare version — no "v" prefix), push.
