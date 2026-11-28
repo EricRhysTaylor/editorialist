@@ -65,13 +65,16 @@ npm run release:check    # check + tests + css-drift + build
 npm run release -- patch # bump, rebuild, commit, tag, PUSH, open a draft GitHub Release
 npm run release -- patch --notes <file> --title "<title>"  # same, with the notes and title on the draft from the start
 npm run release          # finish: CI build + asset upload + publish + download check (one y)
+npm run publish-wiki     # mirror wiki/ over the public wiki, then redeploy the docs site
 npm run backup           # commits everything and PUSHES main — Eric's tool, never an agent's
 ```
 
 `npm run build` produces the plugin without machine-specific filesystem writes.
 `npm run build:dev` then copies it to the configured local vaults and stops there.
 Neither command runs the hourly auto-backup. The only scripts that push are `release`
-and `backup`, and both are Eric's to run.
+and `backup`. `backup` is Eric's alone. `release` and `publish-wiki` are run by the
+agent, one stage at a time with Eric's yes (see "Releases and the wiki: the agent
+runs them, Eric authorizes each stage" below).
 
 The compliance script (`scripts/obsidian-compliance.mjs`) runs on every build
 and `check`, so submission blockers are caught before a commit ever lands.
@@ -95,6 +98,30 @@ The rules around that:
   reporting delivery complete. Never force-push or include unrelated local files.
 - **Releases remain separate.** Do not run `npm run release` or `npm run backup`
   for routine delivery; use the normal build and `git push origin main`.
+
+## Releases and the wiki: the agent runs them, Eric authorizes each stage
+
+Eric's instruction, November 28, 2026: run releases the way Radial Timeline's
+agents do. The agent runs every command; Eric only says yes at each stage. The
+same holds for publishing the wiki. Ask each time with a dedicated question
+(AskUserQuestion), never as a line inside a report, and run a stage only after
+his yes to that stage.
+
+1. **Version and notes.** Ask him to approve the version (say why it is a patch,
+   minor or major release) and the draft notes, with a link he can open on his
+   phone. Then run `npm run release -- <bump> --notes <file> --title "<title>"`.
+   This bumps, tags, pushes and creates the GitHub draft.
+2. **Publish.** Ask him to authorize publishing, with the draft's link. Then run
+   `npm run release` (no arguments). It builds on GitHub, attaches the three
+   files, publishes and checks the downloads.
+3. **Wiki.** When `wiki/` changed, ask him to authorize publishing it, naming the
+   pages and pictures that change. Then run `npm run publish-wiki`. It mirrors
+   `wiki/` over the public wiki and starts the docs site's redeploy.
+
+If a stage fails, fix the cause and ask before anything that rewrites what is
+already public, such as moving a pushed tag. A draft left unpublished is the
+costly failure: `main`'s manifest already names the new version, so installs and
+updates from GitHub cannot find its files until the release is public.
 - **`npm run check` must pass before you commit.** It is the gate that keeps
   submission blockers out of the history — see Build / check / release above.
 - **One commit per coherent change**, with a message that explains *why* the
