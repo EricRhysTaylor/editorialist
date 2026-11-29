@@ -155,6 +155,15 @@ import {
 } from "./orchestrators/SessionOrchestrator";
 import { ReviewActionsOrchestrator } from "./orchestrators/ReviewActionsOrchestrator";
 
+// Obsidian's settings modal is not in the public API typings.
+type AppWithSettings = App & {
+	setting?: {
+		open: () => void;
+		openTabById?: (id: string) => void;
+		close?: () => void;
+	};
+};
+
 interface OffsetRange {
 	end: number;
 	start: number;
@@ -1503,23 +1512,14 @@ export default class EditorialistPlugin extends Plugin {
 	// Opens Editorialist's settings, on the given tab when one is named.
 	openSettings(tab?: SettingsTabId): void {
 		if (tab) this.settingTab?.selectTab(tab);
-		const appWithSettings = this.app as App & {
-			setting?: {
-				open: () => void;
-				openTabById?: (id: string) => void;
-			};
-		};
+		const appWithSettings = this.app as AppWithSettings;
 
 		appWithSettings.setting?.open();
 		appWithSettings.setting?.openTabById?.(this.manifest.id);
 	}
 
 	private closeSettingsModal(): void {
-		const appWithSettings = this.app as App & {
-			setting?: {
-				close?: () => void;
-			};
-		};
+		const appWithSettings = this.app as AppWithSettings;
 		appWithSettings.setting?.close?.();
 	}
 
