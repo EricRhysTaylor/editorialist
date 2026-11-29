@@ -51,15 +51,19 @@ A document's tasks sit inside it, under its title. Add one with the list icon in
 
 ### Record sending a document
 
-Every document says whether it has gone to your editor: its line gives the day it was sent, and inside it reads **Not sent yet**, or lists each send with its date and file. A document's details include **Sent to** your editor **on** and **File you sent**, right beside its working document and word limit. The same fields appear in the form of every task for that document, so finishing the last task and recording the send happen in one place. **Record sending…** in an unsent document opens the document's details at the send date.
+Every document says whether it has gone to your editor. Its line gives the day it was sent. Inside, it reads **Not sent yet**, or lists each send with its date and file.
 
-Mark the last open task of an unsent document done, and Editorialist asks whether you've sent it to your editor. **Mark done and record sending** opens the send fields and records both together. **Just mark the task done** leaves the document reading **Ready to send** with its due date.
+Click **Record sending…** in an unsent document. A small window asks two things: the day you sent it, which starts at today, and the file you sent. Click **Record send** to save.
 
-Enter the day you sent it and the file you actually sent, which is usually not the working note but the Word file or PDF made from it. Under **File you sent**, **Recent exports** offers up to three Word, PDF and similar files from your vault changed in the last 30 days, with files named like the document first. Click one to choose it, pick another file from your vault, or use **Choose file…** to bring one in from your computer. Editorialist keeps a copy of the file as it was, so later changes to it don't change what you sent. The copy goes in **Editorialist/Engagement history**, and for a file from your vault you can untick **Keep a copy of this file as it is now**. The file icon on the send opens the copy in Word or whichever app opens it.
+The file you sent is usually not your working document but the Word file or PDF made from it. Under **File you sent**, **Recent exports** shows up to three Word, PDF and similar files from your vault changed in the last 30 days, newest first. Click one to choose it, or type the name of another file in your vault. **From computer…** brings in a file from outside your vault. The file you choose then shows in the field, and the **×** beside it removes it.
 
-<p align="center"><img src="images/record-sending-recent-exports.png" alt="The Record sending window for Series overview. Under File you sent, Recent exports offers three files as buttons: Series overview Nov 27.docx, Series overview Nov 20.pdf and Synopsis Nov 24.docx, each with its date. Save and Cancel are at the bottom" width="520"></p>
+<p align="center"><img src="images/record-sending-recent-exports.png" alt="The Record sending window for Series overview. The date reads 11/28/2026. Under File you sent, the field shows Series overview Nov 27.docx, from your vault. Below it, Recent exports offers Series overview Nov 27.docx, Synopsis Nov 24.docx and Series overview Nov 20.pdf, each with its date, and From computer. A line says a copy is kept in Editorialist/Engagement history. Record send and Cancel are at the bottom" width="480"></p>
 
-Sent a revised version? **Record another send…** under a document's sends adds a new one and keeps the earlier ones. **Take back this send** in a document's details removes the latest send when you save, for one recorded by mistake; its kept copy stays in your vault. A send is your record of what you did; it does not confirm that your editor received it.
+Editorialist keeps a copy of the file as it was in **Editorialist/Engagement history**, so later changes to the file don't change what you sent. The file icon on the send opens that copy in Word or whichever app opens it.
+
+Mark the last open task of an unsent document done, and Editorialist asks whether you've sent it to your editor. **Mark done and record sending** opens the same window and saves both together. **Just mark the task done** leaves the document reading **Ready to send** with its due date.
+
+Sent a revised version? **Record another send…** under a document's sends adds a new one and keeps the earlier ones. The pencil on a send opens it in the same window to change its day or file. **Take back this send** there removes a send recorded by mistake; its kept copy stays in your vault. A send is your record of what you did; it does not confirm that your editor received it.
 
 ## Due dates and milestones
 

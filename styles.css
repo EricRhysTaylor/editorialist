@@ -10268,24 +10268,8 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 	padding: 2px 0 4px 40px;
 }
 
-.editorialist-project__send-again .editorialist-project__links,
-.editorialist-project__take-back.editorialist-project__links {
+.editorialist-project__send-again .editorialist-project__links {
 	margin-top: 0;
-}
-
-/* With the actions row's own top margin, 14px to Save, as between fields. */
-.editorialist-project__take-back {
-	grid-column: 1 / -1;
-	margin-bottom: 4px;
-}
-
-.editorialist-project__fieldset-title {
-	margin: 18px 0 0;
-	padding-top: 12px;
-	border-top: 1px solid var(--background-modifier-border);
-	color: var(--text-muted);
-	font-size: var(--font-smallest);
-	font-weight: var(--font-semibold);
 }
 
 /* A milestone with nothing due on it, once its date has gone by: past, not done. */
@@ -10297,68 +10281,84 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 	color: var(--text-faint);
 }
 
-/* A record's file on one line: the send date when there is one, the vault
-   file, and the button that chooses one from the computer instead, wrapping
-   in a narrow window. */
-.editorialist-project__file-row {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-end;
-	gap: 0 10px;
-	margin-top: 14px;
-}
-
-/* Spaced by their bottom margins only, so a wrapped line is as far from the
-   one above it as any two fields. */
-.editorialist-project__file-row > .editorialist-project__field {
-	flex: 1 1 11rem;
-	min-width: 0;
-	margin-top: 0;
-}
-
-/* Too narrow for all three, the date takes its own line so the file field
-   keeps its button beside it. */
-.editorialist-project__file-row > .editorialist-project__field--date {
-	flex: 1 1 9rem;
-}
-
-.editorialist-project__file-row input[type="date"] {
+.editorialist-project__field--date input[type="date"] {
 	height: var(--input-height);
 }
 
-.editorialist-project__send-note {
-	margin: 0 0 14px;
+/* A record's file: the chosen file's name standing in the field, or the
+   field to type one, then the recent exports and the computer, one click
+   each. */
+.editorialist-project__file {
+	grid-column: 1 / -1;
+	margin: 14px 0;
 }
 
-.editorialist-project__send-note:empty {
+.editorialist-project__file > .editorialist-project__field {
+	margin: 0;
+}
+
+.editorialist-project__file input[hidden],
+.editorialist-project__file-picked[hidden] {
 	display: none;
 }
 
-.editorialist-project__file-row > button {
-	flex: 0 0 auto;
-	margin-bottom: 14px;
+.editorialist-project__file-picked {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	height: var(--input-height);
+	padding: 0 4px 0 10px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--input-radius);
+	background: var(--background-modifier-form-field);
+	color: var(--text-normal);
 }
 
-.editorialist-project__file-row > .editorialist-project__field--checkbox,
-.editorialist-project__file-row > .editorialist-project__file-chosen {
-	flex-basis: 100%;
+.editorialist-project__file-picked-icon {
+	display: inline-flex;
+	flex-shrink: 0;
+	color: var(--text-muted);
 }
 
-.editorialist-project__file-chosen {
-	margin-top: -8px;
+.editorialist-project__file-picked-icon svg {
+	width: 14px;
+	height: 14px;
+}
+
+.editorialist-project__file-picked-name {
+	overflow: hidden;
+	min-width: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.editorialist-project__file-picked-from {
+	flex-shrink: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.editorialist-project__file-picked-from:empty {
+	display: none;
+}
+
+.editorialist-project__file-picked .editorialist-project__file-remove {
+	flex-shrink: 0;
+	margin-left: auto;
 }
 
 /* The files most likely sent, under the file field: one click picks one. */
-.editorialist-project__file-row > .editorialist-project__file-suggestions {
+.editorialist-project__file-suggestions {
 	display: flex;
-	flex-basis: 100%;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px;
-	margin: -6px 0 14px;
+	margin-top: 8px;
 }
 
 .editorialist-project__file-suggestions-label {
+	flex-basis: 100%;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
@@ -10375,6 +10375,21 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 	font-size: var(--font-ui-smaller);
 }
 
+.editorialist-project__file-suggestions button.editorialist-project__file-suggestion.is-chosen {
+	box-shadow: 0 0 0 1px var(--interactive-accent);
+	color: var(--text-accent);
+}
+
+.editorialist-project__file-suggestions button.editorialist-project__file-browse {
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-accent);
+}
+
+.editorialist-project__file-suggestions button.editorialist-project__file-browse:hover {
+	background: var(--background-modifier-hover);
+}
+
 .editorialist-project__file-suggestion > span:first-child {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -10385,8 +10400,25 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 	color: var(--text-muted);
 }
 
-.editorialist-project__file-chosen:empty {
+.editorialist-project__file-note {
+	margin: 8px 0 0;
+}
+
+.editorialist-project__file-note:empty {
 	display: none;
+}
+
+/* The send form: two fields, one column, the date no wider than a date. */
+.editorialist-project-dialog--compact[class~="modal"] {
+	width: min(30rem, 92vw);
+}
+
+.editorialist-project-dialog--compact .editorialist-project-dialog form {
+	display: block;
+}
+
+.editorialist-project-dialog--compact .editorialist-project__field--date {
+	max-width: 14rem;
 }
 
 .editorialist-project__field[hidden] {
@@ -10495,8 +10527,7 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 		grid-column: 1 / -1;
 	}
 
-	.editorialist-project-dialog form > .editorialist-project__field--wide,
-	.editorialist-project-dialog .editorialist-project__file-row {
+	.editorialist-project-dialog form > .editorialist-project__field--wide {
 		grid-column: 1 / -1;
 	}
 }
@@ -11670,20 +11701,6 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 
 .editorialist-cushion[data-final="true"] .editorialist-cushion__fill {
 	background: var(--text-error);
-}
-
-@media (width >= 700px) {
-	/* Keep reference fields aligned with the dialog columns. */
-	.editorialist-project-dialog .editorialist-project__fieldset {
-		display: grid;
-		grid-column: 1 / -1;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 0 12px;
-	}
-
-	.editorialist-project-dialog .editorialist-project__fieldset > p {
-		grid-column: 1 / -1;
-	}
 }
 
 /* Overdue sessions: the queue keeps the author's order but marks the missed day. */

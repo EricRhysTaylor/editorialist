@@ -384,6 +384,10 @@ The release notes for 3.6.0 use all three, from commit `d339026`.
   files under Recent exports. Focus was cleared first. Rounded at 44 to match
   the window's corners. Shown at 520 on Editor Engagement, under Record sending
   a document.
+  Replaced on Nov 28 by the two-field Record sending window, from the same
+  vault: Series overview with Series overview Nov 27.docx chosen from Recent
+  exports, focus cleared (480 × 403 CSS px). Rounded at 24. Shown at 480. The
+  3.6.0 release notes keep loading the old picture from `d339026`.
 - `editor-dialog.png` (new) — the window the editor's name opens, cropped on
   its own border (560 × 373 CSS px). Rounded at 44. Shown at 520 on Editor
   Engagement, under Create an engagement.

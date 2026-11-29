@@ -320,7 +320,7 @@ export class EditorialProjectPanel {
 						{ label: "Just mark the task done", value: "done", detail: `${material.title} shows as ready to send.` },
 					],
 				});
-				if (choice === "send") { this.editMaterial(material, "send", task.id); return; }
+				if (choice === "send") { this.recordSend(material, undefined, task.id); return; }
 				if (choice !== "done") return;
 			}
 			await this.change((draft) => finish(draft, next));
@@ -383,7 +383,7 @@ export class EditorialProjectPanel {
 			setIcon(row.createSpan({ cls: "editorialist-project__row-icon", attr: { "aria-hidden": "true" } }), "send");
 			const body = row.createDiv({ cls: "editorialist-project__row-main" });
 			body.createDiv({ cls: "editorialist-project__row-title", text: "Not sent yet" });
-			this.link(body, "Record sending…", () => this.editMaterial(material, "send"));
+			this.link(body, "Record sending…", () => this.recordSend(material));
 		}
 		for (const send of sends) {
 			const row = list.createDiv({ cls: "editorialist-project__row editorialist-project__send" });
@@ -397,10 +397,10 @@ export class EditorialProjectPanel {
 			const sendActions = row.createDiv({ cls: "editorialist-project__row-actions" });
 			const copy = send.archive?.copy ?? send.referencePath;
 			if (copy) iconButton(sendActions, "file-check", send.archive ? "Open the copy you sent" : "Open the file you sent", () => this.open(copy, "Could not open the file."));
-			iconButton(sendActions, "pencil", "Edit this send", () => this.recordActivity(send));
+			iconButton(sendActions, "pencil", "Edit this send", () => this.recordSend(material, send));
 		}
 		// A revised version is a send of its own; the earlier one stays.
-		if (sent) this.link(list.createDiv({ cls: "editorialist-project__send-again" }), "Record another send…", () => this.editMaterial(material, "again"));
+		if (sent) this.link(list.createDiv({ cls: "editorialist-project__send-again" }), "Record another send…", () => this.recordSend(material));
 	}
 	private link(parent: HTMLElement, text: string, action: () => void): void {
 		const el = parent.createDiv({ cls: "editorialist-project__links" }).createEl("button", { cls: "editorialist-project__link", text, attr: { type: "button" } });
@@ -473,40 +473,40 @@ export class EditorialProjectPanel {
 		if (path && path !== previous && !(this.host.app.vault.getAbstractFileByPath(path) instanceof TFile)) throw new Error("Choose an existing file in this vault, or leave it empty.");
 		return path;
 	}
-	// A document's form. "send" opens it at the send fields; "again" records a
-	// further send, such as a revised version, keeping the earlier ones. Each
-	// save starts from the plan as it was when the form opened, so a save that
-	// fails and is tried again never adds the document twice.
-	/** `finishTask`: a task to mark done in the same save, when recording the send it led to. */
-	private editMaterial(material: ProjectMaterial | null, mode: "edit" | "send" | "again" = "edit", finishTask?: string): void {
+	// A document's form: what it is, when it is due, the note it is written in
+	// and its word limit. Sending it has its own form. Each save starts from the
+	// plan as it was when the form opened, so a save that fails and is tried
+	// again never adds the document twice.
+	private editMaterial(material: ProjectMaterial | null): void {
 		const expected = structuredClone(this.host.plan), snapshot = expected.project!;
 		const id = material?.id ?? crypto.randomUUID();
-		const sent = material ? documentSends(snapshot, material.id).length > 0 : false;
-		const heading = !material ? "Add document" : mode === "again" ? `Record another send of “${material.title}”` : mode === "send" && !sent ? `Record sending “${material.title}”` : "Edit document";
-		const dialog = new ProjectDialog(this.host.app, heading, (form) => {
+		const dialog = new ProjectDialog(this.host.app, material ? "Edit document" : "Add document", (form) => {
 			const title = field(form, "Document title", material?.title ?? ""); title.required = true;
 			const due = this.dueField(form, snapshot, material ?? { milestoneId: null });
 			const notes = area(form, "Description (optional)", material?.notes ?? "");
-			const prepare = this.documentFields(form, material, snapshot, { focusSent: mode !== "edit", newSend: mode === "again" });
+			const source = this.fileField(form, "Working document (optional)", material?.source ?? "");
+			source.placeholder = "A note in your vault";
+			const limit = field(form, "Word limit (optional)", material?.wordLimit ? String(material.wordLimit) : "", "number"); limit.min = "1"; limit.step = "1";
+			form.createEl("p", { cls: "editorialist-project__hint editorialist-project__field-note", text: "The word count covers the document's prose, leaving out properties, headings and hidden comments." });
 			return async () => {
 				if (!title.value.trim()) throw new Error("Enter a document title.");
 				const dated = due.read();
-				const commit = await prepare();
+				const wordLimit = limit.value ? Number(limit.value) : null;
+				if (wordLimit !== null && (!Number.isInteger(wordLimit) || wordLimit < 1)) throw new Error("Enter the word limit as a whole number, or leave it blank.");
+				const sourcePath = this.referencePath(source, material?.source);
 				const next = structuredClone(expected), draft = next.project!;
 				let target = draft.materials.find((item) => item.id === id);
 				if (!target) { target = { id, title: "", kind: "document", required: false, source: "", exportPath: "", milestoneId: null, requirements: [], approvedDigest: null, check: null, uploads: [] }; draft.materials.push(target); }
 				target.title = title.value.trim(); target.milestoneId = dated.milestoneId;
 				if (dated.due) target.due = dated.due; else delete target.due;
 				if (notes.value.trim()) target.notes = notes.value.trim(); else delete target.notes;
-				commit(draft, target);
-				const finished = finishTask ? draft.tasks.find((item) => item.id === finishTask && !item.done) : undefined;
-				if (finished) { finished.done = true; recordProjectEvent(draft, `${finished.title}: task finished`); }
-				// A send records itself; the document's own change only when there is one.
+				target.source = sourcePath;
+				if (wordLimit) target.wordLimit = wordLimit; else delete target.wordLimit;
 				if (!material) recordProjectEvent(draft, `${target.title}: document added`);
 				else if (JSON.stringify(target) !== JSON.stringify(material)) recordProjectEvent(draft, `${target.title}: document updated`);
 				await this.host.save(expected, next);
 			};
-		}, "Save", material && mode === "edit" ? (actions) => this.removeButton(actions, "Delete document", () => dialog, async () => {
+		}, "Save", material ? (actions) => this.removeButton(actions, "Delete document", () => dialog, async () => {
 			const after = structuredClone(expected), draft = after.project!;
 			removeDocument(draft, material.id); recordProjectEvent(draft, `${material.title}: document deleted`); await this.host.save(expected, after);
 		}) : undefined);
@@ -521,136 +521,118 @@ export class EditorialProjectPanel {
 			void remove().then(() => dialog().close()).catch((reason: unknown) => { new Notice(reason instanceof Error ? reason.message : "Could not delete."); el.disabled = false; });
 		});
 	}
-	// Everything about a document, the same in the document's own form and in
-	// the form of any task for it, since both write the one document: its
-	// working note, word limit, and when it was sent to the editor and as
-	// which file, which is usually a Word file or PDF, not the working note.
-	// Checking the fields and keeping a file's copy come first; the returned
-	// commit then writes them into the draft being saved.
-	private documentFields(parent: HTMLElement, material: ProjectMaterial | null, project: EditorialProject, options: { shared?: boolean; focusSent?: boolean; newSend?: boolean } = {}): () => Promise<(draft: EditorialProject, document: ProjectMaterial) => void> {
-		if (options.shared && material) parent.createEl("p", { cls: "editorialist-project__fieldset-title", text: `The “${material.title}” document · changes here change it everywhere` });
-		const source = this.fileField(parent, "Working document (optional)", material?.source ?? "");
-		source.placeholder = "A note in your vault";
-		const limit = field(parent, "Word limit (optional)", material?.wordLimit ? String(material.wordLimit) : "", "number"); limit.min = "1"; limit.step = "1";
-		parent.createEl("p", { cls: "editorialist-project__hint editorialist-project__field-note", text: "The word count covers the document's prose, leaving out properties, headings and hidden comments." });
-		const sends = material ? documentSends(project, material.id) : [];
-		// The send these fields edit: the latest, or a new one.
-		const latest = options.newSend ? undefined : sends[0];
-		const sendId = latest?.id ?? crypto.randomUUID();
-		const editor = projectEditor(project, this.host.getReviewers()).name;
+	// Sending a document: the day it went to the editor and the file sent,
+	// usually a Word file or PDF exported from the working document. A revised
+	// version is a send of its own, and the earlier ones stay on the card.
+	// Taking a send back is its own button, never a side effect of an emptied
+	// field.
+	/** `send`: the send to change. `finishTask`: a task to mark done in the same save, when finishing it led to sending. */
+	private recordSend(material: ProjectMaterial, send?: EngagementRecord, finishTask?: string): void {
+		const expected = structuredClone(this.host.plan), snapshot = expected.project!;
+		const id = send?.id ?? crypto.randomUUID();
+		const editor = projectEditor(snapshot, this.host.getReviewers()).name;
 		const today = localDate(new Date());
-		const row = parent.createDiv({ cls: "editorialist-project__file-row" });
-		const day = field(row, `Sent to ${editor} on`, latest?.day ?? "", "date"); day.max = today;
-		day.parentElement!.addClass("editorialist-project__field--date");
-		const file = this.fileChoice(row, "File you sent", latest, [material?.title ?? "", material?.source.split("/").pop()?.replace(/\.md$/, "") ?? ""].filter(Boolean));
-		const note = parent.createEl("p", { cls: "editorialist-project__hint editorialist-project__send-note" });
-		let takeBack = false;
-		const describe = (): void => {
-			note.setText(takeBack ? `This send is taken back when you save.${latest?.archive ? " Its kept copy stays in your vault." : ""}` : options.newSend ? "A new send; the earlier ones stay on the document's card." : sends.length > 1 ? `Sent ${sends.length} times; these are the latest send's details.` : latest ? "" : "Leave the date empty until you send it.");
-		};
-		// Taking a send back is its own choice, never a side effect of an
-		// emptied field.
-		if (latest) {
-			const toggle = parent.createDiv({ cls: "editorialist-project__links editorialist-project__take-back" }).createEl("button", { cls: "editorialist-project__link", text: "Take back this send", attr: { type: "button" } });
-			toggle.addEventListener("click", () => {
-				takeBack = !takeBack;
-				toggle.setText(takeBack ? "Keep this send" : "Take back this send");
-				day.disabled = takeBack; file.setDisabled(takeBack); describe();
-				// An error about the date no longer applies once the send is taken back.
-				parent.closest("form")?.querySelector("[role='alert']")?.setText("");
-			});
-		}
-		describe();
-		if (options.focusSent) window.setTimeout(() => day.focus(), 0);
-		return async () => {
-			const wordLimit = limit.value ? Number(limit.value) : null;
-			if (wordLimit !== null && (!Number.isInteger(wordLimit) || wordLimit < 1)) throw new Error("Enter the word limit as a whole number, or leave it blank.");
-			const sourcePath = this.referencePath(source, material?.source);
-			if (!takeBack) {
-				if (day.value && (!isDate(day.value) || day.value > today)) throw new Error("Enter the day you sent it, today or earlier.");
-				if (!day.value && latest) throw new Error("Enter the day you sent it, or choose Take back this send.");
-				// A new send has nothing to record without its day.
-				if (!day.value && options.newSend) throw new Error("Enter the day you sent it, today or earlier.");
-				if (!day.value && file.changed()) throw new Error("Enter the day you sent this file, or leave the file empty.");
-			}
-			const files = !takeBack && day.value ? await file.save(project.id) : null;
-			return (draft, document) => {
-				document.source = sourcePath;
-				if (wordLimit) document.wordLimit = wordLimit; else delete document.wordLimit;
-				if (takeBack && latest) {
-					draft.records = draft.records.filter((item) => item.id !== latest.id);
-					recordProjectEvent(draft, `${document.title}: send of ${dayLabel(latest.day)} taken back`);
-					return;
-				}
-				if (!files) return;
-				const send: EngagementRecord = { id: sendId, day: day.value, kind: "sent", description: latest?.description ?? `Sent to ${editor}`, ...files, materialId: document.id };
-				const index = draft.records.findIndex((item) => item.id === send.id);
-				if (index >= 0) draft.records[index] = send; else draft.records.push(send);
-				const name = recordFileName(send);
-				if (!latest || latest.day !== send.day || latest.referencePath !== send.referencePath || latest.archive !== send.archive) recordProjectEvent(draft, `${document.title}: ${latest ? "send changed to" : "sent"} ${dayLabel(send.day)}${name ? `, as ${name}` : ""}`);
+		const heading = send ? `Edit sending “${material.title}”` : documentSends(snapshot, material.id).length ? `Record another send of “${material.title}”` : `Record sending “${material.title}”`;
+		const dialog = new ProjectDialog(this.host.app, heading, (form) => {
+			const day = field(form, `Sent to ${editor} on`, send?.day ?? today, "date"); day.required = true; day.max = today;
+			day.parentElement!.addClass("editorialist-project__field--date");
+			const file = this.fileChoice(form, "File you sent", send);
+			return async () => {
+				if (!isDate(day.value) || day.value > today) throw new Error("Enter the day you sent it, today or earlier.");
+				const files = await file.save(snapshot.id);
+				const next = structuredClone(expected), draft = next.project!;
+				const record: EngagementRecord = { id, day: day.value, kind: "sent", description: send?.description ?? `Sent to ${editor}`, ...files, materialId: material.id };
+				const index = draft.records.findIndex((item) => item.id === id);
+				if (index >= 0) draft.records[index] = record; else draft.records.push(record);
+				const name = recordFileName(record);
+				if (!send || send.day !== record.day || file.changed()) recordProjectEvent(draft, `${material.title}: ${send ? "send changed to" : "sent"} ${dayLabel(record.day)}${name ? `, as ${name}` : ""}`);
+				const finished = finishTask ? draft.tasks.find((item) => item.id === finishTask && !item.done) : undefined;
+				if (finished) { finished.done = true; recordProjectEvent(draft, `${finished.title}: task finished`); }
+				try { await this.host.save(expected, next); } catch (error) { if (record.archive && record.archive !== send?.archive) new Notice(`The copy was kept at ${record.archive.copy}. The send could not be recorded.`); throw error; }
 			};
-		};
+		}, send ? "Save" : "Record send", send ? (actions) => this.removeButton(actions, "Take back this send", () => dialog, async () => {
+			const after = structuredClone(expected), draft = after.project!;
+			draft.records = draft.records.filter((item) => item.id !== send.id);
+			recordProjectEvent(draft, `${material.title}: send of ${dayLabel(send.day)} taken back`);
+			await this.host.save(expected, after);
+		}) : undefined);
+		dialog.modalEl.addClass("editorialist-project-dialog--compact");
+		dialog.open();
 	}
 	// The file of a send or other record: one in the vault, or one chosen from
-	// the computer. A copy of a file from the computer is always kept, since
-	// the vault has no other; a newly chosen vault file is copied unless the
-	// author says not to. An unchanged file keeps the copy it has, and a copy
-	// made by a save that then failed is reused when the save is tried again.
-	/** `names`: what the file is likely called, such as the document's title, to suggest the file just exported. */
-	private fileChoice(parent: HTMLElement, label: string, record: EngagementRecord | undefined, names: readonly string[] = []): { changed(): boolean; setDisabled(disabled: boolean): void; save(projectId: string): Promise<Pick<EngagementRecord, "referencePath" | "filenames" | "archive">> } {
-		const reference = this.fileField(parent, label, record?.referencePath ?? "");
-		reference.placeholder = "A file in your vault";
-		let upload: File | null = null;
-		const input = parent.createEl("input", { type: "file", attr: { hidden: "" } });
-		const choose = button(parent, "Choose file…", () => input.click());
-		// The files most likely sent, newest exports first, one click to pick.
-		const recent = suggestSentFiles(this.host.app.vault.getFiles(), names, Date.now());
-		const suggestions = recent.length ? parent.createDiv({ cls: "editorialist-project__file-suggestions" }) : null;
-		const picks: HTMLButtonElement[] = [];
-		if (suggestions) {
-			suggestions.createSpan({ cls: "editorialist-project__file-suggestions-label", text: "Recent exports" });
-			for (const path of recent) {
-				const file = this.host.app.vault.getAbstractFileByPath(path);
-				const saved = file instanceof TFile ? planDayLabel(localDate(new Date(file.stat.mtime))) : "";
-				const pick = suggestions.createEl("button", { cls: "editorialist-project__file-suggestion", attr: { type: "button" } });
-				picks.push(pick);
-				setIconLabel(pick, `Use ${path}`);
-				pick.createSpan({ text: path.split("/").pop() ?? path });
-				if (saved) pick.createSpan({ cls: "editorialist-project__file-suggestion-day", text: saved });
-				pick.addEventListener("click", () => { reference.value = path; reference.dispatchEvent(new Event("input")); });
-			}
-		}
-		const note = parent.createDiv({ cls: "editorialist-project__hint editorialist-project__file-chosen" });
-		const keep = field(parent, `Keep a copy of this file as it is now, in ${KEPT_COPIES_FOLDER}`, "", "checkbox"); keep.checked = true;
-		const keepField = keep.parentElement!;
-		const unchanged = (): boolean => !upload && reference.value.trim() === (record?.referencePath ?? "");
-		const describe = (): void => {
-			const name = record ? recordFileName(record) : "";
-			keepField.hidden = Boolean(upload) || unchanged() || !reference.value.trim();
-			if (upload) note.setText(`${upload.name}, from your computer. A copy is kept when you save.`);
-			else note.setText(unchanged() && name ? `${name}${record?.archive ? ", copy kept" : ""}` : "");
+	// the computer. Once chosen, its name stands in the field, with a button
+	// to remove it. A copy is kept of every newly chosen file, so the record
+	// shows the file as it was even after the original changes. An unchanged
+	// file keeps the copy it has, and a copy made by a save that then failed is
+	// reused when the save is tried again.
+	private fileChoice(parent: HTMLElement, label: string, record: EngagementRecord | undefined): { changed(): boolean; save(projectId: string): Promise<Pick<EngagementRecord, "referencePath" | "filenames" | "archive">> } {
+		type Choice = { kind: "record"; name: string } | { kind: "vault"; path: string } | { kind: "computer"; file: File } | null;
+		const kept = record ? recordFileName(record) : "";
+		const initial: Choice = kept ? { kind: "record", name: kept } : null;
+		let choice: Choice = initial;
+		const wrap = parent.createDiv({ cls: "editorialist-project__file" });
+		const reference = this.fileField(wrap, label, "");
+		reference.placeholder = "Type a file's name, or pick one below";
+		const picked = reference.parentElement!.createDiv({ cls: "editorialist-project__file-picked" });
+		setIcon(picked.createSpan({ cls: "editorialist-project__file-picked-icon", attr: { "aria-hidden": "true" } }), "file");
+		const pickedName = picked.createSpan({ cls: "editorialist-project__file-picked-name" });
+		const pickedFrom = picked.createSpan({ cls: "editorialist-project__file-picked-from" });
+		const remove = iconButton(picked, "x", "Remove the file", () => { choice = null; computer.value = ""; show(); reference.focus(); });
+		remove.addClass("editorialist-project__file-remove");
+		const pickers = wrap.createDiv({ cls: "editorialist-project__file-suggestions" });
+		// The files most likely sent, newest first, one click to pick.
+		const recent = suggestSentFiles(this.host.app.vault.getFiles(), Date.now());
+		if (recent.length) pickers.createSpan({ cls: "editorialist-project__file-suggestions-label", text: "Recent exports" });
+		const picks = recent.map((path) => {
+			const file = this.host.app.vault.getAbstractFileByPath(path);
+			const saved = file instanceof TFile ? planDayLabel(localDate(new Date(file.stat.mtime))) : "";
+			const pick = pickers.createEl("button", { cls: "editorialist-project__file-suggestion", attr: { type: "button" } });
+			setIconLabel(pick, `Use ${path}`);
+			pick.createSpan({ text: path.split("/").pop() ?? path });
+			if (saved) pick.createSpan({ cls: "editorialist-project__file-suggestion-day", text: saved });
+			pick.addEventListener("click", () => { choice = { kind: "vault", path }; show(); });
+			return { path, pick };
+		});
+		const computer = wrap.createEl("input", { type: "file", attr: { hidden: "" } });
+		const fromComputer = pickers.createEl("button", { cls: "editorialist-project__file-suggestion editorialist-project__file-browse", text: "From computer…", attr: { type: "button" } });
+		fromComputer.addEventListener("click", () => computer.click());
+		const note = wrap.createEl("p", { cls: "editorialist-project__hint editorialist-project__file-note", attr: { "aria-live": "polite" } });
+		const show = (): void => {
+			reference.hidden = Boolean(choice); picked.hidden = !choice;
+			const name = !choice ? "" : choice.kind === "record" ? choice.name : choice.kind === "vault" ? choice.path.split("/").pop() ?? choice.path : choice.file.name;
+			pickedName.setText(name);
+			pickedFrom.setText(!choice ? "" : choice.kind === "record" ? (record?.archive ? "copy kept" : "") : choice.kind === "vault" ? "from your vault" : "from your computer");
+			for (const { path, pick } of picks) { const on = choice?.kind === "vault" && choice.path === path; pick.toggleClass("is-chosen", on); pick.setAttribute("aria-pressed", String(on)); }
+			note.setText(choice && choice.kind !== "record" ? `When you save, a copy of ${name} is kept in ${KEPT_COPIES_FOLDER}.` : "");
 		};
-		input.addEventListener("change", () => { upload = input.files?.[0] ?? null; if (upload) reference.value = ""; describe(); });
-		reference.addEventListener("input", () => { if (reference.value) { upload = null; input.value = ""; } describe(); });
-		describe();
+		computer.addEventListener("change", () => { const file = computer.files?.[0]; if (file) { choice = { kind: "computer", file }; reference.value = ""; show(); } });
+		// A name typed or picked from the field's list counts once it names a vault file.
+		reference.addEventListener("change", () => {
+			const path = reference.value.trim() ? normalizePath(reference.value.trim()) : "";
+			if (path && this.host.app.vault.getAbstractFileByPath(path) instanceof TFile) { choice = { kind: "vault", path }; reference.value = ""; show(); }
+		});
+		show();
 		let copied: { key: string; value: Pick<EngagementRecord, "referencePath" | "filenames" | "archive"> } | null = null;
 		const once = async (key: string, make: () => Promise<Pick<EngagementRecord, "referencePath" | "filenames" | "archive">>) => {
 			if (copied?.key !== key) copied = { key, value: await make() };
 			return copied.value;
 		};
 		return {
-			changed: () => !unchanged(),
-			setDisabled: (disabled) => { reference.disabled = disabled; choose.disabled = disabled; keep.disabled = disabled; for (const pick of picks) pick.disabled = disabled; },
+			changed: () => choice !== initial,
 			save: async (projectId) => {
-				if (upload) {
-					const chosen = upload;
-					if (chosen.size > MAX_COPY_BYTES) throw new Error(`${chosen.name} is over the 64 MB limit for a kept copy.`);
-					return once(`upload:${chosen.name}:${chosen.size}:${chosen.lastModified}`, async () => ({ referencePath: "", filenames: chosen.name, archive: await this.host.service.keepCopy(projectId, chosen.name, await chosen.arrayBuffer()) }));
+				if (!choice) {
+					if (reference.value.trim()) throw new Error("Choose an existing file in this vault, or leave the file empty.");
+					return { referencePath: "", filenames: "" };
 				}
-				const referencePath = this.referencePath(reference, record?.referencePath);
-				if (record && unchanged()) return { referencePath, filenames: record.filenames, ...(record.archive ? { archive: record.archive } : {}) };
-				if (!referencePath || !keep.checked) return { referencePath, filenames: "" };
-				return once(`path:${referencePath}`, async () => ({ referencePath, filenames: "", archive: await this.host.service.archiveFile(projectId, referencePath) }));
+				if (choice.kind === "record") return { referencePath: record!.referencePath, filenames: record!.filenames, ...(record!.archive ? { archive: record!.archive } : {}) };
+				if (choice.kind === "computer") {
+					const chosen = choice.file;
+					if (chosen.size > MAX_COPY_BYTES) throw new Error(`${chosen.name} is over the 64 MB limit for a kept copy.`);
+					return once(`computer:${chosen.name}:${chosen.size}:${chosen.lastModified}`, async () => ({ referencePath: "", filenames: chosen.name, archive: await this.host.service.keepCopy(projectId, chosen.name, await chosen.arrayBuffer()) }));
+				}
+				const path = choice.path;
+				if (!(this.host.app.vault.getAbstractFileByPath(path) instanceof TFile)) throw new Error(`${path} is no longer in your vault. Choose the file again.`);
+				return once(`path:${path}`, async () => ({ referencePath: path, filenames: "", archive: await this.host.service.archiveFile(projectId, path) }));
 			},
 		};
 	}
@@ -667,7 +649,7 @@ export class EditorialProjectPanel {
 			const linked = select(form, "Document", [["", "No document"], ...snapshot.materials.map((item): [string, string] => [item.id, item.title])], document?.id ?? "");
 			linked.parentElement!.addClass("editorialist-project__field--wide");
 			const description = area(form, "Your record", record?.description ?? ""); description.required = true; description.rows = 2;
-			const file = this.fileChoice(form.createDiv({ cls: "editorialist-project__file-row" }), "File (optional)", record);
+			const file = this.fileChoice(form, "File (optional)", record);
 			// Names typed for a file outside the vault, on older records that have them.
 			const filenames = record?.filenames && !record.archive ? field(form, "File names", record.filenames) : null;
 			form.createEl("p", { cls: "editorialist-project__hint", text: "This is your record of what happened; it does not confirm your editor received anything. The copy kept of a file stays as it was, even if you change the file later." });
@@ -748,30 +730,17 @@ export class EditorialProjectPanel {
 			const material = select(form, "Document", [["", "No document"], ...snapshot.materials.map((item): [string, string] => [item.id, item.title])], original?.materialId ?? materialId ?? "");
 			const chosen = (): ProjectMaterial | null => snapshot.materials.find((item) => item.id === material.value) ?? null;
 			const due = this.dueField(form, snapshot, original ?? { milestoneId: null }, () => { const document = chosen(); return document ? { day: documentDue(snapshot, document)?.day ?? null } : null; });
-			// The chosen document's details, the same fields as its own form, so
-			// finishing the work and recording the send happen in one place.
-			const shared = form.createDiv({ cls: "editorialist-project__fieldset" });
-			let prepare: (() => Promise<(draft: EditorialProject, document: ProjectMaterial) => void>) | null = null;
-			const showDocument = (): void => {
-				shared.empty();
-				const document = chosen();
-				prepare = document ? this.documentFields(shared, document, snapshot, { shared: true }) : null;
-				due.refresh();
-			};
-			material.addEventListener("change", showDocument); showDocument();
+			material.addEventListener("change", () => due.refresh());
 			return async () => {
 				if (!title.value.trim()) throw new Error("Enter a task title.");
 				const dated = due.read();
 				const documentId = material.value || null;
-				const commit = documentId && prepare ? await prepare() : null;
 				const next = structuredClone(expected), draft = next.project!;
 				let task = draft.tasks.find((item) => item.id === taskId);
 				if (!task) { task = { id: taskId, title: "", materialId: null, milestoneId: null, done: false }; draft.tasks.push(task); }
 				task.title = title.value.trim(); task.materialId = documentId; task.milestoneId = dated.milestoneId;
 				if (dated.due) task.due = dated.due; else delete task.due;
 				if (!original || JSON.stringify(task) !== JSON.stringify(original)) recordProjectEvent(draft, `Engagement task ${id ? "updated" : "added"}: ${task.title}`);
-				const document = draft.materials.find((item) => item.id === documentId);
-				if (commit && document) commit(draft, document);
 				await this.host.save(expected, next);
 			};
 		}, "Save", id ? (actions) => this.removeButton(actions, "Delete task", () => dialog, async () => {
@@ -799,7 +768,8 @@ export class EditorialProjectPanel {
 			const actions = row.createDiv({ cls: "editorialist-project__row-actions" });
 			if (record.referencePath) iconButton(actions, "file-text", "Open file", () => this.open(record.referencePath, "Could not open the file."));
 			if (record.archive) iconButton(actions, "archive", "Open kept copy", () => this.open(record.archive!.copy, "Could not open the kept copy."));
-			iconButton(actions, "pencil", "Edit record", () => this.recordActivity(record));
+			// A document's send is changed in the document's send form, like on its card.
+			iconButton(actions, "pencil", "Edit record", () => record.kind === "sent" && document ? this.recordSend(document, record) : this.recordActivity(record));
 		}
 		button(activity, "Record activity", () => this.recordActivity()).addClass("editorialist-project__add");
 

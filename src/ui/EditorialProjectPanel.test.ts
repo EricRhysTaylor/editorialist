@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Window } from "happy-dom";
+import { TFile } from "obsidian";
 import { addDays } from "../core/planning/PlanProgress";
 import { createEditorialProject } from "../core/planning/EditorialProject";
 import { emptyRevisionPlan, localDate } from "../core/planning/RevisionPlan";
@@ -43,22 +44,24 @@ function nextUp(day: string): HTMLElement {
 	return root.querySelector<HTMLElement>(".editorialist-project__next")!;
 }
 
-function engagement(sent = true): { root: HTMLElement; save: ReturnType<typeof vi.fn> } {
+function engagement(sent = true, files: TFile[] = []): { root: HTMLElement; save: ReturnType<typeof vi.fn>; archiveFile: ReturnType<typeof vi.fn> } {
 	let id = 0;
 	const project = createEditorialProject("Morgan Lee", "2026-11-30", () => String(++id));
 	project.milestones.push({ id: "letter", title: "Query letter drafted", day: "2026-11-09" }, { id: "call", title: "Call with Morgan", day: "2020-01-06" });
 	project.materials.push({ id: "query", title: "Query letter", kind: "document", required: false, source: "Publisher/Query Letter.md", exportPath: "", milestoneId: "letter", requirements: [], approvedDigest: null, check: null, uploads: [] });
 	project.tasks.push({ id: "draft", title: "Draft query letter", materialId: "query", milestoneId: null, done: true }, { id: "upload", title: "Upload files", materialId: null, milestoneId: null, done: false });
 	if (sent) project.records.push({ id: "sent", day: "2026-11-09", kind: "sent", description: "Sent to Morgan Lee", filenames: "", referencePath: "", archive: { copy: "Editorialist/Engagement history/x/Query letter.docx", digest: "a".repeat(64) }, materialId: "query" });
-	const save = vi.fn(async () => {});
-	const app = { vault: { getFiles: () => [], getAbstractFileByPath: () => null } };
-	const host = { app, plan: { ...emptyRevisionPlan(), project }, deliveries: [], busy: false, save, getReviewers: () => [], nextInQueue: () => null, wordCounts: {} };
+	const save = vi.fn(async (_expected: unknown, _next: unknown) => {});
+	const archiveFile = vi.fn(async () => ({ copy: "Editorialist/Engagement history/kept.docx", digest: "b".repeat(64) }));
+	const app = { vault: { getFiles: () => files, getAbstractFileByPath: (path: string) => files.find((file) => file.path === path) ?? null } };
+	const host = { app, plan: { ...emptyRevisionPlan(), project }, deliveries: [], busy: false, save, service: { archiveFile }, getReviewers: () => [], nextInQueue: () => null, wordCounts: {} };
 	const root = document.createElement("div");
 	// SAFE: the overview reaches the host only through the members stubbed above.
 	new EditorialProjectPanel(host as unknown as ProjectPanelHost).renderOverview(root);
-	return { root, save };
+	return { root, save, archiveFile };
 }
 const overview = (): HTMLElement => engagement().root;
+const lastDialog = (): HTMLElement => [...document.querySelectorAll<HTMLElement>(".editorialist-project-dialog")].pop()!;
 
 // The dialog last opened, and its field by label.
 function dialogField(label: string): HTMLInputElement {
@@ -111,10 +114,14 @@ describe("Recording that a document was sent", () => {
 		expect(card.querySelector(".editorialist-project__send.is-unsent button")?.textContent).toBe("Record sending…");
 	});
 
-	it("records the send from the document's own details, as a sent record linked to it", async () => {
+	it("records the send in a form of its own: the day, today unless changed, and the file", async () => {
 		const { root, save } = engagement(false);
 		root.querySelector<HTMLButtonElement>(".editorialist-project__send.is-unsent button")!.click();
 		const day = dialogField("Sent to Morgan Lee on");
+		const dialog = lastDialog();
+		expect(dialog.querySelector("h2")?.textContent).toBe("Record sending “Query letter”");
+		expect([...dialog.querySelectorAll("label")].map((item) => item.firstChild?.textContent)).toEqual(["Sent to Morgan Lee on", "File you sent"]);
+		expect(day.value).toBe(localDate(new Date()));
 		day.value = "2026-11-10";
 		day.closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
 		await vi.waitFor(() => expect(save).toHaveBeenCalled());
@@ -122,54 +129,87 @@ describe("Recording that a document was sent", () => {
 		expect(next.project.records).toEqual([expect.objectContaining({ kind: "sent", day: "2026-11-10", materialId: "query", description: "Sent to Morgan Lee" })]);
 	});
 
-	it("saves a new document once even when its first save is refused", async () => {
+	it("shows a file chosen from the computer by name in the field, and removes it on request", () => {
+		const { root } = engagement(false);
+		root.querySelector<HTMLButtonElement>(".editorialist-project__send.is-unsent button")!.click();
+		const dialog = lastDialog();
+		const input = dialog.querySelector<HTMLInputElement>('input[type="file"]')!;
+		Object.defineProperty(input, "files", { value: [new File(["text"], "Query letter Nov 28.docx")], configurable: true });
+		input.dispatchEvent(new Event("change"));
+		const picked = dialog.querySelector<HTMLElement>(".editorialist-project__file-picked")!;
+		expect(picked.hidden).toBe(false);
+		expect(picked.textContent).toContain("Query letter Nov 28.docx");
+		expect(picked.textContent).toContain("from your computer");
+		expect(dialogField("File you sent").hidden).toBe(true);
+		picked.querySelector<HTMLButtonElement>(".editorialist-project__file-remove")!.click();
+		expect(picked.hidden).toBe(true);
+		expect(dialogField("File you sent").hidden).toBe(false);
+	});
+
+	it("records a recent export picked with one click, keeping a copy of it", async () => {
+		const exported = Object.assign(new TFile(), { path: "Export/Query letter Nov 28.docx", basename: "Query letter Nov 28", extension: "docx", stat: { mtime: Date.now() } });
+		const { root, save, archiveFile } = engagement(false, [exported]);
+		root.querySelector<HTMLButtonElement>(".editorialist-project__send.is-unsent button")!.click();
+		const dialog = lastDialog();
+		dialog.querySelector<HTMLButtonElement>(".editorialist-project__file-suggestion:not(.editorialist-project__file-browse)")!.click();
+		expect(dialog.querySelector(".editorialist-project__file-picked-name")?.textContent).toBe("Query letter Nov 28.docx");
+		expect(dialog.querySelector(".editorialist-project__file-note")?.textContent).toBe("When you save, a copy of Query letter Nov 28.docx is kept in Editorialist/Engagement history.");
+		dialog.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+		await vi.waitFor(() => expect(save).toHaveBeenCalled());
+		expect(archiveFile).toHaveBeenCalledWith(expect.any(String), "Export/Query letter Nov 28.docx");
+		const next = save.mock.calls[0]![1] as { project: { records: { referencePath: string; archive?: { copy: string } }[] } };
+		expect(next.project.records[0]).toEqual(expect.objectContaining({ referencePath: "Export/Query letter Nov 28.docx", archive: expect.objectContaining({ copy: "Editorialist/Engagement history/kept.docx" }) }));
+	});
+
+	it("keeps the document's own form to the document, with no send fields", async () => {
 		const { root, save } = engagement(false);
 		root.querySelector<HTMLButtonElement>("[data-plan-section='materials'] .editorialist-project__add")!.click();
 		dialogField("Document title").value = "Synopsis";
-		const file = dialogField("File you sent");
-		file.value = "Exports/Synopsis.docx";
-		const form = file.closest("form")!;
+		expect(lastDialog().textContent).not.toContain("Sent to");
+		const source = dialogField("Working document");
+		source.value = "Missing/Synopsis.md";
+		const form = source.closest("form")!;
 		form.dispatchEvent(new Event("submit", { cancelable: true }));
-		await vi.waitFor(() => expect(form.querySelector("[role='alert']")?.textContent).toContain("Enter the day you sent this file"));
-		file.value = "";
-		file.dispatchEvent(new Event("input"));
+		await vi.waitFor(() => expect(form.querySelector("[role='alert']")?.textContent).toContain("Choose an existing file"));
+		source.value = "";
 		form.dispatchEvent(new Event("submit", { cancelable: true }));
 		await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
 		const next = save.mock.calls[0]![1] as { project: { materials: { title: string }[] } };
 		expect(next.project.materials.map((item) => item.title)).toEqual(["Query letter", "Synopsis"]);
 	});
 
-	it("records a revised send beside the earlier one, and takes a send back only when asked", async () => {
+	it("records a revised send beside the earlier one", async () => {
 		const { root, save } = engagement();
 		root.querySelector<HTMLButtonElement>(".editorialist-project__send-again button")!.click();
+		expect(lastDialog().querySelector("h2")?.textContent).toBe("Record another send of “Query letter”");
 		const day = dialogField("Sent to Morgan Lee on");
-		expect(day.value).toBe("");
 		day.value = "2026-11-10";
 		day.closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
 		await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
 		const again = save.mock.calls[0]![1] as { project: { records: { day: string }[] } };
 		expect(again.project.records.map((item) => item.day)).toEqual(["2026-11-09", "2026-11-10"]);
+	});
 
-		// An emptied date is not a quiet way to delete the send.
-		[...root.querySelectorAll<HTMLButtonElement>(".editorialist-project__document-about .editorialist-project__row-actions button")].pop()!.click();
-		const latest = dialogField("Sent to Morgan Lee on");
-		latest.value = "";
-		const form = latest.closest("form")!;
-		form.dispatchEvent(new Event("submit", { cancelable: true }));
-		await vi.waitFor(() => expect(form.querySelector("[role='alert']")?.textContent).toContain("Take back this send"));
-		[...form.querySelectorAll("button")].find((item) => item.textContent === "Take back this send")!.click();
-		form.dispatchEvent(new Event("submit", { cancelable: true }));
-		await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-		const taken = save.mock.calls[1]![1] as { project: { records: unknown[] } };
+	it("edits a send in the same form, showing its file, and takes it back only from its own button", async () => {
+		const { root, save } = engagement();
+		root.querySelector<HTMLButtonElement>(".editorialist-project__send .editorialist-project__row-actions button:last-child")!.click();
+		const dialog = lastDialog();
+		expect(dialog.querySelector("h2")?.textContent).toBe("Edit sending “Query letter”");
+		expect(dialogField("Sent to Morgan Lee on").value).toBe("2026-11-09");
+		expect(dialog.querySelector(".editorialist-project__file-picked")?.textContent).toContain("Query letter.docx");
+		expect(dialog.querySelector(".editorialist-project__file-picked")?.textContent).toContain("copy kept");
+		[...dialog.querySelectorAll("button")].find((item) => item.textContent === "Take back this send")!.click();
+		await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+		const taken = save.mock.calls[0]![1] as { project: { records: unknown[] } };
 		expect(taken.project.records).toEqual([]);
 	});
 
-	it("shows the document's send fields in the form of a task for it", () => {
+	it("keeps a task's form to the task", () => {
 		const { root } = engagement();
 		root.querySelector<HTMLButtonElement>(".editorialist-project__document-tasks .editorialist-project__row-actions button")!.click();
-		expect(dialogField("Sent to Morgan Lee on").value).toBe("2026-11-09");
-		const dialogs = document.querySelectorAll(".editorialist-project-dialog");
-		expect(dialogs[dialogs.length - 1]!.textContent).toContain("Query letter.docx, copy kept");
+		expect(lastDialog().querySelector("h2")?.textContent).toBe("Edit engagement task");
+		expect(lastDialog().textContent).not.toContain("Sent to");
+		expect(lastDialog().textContent).not.toContain("Working document");
 	});
 });
 

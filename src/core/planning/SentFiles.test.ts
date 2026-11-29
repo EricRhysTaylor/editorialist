@@ -9,24 +9,25 @@ const file = (path: string, daysAgo: number): VaultFileLike => {
 };
 
 describe("the files most likely sent", () => {
-	it("offers recent exports, the one named like the document first, and never notes", () => {
+	it("offers the newest exports first, and never notes or kept copies", () => {
 		const files = [
-			file("Radial Timeline/Export/Manuscript Nov 20.docx", 3),
-			file("Radial Timeline/Export/Series Outline - Short Version.docx", 0),
-			file("Radial Timeline/Export/Query Letter.pdf", 1),
-			file("Outline/Series Outline - Short Version.md", 0),
+			// Named like the document, but older than today's exports.
+			file("Radial Timeline/Export/reference-manuscript.docx", 17),
+			file("Radial Timeline/Export/Manuscript Nov 28 @ 4.23PM.docx", 0.1),
+			file("Radial Timeline/Export/Manuscript Nov 28 @ 4.55PM.docx", 0),
+			file("Outline/Manuscript.md", 0),
 			file("Old/Series overview draft.docx", 60),
 			file("Radial Timeline/Export/Synopsis.pdf", 2),
 			// The copy kept when the query letter was recorded as sent.
 			file("Editorialist/Engagement history/p1/abc/Query Letter.pdf", 0),
 		];
-		expect(suggestSentFiles(files, ["Series overview", "Series Outline - Short Version"], now)).toEqual([
-			"Radial Timeline/Export/Series Outline - Short Version.docx",
-			"Radial Timeline/Export/Query Letter.pdf",
+		expect(suggestSentFiles(files, now)).toEqual([
+			"Radial Timeline/Export/Manuscript Nov 28 @ 4.55PM.docx",
+			"Radial Timeline/Export/Manuscript Nov 28 @ 4.23PM.docx",
 			"Radial Timeline/Export/Synopsis.pdf",
 		]);
 	});
 	it("offers nothing when nothing was exported lately", () => {
-		expect(suggestSentFiles([file("Notes/Plan.md", 0), file("Old/Letter.docx", 90)], ["Letter"], now)).toEqual([]);
+		expect(suggestSentFiles([file("Notes/Plan.md", 0), file("Old/Letter.docx", 90)], now)).toEqual([]);
 	});
 });
