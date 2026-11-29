@@ -599,6 +599,9 @@ export class EditorialProjectPanel {
 		const note = wrap.createEl("p", { cls: "editorialist-project__hint editorialist-project__file-note", attr: { "aria-live": "polite" } });
 		const show = (): void => {
 			reference.hidden = Boolean(choice); picked.hidden = !choice;
+			// The file input keeps its last file until cleared, and choosing that
+			// same file again then raises no change: clear it once another choice replaces it.
+			if (choice?.kind !== "computer") computer.value = "";
 			const name = !choice ? "" : choice.kind === "record" ? choice.name : choice.kind === "vault" ? choice.path.split("/").pop() ?? choice.path : choice.file.name;
 			pickedName.setText(name);
 			pickedFrom.setText(!choice ? "" : choice.kind === "record" ? (record?.archive ? "copy kept" : "") : choice.kind === "vault" ? "from your vault" : "from your computer");
