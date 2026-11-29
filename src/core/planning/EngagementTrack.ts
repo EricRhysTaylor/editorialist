@@ -1,4 +1,5 @@
 import { documentDue, documentSends, engagementPhases, milestoneState, taskDue, type EditorialProject } from "./EditorialProject";
+import { daysBetween } from "./PlanProgress";
 
 /**
  * The engagement from first preparation to the end of the question window,
@@ -76,7 +77,7 @@ export function engagementTrack(project: EditorialProject, actualReturn: string 
  * stage is drawn to its length.
  */
 export function stageWidths(stages: readonly TrackStage[], current: TrackStageKey | "done"): number[] {
-	const length = (stage: TrackStage) => Math.max(1, Math.round((Date.parse(`${stage.to}T00:00:00Z`) - Date.parse(`${stage.from}T00:00:00Z`)) / 86400000));
+	const length = (stage: TrackStage) => Math.max(1, daysBetween(stage.from, stage.to));
 	if (stages.length < 2) return stages.map(() => 100);
 	const focus = stages.findIndex((stage) => stage.key === current);
 	const floor = 10;

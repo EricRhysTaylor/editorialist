@@ -3,9 +3,9 @@ import { stageWidths, type EngagementTrack, type TrackMark, type TrackStage, typ
 import { planDayLabel } from "../../core/planning/WorkPresentation";
 import { setAccessibleLabel } from "./AccessibleLabel";
 import { bindDotPopover, type DotPopoverContent, type DotPopoverItem } from "./DotPopover";
+import { daysBetween } from "../../core/planning/PlanProgress";
 import { capitalize } from "../util/wording";
 
-const days = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 const NAMES: Record<TrackStage["key"], string> = { preparation: "Your preparation", editing: "Editor at work", questions: "Your questions" };
 
 function targetState(target: TrackTarget, late: boolean): string {
@@ -66,7 +66,7 @@ function layout(track: EngagementTrack): Layout {
 	const position = (when: string): number => {
 		const index = stageOf(when);
 		const stage = track.stages[index]!;
-		const share = Math.min(1, Math.max(0, days(stage.from, when) / Math.max(1, days(stage.from, stage.to))));
+		const share = Math.min(1, Math.max(0, daysBetween(stage.from, when) / Math.max(1, daysBetween(stage.from, stage.to))));
 		return offsets[index]! + widths[index]! * share;
 	};
 	return { widths, offsets, stageOf, position };
@@ -100,7 +100,7 @@ function renderWhole(block: HTMLElement, track: EngagementTrack, day: string, ju
 	track.stages.forEach((stage, index) => {
 		const segment = bar.createDiv({ cls: `editorialist-phases__segment is-${stage.key}${stage.key === track.current ? " is-current" : ""}`, attr: { "aria-hidden": "true" } });
 		place(segment, offsets[index]!, widths[index]);
-		segment.style.setProperty("--editorialist-phase-fill", `${Math.min(100, Math.max(0, (days(stage.from, day) / Math.max(1, days(stage.from, stage.to))) * 100))}%`);
+		segment.style.setProperty("--editorialist-phase-fill", `${Math.min(100, Math.max(0, (daysBetween(stage.from, day) / Math.max(1, daysBetween(stage.from, stage.to))) * 100))}%`);
 		segment.createDiv({ cls: "editorialist-phases__fill" });
 		// Where one stage hands over to the next, the tick stands taller than
 		// any mark, so a target due that day cannot hide the change.
@@ -116,7 +116,7 @@ function renderWhole(block: HTMLElement, track: EngagementTrack, day: string, ju
 		const row = legend.createDiv({ cls: `editorialist-phases__row is-${stage.key}${current ? " is-current" : ""}` });
 		row.createSpan({ cls: "editorialist-phases__swatch", attr: { "aria-hidden": "true" } });
 		// The start's countdown already sits above the track, so preparation counts what is ready instead.
-		const remaining = current && stage.key !== "preparation" && day >= stage.from ? ` · ${left(Math.max(0, days(day, stage.to)))}` : "";
+		const remaining = current && stage.key !== "preparation" && day >= stage.from ? ` · ${left(Math.max(0, daysBetween(day, stage.to)))}` : "";
 		row.createSpan({ cls: "editorialist-phases__name", text: `${NAMES[stage.key]}${counted}${remaining}` });
 		const range = stage.key === "editing" ? `${planDayLabel(stage.from)} – ${planDayLabel(stage.to)}${track.returnRecorded ? "" : " expected"}` : `until ${planDayLabel(stage.to)}`;
 		row.createSpan({ cls: "editorialist-phases__range", text: range });

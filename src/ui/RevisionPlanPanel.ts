@@ -12,7 +12,7 @@ import { ItemView, Notice, TFile, TFolder, setIcon, type TAbstractFile, type Wor
 import type EditorialistPlugin from "../main";
 import { renderPanelHeader } from "./primitives/PanelHeader";
 import { MAX_CUSHION_DAYS, emptyRevisionPlan, forecastPlan, isDate, isPlanEntryComplete, localDate, movePlanEntry, progressDoneKeys, rangeText, removePlanEntries, resolvePlanSource, sourceKey, type PlanEntry, type RevisionPlan, type WorkCandidate } from "../core/planning/RevisionPlan";
-import { summarizePlanProgress } from "../core/planning/PlanProgress";
+import { daysBetween, summarizePlanProgress } from "../core/planning/PlanProgress";
 import { estimateRange } from "../core/planning/AutoSchedule";
 import { movableSessions, vaultWork } from "../core/planning/VaultSchedule";
 import { type QueueHead, EditorialProjectPanel } from "./EditorialProjectPanel";
@@ -163,7 +163,7 @@ export class RevisionPlanPanel extends ItemView {
 			head.createSpan({ cls: "editorialist-author__panel-range", text: range });
 			renderRunway(ahead, lanes, from, to, today);
 		}
-		const calendar = this.daysPanel(root, weeks, today, "Click to plan this day");
+		const calendar = this.daysPanel(root, weeks, "Click to plan this day");
 		const ahead = weeks.flat().filter((day) => day.day >= today);
 		const sessions = ahead.reduce((sum, day) => sum + day.sessions.length, 0);
 		const over = ahead.filter((day) => day.state === "over").length;
@@ -429,7 +429,7 @@ export class RevisionPlanPanel extends ItemView {
 			if (track.stages.length && track.current !== "done") engagements.push({ label: project.title, editor: projectEditor(project, this.plugin.getReviewerProfiles()).name, track, start: project.submissionDate });
 		}
 		const weeks = dayGrid(plans, [], engagements, today, Math.min(SIDE_WEEKS, gridWeeks(today, gridHorizon([], engagements, plans))), 1);
-		const calendar = this.daysPanel(root, weeks, today, "Click to see this day's sessions");
+		const calendar = this.daysPanel(root, weeks, "Click to see this day's sessions");
 		const ahead = weeks.flat().filter((day) => day.day >= today);
 		const sessions = ahead.reduce((sum, day) => sum + day.sessions.length, 0);
 		const over = ahead.filter((day) => day.state === "over").length;
@@ -449,7 +449,7 @@ export class RevisionPlanPanel extends ItemView {
 	 * against the hours set aside, then the weeks ahead, the squares sharing
 	 * the panel's width.
 	 */
-	private daysPanel(root: HTMLElement, weeks: GridDay[][], today: string, hint: string): HTMLElement {
+	private daysPanel(root: HTMLElement, weeks: GridDay[][], hint: string): HTMLElement {
 		const calendar = root.createDiv({ cls: "editorialist-author__panel" });
 		const head = calendar.createDiv({ cls: "editorialist-author__panel-head" });
 		head.createSpan({ cls: "editorialist-project__eyebrow", text: "Your days" });
@@ -551,7 +551,7 @@ export class RevisionPlanPanel extends ItemView {
 			kinds.createSpan({ cls: made ? "is-active" : "", text: `Decisions ${made}/${decisions.length}` });
 		}
 		if (summary.neededPerDay !== null && summary.remaining > 0 && summary.daysLeft) {
-			const elapsed = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${progress.since}T00:00:00Z`)) / 86400000) + 1;
+			const elapsed = daysBetween(progress.since, today) + 1;
 			const needed = Math.ceil(summary.neededPerDay);
 			const pace = card.createEl("p", { cls: "editorialist-plan__momentum-pace", text: `${summary.remaining} left over ${summary.daysLeft} ${summary.daysLeft === 1 ? "day" : "days"} · about ${needed} a day to finish by ${planDayLabel(this.plan.deadline!)}` });
 			// An average needs a few days behind it before it says anything.

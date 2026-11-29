@@ -1,6 +1,6 @@
 import { normalizeAuthorTargets, type AuthorTarget } from "./AuthorPlan";
 import { DEFAULT_SCHEDULE, type ScheduleDefaults, type WorkPhase } from "./ScheduleDefaults";
-import { normalizePlanProgress, type PlanProgress } from "./PlanProgress";
+import { daysBetween, normalizePlanProgress, type PlanProgress } from "./PlanProgress";
 import { deadlineState, entryWorkDeadline, normalizeEditorialProject, type EditorialProject } from "./EditorialProject";
 /** Planning identity is independent of line numbers and pending-edit indexes. */
 // "response" is the author's answer to an editor's pass: its path is the
@@ -237,7 +237,7 @@ export function forecastPlan(plan: RevisionPlan, candidates: readonly WorkCandid
 	const deadline = plan.deadline;
 	if (deadline && isDate(today)) {
 		// UTC calendar dates avoid daylight-saving shifts; full weeks need no loop.
-		const days = Math.max(0, Math.round((Date.parse(deadline + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86400000) + 1);
+		const days = Math.max(0, daysBetween(today, deadline) + 1);
 		let total = Math.floor(days / 7) * plan.capacity.reduce((sum, value) => sum + value, 0);
 		const startDay = new Date(today + "T12:00:00").getDay();
 		for (let day = 0; day < days % 7; day++) total += plan.capacity[(startDay + day) % 7] ?? 0;

@@ -3,6 +3,7 @@ import { AUTHOR_PLAN_SCOPE, wordProgress, type AuthorTarget } from "../core/plan
 import { dayGrid, gridHorizon, gridWeeks, type GridDay, type GridEngagement } from "../core/planning/DayGrid";
 import { engagementReturned, projectEditor, type EditorialProject } from "../core/planning/EditorialProject";
 import { engagementTrack, type EngagementTrack } from "../core/planning/EngagementTrack";
+import { daysBetween } from "../core/planning/PlanProgress";
 import type { VaultPlan } from "../core/planning/TodayAgenda";
 import { planDayLabel } from "../core/planning/WorkPresentation";
 import type { RunwayLane } from "./primitives/Runway";
@@ -42,7 +43,6 @@ export function vaultDays(plugin: EditorialistPlugin, plans: readonly VaultPlan[
 	return dayGrid(plans, goals, engagements, today, Math.min(ahead, options.most ?? ahead), options.before ?? 0);
 }
 
-const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 const elapsed = (from: string, to: string, today: string): number => Math.min(1, Math.max(0, daysBetween(from, today) / Math.max(1, daysBetween(from, to))));
 
 /**
