@@ -1,11 +1,11 @@
 import { LIGHT_SHARE, weekLoad, type GridDay } from "../../core/planning/DayGrid";
 import { bindDotPopover, type DotPopoverContent } from "./DotPopover";
+import { planDayLabel } from "../../core/planning/WorkPresentation";
 import { plural } from "../util/wording";
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const date = (day: string): Date => new Date(`${day}T12:00:00`);
 const dayName = (day: string): string => date(day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-const weekName = (day: string): string => date(day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 export interface DayGridOptions {
 	/** What a click on a day does, as its popover says. */
@@ -104,7 +104,7 @@ export function renderDayGrid(parent: HTMLElement, weeks: readonly GridDay[][], 
 		}
 		return strip;
 	}
-	const grid = parent.createDiv({ cls: `editorialist-days${options.fluid ? " editorialist-days--fluid" : ""}`, attr: { role: "group", "aria-label": `${plural(weeks.length, "week")} from ${weekName(weeks[0]?.[0]?.day ?? "")}` } });
+	const grid = parent.createDiv({ cls: `editorialist-days${options.fluid ? " editorialist-days--fluid" : ""}`, attr: { role: "group", "aria-label": `${plural(weeks.length, "week")} from ${planDayLabel(weeks[0]?.[0]?.day ?? "")}` } });
 	grid.createSpan({ attr: { "aria-hidden": "true" } });
 	for (const name of WEEKDAYS) grid.createSpan({ cls: "editorialist-days__weekday", text: name, attr: { "aria-hidden": "true" } });
 	for (const week of weeks) {
@@ -112,7 +112,7 @@ export function renderDayGrid(parent: HTMLElement, weeks: readonly GridDay[][], 
 			grid.createSpan({ attr: { "aria-hidden": "true" } });
 			for (const day of week) loadSegment(grid, day);
 		}
-		grid.createSpan({ cls: "editorialist-days__week", text: weekName(week[0]!.day), attr: { "aria-hidden": "true" } });
+		grid.createSpan({ cls: "editorialist-days__week", text: planDayLabel(week[0]!.day), attr: { "aria-hidden": "true" } });
 		for (const day of week) square(grid, day, options);
 	}
 	renderLegend(parent, weeks.flat());
