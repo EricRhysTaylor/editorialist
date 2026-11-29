@@ -12,7 +12,7 @@ import { ItemView, Notice, TFile, TFolder, setIcon, type TAbstractFile, type Wor
 import type EditorialistPlugin from "../main";
 import { renderPanelHeader } from "./primitives/PanelHeader";
 import { MAX_CUSHION_DAYS, emptyRevisionPlan, forecastPlan, isDate, isPlanEntryComplete, localDate, movePlanEntry, progressDoneKeys, rangeText, removePlanEntries, resolvePlanSource, sourceKey, type PlanEntry, type RevisionPlan, type WorkCandidate } from "../core/planning/RevisionPlan";
-import { summarizePlanProgress } from "../core/planning/PlanProgress";
+import { daysBetween, summarizePlanProgress } from "../core/planning/PlanProgress";
 import { estimateRange } from "../core/planning/AutoSchedule";
 import { movableSessions, vaultWork } from "../core/planning/VaultSchedule";
 import { type QueueHead, EditorialProjectPanel } from "./EditorialProjectPanel";
@@ -551,7 +551,7 @@ export class RevisionPlanPanel extends ItemView {
 			kinds.createSpan({ cls: made ? "is-active" : "", text: `Decisions ${made}/${decisions.length}` });
 		}
 		if (summary.neededPerDay !== null && summary.remaining > 0 && summary.daysLeft) {
-			const elapsed = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${progress.since}T00:00:00Z`)) / 86400000) + 1;
+			const elapsed = daysBetween(progress.since, today) + 1;
 			const needed = Math.ceil(summary.neededPerDay);
 			const pace = card.createEl("p", { cls: "editorialist-plan__momentum-pace", text: `${summary.remaining} left over ${summary.daysLeft} ${summary.daysLeft === 1 ? "day" : "days"} · about ${needed} a day to finish by ${planDayLabel(this.plan.deadline!)}` });
 			// An average needs a few days behind it before it says anything.

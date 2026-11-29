@@ -3,6 +3,7 @@ import { normalizeContributorValue } from "../ContributorIdentity";
 import type { ContributorProfile } from "../../models/ContributorProfile";
 import type { EditorialDelivery } from "../EditorialDeliveries";
 import { AUTHOR_PLAN_SCOPE } from "./AuthorPlan";
+import { daysBetween } from "./PlanProgress";
 
 /**
  * A date the author and editor share. It has no status of its own: it is met
@@ -139,7 +140,7 @@ export function shiftDate(day: string, offset: number): string {
 /** Compare local calendar dates using UTC day boundaries to avoid daylight saving drift. */
 export function engagementStartCountdown(day: string, today = localDate(new Date())): string {
 	if (!isDate(day) || !isDate(today)) throw new Error("Choose a valid date.");
-	const days = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+	const days = daysBetween(today, day);
 	if (days === 0) return "Today";
 	const count = Math.abs(days);
 	return `${count} ${count === 1 ? "day" : "days"} ${days > 0 ? "away" : "ago"}`;
@@ -301,8 +302,7 @@ export function deadlineState(deadline: WorkDeadline, day: string): "on-track" |
 /** Days of the cushion spent once the aim has passed; null outside the cushion. */
 export function cushionProgress(deadline: WorkDeadline, day: string): { used: number; total: number; left: number } | null {
 	if (deadlineState(deadline, day) !== "cushion") return null;
-	const span = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
-	const total = span(deadline.aim, deadline.due), used = span(deadline.aim, day);
+	const total = daysBetween(deadline.aim, deadline.due), used = daysBetween(deadline.aim, day);
 	return { used, total, left: total - used };
 }
 /**
@@ -315,7 +315,7 @@ export function engagementPhases(project: Pick<EditorialProject, "submissionDate
 	const returned = actualReturn ?? project.expectedReturn;
 	if (!returned || returned < project.submissionDate) return null;
 	const questionsEnd = shiftDate(returned, project.questionsDays);
-	const span = (to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
+	const span = (to: string) => daysBetween(day, to);
 	const phase = day < project.submissionDate ? "before" : day <= returned ? "editing" : day <= questionsEnd ? "questions" : "done";
 	const daysLeft = phase === "before" ? span(project.submissionDate) : phase === "editing" ? span(returned) : phase === "questions" ? span(questionsEnd) : 0;
 	return { start: project.submissionDate, returned, questionsEnd, returnRecorded: actualReturn !== null, phase, daysLeft };

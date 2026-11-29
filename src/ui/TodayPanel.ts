@@ -2,6 +2,7 @@ import { ItemView, Notice, TFile, debounce, setIcon, type Debouncer, type Worksp
 import type EditorialistPlugin from "../main";
 import { AUTHOR_PLAN_SCOPE, goalTimeline, wordProgress, type AuthorTarget } from "../core/planning/AuthorPlan";
 import { localDate, rangeText, resolvePlanSource, type PlanEntry, type RevisionPlan, type WorkCandidate } from "../core/planning/RevisionPlan";
+import { daysBetween } from "../core/planning/PlanProgress";
 import { activeGoals, todayAgenda, type AgendaItem, type TodayAgenda, type VaultPlan } from "../core/planning/TodayAgenda";
 import { deadlineLabel, kindIcons, kindLabels, pendingWorkTitle, planDayLabel } from "../core/planning/WorkPresentation";
 import { EDITORIALIST_ICON_ID } from "./EditorialistLogoIcon";
@@ -299,7 +300,7 @@ export class TodayPanel extends ItemView {
 		setIcon(badge.createSpan(), "messages-square");
 		badge.createSpan({ text: plan.label ?? "Editor engagement" });
 		const start = project.submissionDate;
-		const away = Math.round((Date.parse(`${start}T00:00:00Z`) - Date.parse(`${this.day}T00:00:00Z`)) / 86400000);
+		const away = daysBetween(this.day, start);
 		head.createSpan({ cls: "editorialist-today__day", text: !away ? "Starts today" : away < 0 ? `Started ${planDayLabel(start)}` : `Starts in ${away} ${away === 1 ? "day" : "days"}` });
 		const title = row.createDiv({ cls: "editorialist-today__engagement-title" });
 		title.createDiv({ cls: "editorialist-today__row-title", text: `${editor} · ${project.title}` });
