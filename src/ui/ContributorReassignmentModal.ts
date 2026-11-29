@@ -4,6 +4,9 @@ import type { ContributorProfile } from "../models/ContributorProfile";
 import { PromiseModal } from "./modals/PromiseModal";
 import { buildModalFooter, type ModalFooter } from "./primitives/ModalFooter";
 
+/** Dropdown value for the "Create new contributor" choice; never shown or saved. */
+const CREATE_NEW = "__create__";
+
 // "merge" combines two contributors who are the same person; "move" credits
 // one imported pass to someone else.
 export type ContributorReassignmentMode = "merge" | "move";
@@ -76,7 +79,7 @@ class ContributorReassignmentModal extends PromiseModal<ContributorReassignmentR
 			dropdown.addOption(profile.id, formatContributorIdentityLabel(profile));
 		}
 		if (this.options.mode === "move") {
-			dropdown.addOption("__create__", "Create new contributor");
+			dropdown.addOption(CREATE_NEW, "Create new contributor");
 		}
 		dropdown.setValue(this.targetValue);
 		dropdown.onChange((value) => {
@@ -102,8 +105,8 @@ class ContributorReassignmentModal extends PromiseModal<ContributorReassignmentR
 				this.footer?.syncDisabled();
 			});
 			this.renderCreateInput = () => {
-				createRow.toggleClass("is-hidden", this.targetValue !== "__create__");
-				if (this.targetValue !== "__create__") {
+				createRow.toggleClass("is-hidden", this.targetValue !== CREATE_NEW);
+				if (this.targetValue !== CREATE_NEW) {
 					input.setValue("");
 					this.createName = "";
 				}
@@ -125,11 +128,11 @@ class ContributorReassignmentModal extends PromiseModal<ContributorReassignmentR
 					text: this.options.mode === "merge" ? "Merge" : "Credit file",
 					cta: true,
 					enableWhen: () =>
-						this.targetValue === "__create__"
+						this.targetValue === CREATE_NEW
 							? this.createName.trim().length > 0
 							: this.targetValue.trim().length > 0,
 					onClick: () => {
-						if (this.targetValue === "__create__") {
+						if (this.targetValue === CREATE_NEW) {
 							this.finish({ createName: this.createName.trim() });
 							return;
 						}
