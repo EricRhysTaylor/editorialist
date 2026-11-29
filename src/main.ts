@@ -1172,7 +1172,7 @@ export default class EditorialistPlugin extends Plugin {
 		if (!folder) return { candidates, warnings: ["Select an active book with a source folder to plan revisions."], held: [{ kind: "all" }] };
 		const project = this.getRevisionPlan(JSON.stringify(["folder", folder])).project;
 		if (project) candidates.push(...preparationWork(project));
-		const eligible = new Set(this.getManuscriptFiles(scope).map((file) => file.path));
+		const eligible = this.manuscriptPathSet(scope);
 		try {
 			const pending = radialBook === null ? null : await collectPendingEdits(this.app, radialBook);
 			if (!pending) held.push({ kind: "pending" });
@@ -1558,6 +1558,10 @@ export default class EditorialistPlugin extends Plugin {
 		await this.savePluginData();
 	}
 
+	private manuscriptPathSet(scope = this.getActiveBookScopeInfo()): Set<string> {
+		return new Set(this.getManuscriptFiles(scope).map((file) => file.path));
+	}
+
 	getManuscriptFiles(scope = this.getActiveBookScopeInfo()): TFile[] {
 		const cutFolder = this.getCutFolderOverride();
 		return this.app.vault.getMarkdownFiles().filter((file) => isSceneNoteForScope(this.app, file, scope, cutFolder));
@@ -1631,7 +1635,7 @@ export default class EditorialistPlugin extends Plugin {
 		this.radialBookFollowed = this.radialBookGoals.activeBookId();
 		await this.registry.syncOperationalMetadata();
 		void this.pendingEdits.refreshPendingEditsSummary({ force: true });
-		const eligible = new Set(this.getManuscriptFiles().map((file) => file.path));
+		const eligible = this.manuscriptPathSet();
 		if (this.store.getSession() && !eligible.has(this.store.getSession()!.notePath)) {
 			this.store.clearSession();
 			this.store.setAppliedReview(null);
@@ -2063,7 +2067,7 @@ export default class EditorialistPlugin extends Plugin {
 	private endingReviewRound = false;
 
 	getEndableRoundBatches(): ReviewSweepRegistryEntry[] {
-		const eligible = new Set(this.getManuscriptFiles().map((file) => file.path));
+		const eligible = this.manuscriptPathSet();
 		return getEndableRoundBatches(
 			this.getSweepRegistryEntries(), this.getActiveBookScopeInfo().sourceFolder,
 			(this.getGuidedSweep()?.batchId ?? this.getCurrentBatchId()),
@@ -2142,7 +2146,7 @@ export default class EditorialistPlugin extends Plugin {
 	// review block — i.e. cleanable right now. Powers the panel header's Clean
 	// action so the user never has to hunt for per-card clean links.
 	getCleanableBatchIds(): string[] {
-		const eligible = new Set(this.getManuscriptFiles().map((file) => file.path));
+		const eligible = this.manuscriptPathSet();
 		const inActiveBook = (entry: ReviewSweepRegistryEntry): boolean => {
 			const paths = entry.importedNotePaths;
 			return paths.length > 0 && paths.every((path) => eligible.has(path));
