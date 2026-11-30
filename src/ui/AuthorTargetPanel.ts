@@ -179,7 +179,7 @@ export class AuthorTargetPanel {
 				stage.parentElement?.toggle(linked); book.parentElement?.toggle(!linked);
 				due.disabled = linked && !selected;
 				if (selected) { book.value = selected.title; if (adoptDate && selected.dates[stage.value as RTStage]) due.value = selected.dates[stage.value as RTStage]!; }
-				const text = linked ? selected ? "The target date stays in step with this stage in Radial Timeline." : `${rtStatus.available ? "This book is no longer in Radial Timeline." : "Radial Timeline is turned off."} To change the date, choose Standalone goal or another book.` : rtStatus.available ? "" : "Enable Radial Timeline to follow a book's stage dates.";
+				const text = linked ? selected ? "The target date stays in step with this stage in Radial Timeline." : rtStatus.available ? "Radial Timeline can't find this book. Choose it again from the list, or choose Standalone goal." : "Radial Timeline is off. Turn it on, or choose Standalone goal." : rtStatus.available ? "" : "Enable Radial Timeline to follow a book's stage dates.";
 				syncHint.setText(text); syncHint.toggle(Boolean(text));
 			};
 			rtBook.addEventListener("change", () => { updateLink(true); updateFolder(); }); stage.addEventListener("change", () => updateLink(true)); updateLink(false);

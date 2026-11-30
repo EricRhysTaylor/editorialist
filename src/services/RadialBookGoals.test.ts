@@ -46,11 +46,11 @@ describe("optional RT goal targets", () => {
 		const bridge = new RadialBookGoals(() => undefined); const standalone = { ...goal, id: "standalone", rt: undefined };
 		const result = bridge.resolve({ ...emptyRevisionPlan(), targets: [goal, standalone] });
 		expect(result.unavailable.has(goal.id)).toBe(true); expect(result.unavailable.has(standalone.id)).toBe(false); expect(result.plan.targets?.[0]?.rt).toEqual(goal.rt);
-		expect(result.warnings).toEqual(["Finish draft: Radial Timeline is turned off, so this goal can't follow its Zero draft date. This goal keeps its last date and isn't scheduled. Turn Radial Timeline on, or edit the goal to choose Standalone goal."]);
+		expect(result.warnings).toEqual(["Finish draft: Radial Timeline is off or not installed on this computer. Turn it on to follow this goal's Zero draft date."]);
 	});
-	it("names the missing book and says how to use the goal again", () => {
+	it("names the missing book, its likely causes, and how to link it again", () => {
 		const { rt, bridge } = setup(); rt.settings.books.splice(1, 1);
-		expect(bridge.warning({ ...goal, bookLabel: "Book 2 Saturn & Jupiter" })).toBe("Book 2 Saturn & Jupiter is no longer in Radial Timeline. This goal keeps its last date and isn't scheduled. Edit the goal to choose another book or Standalone goal.");
+		expect(bridge.warning({ ...goal, bookLabel: "Book 2 Saturn & Jupiter" })).toBe("Radial Timeline can't find Book 2 Saturn & Jupiter. Its settings may not have synced to this computer, or the book was removed or added again. Edit the goal to choose the book again.");
 	});
 	it("restores memory after persistence failure and refuses writes when RT saving is blocked", async () => {
 		const { rt, bridge } = setup(); rt.saveSettings.mockRejectedValueOnce(new Error("disk full"));
@@ -80,5 +80,5 @@ it("creates an unset stage target and pauses a goal when RT clears that date", a
 	expect(rt.settings.books[1]?.stageTargetDates.Zero).toBe("2026-12-31");
 	Reflect.deleteProperty(rt.settings.books[1]!.stageTargetDates, "Zero");
 	const result = bridge.resolve({ ...emptyRevisionPlan(), targets: [goal] });
-	expect(result.unavailable.has(goal.id)).toBe(true); expect(result.plan.targets?.[0]?.rt).toEqual(goal.rt); expect(bridge.warning(goal)).toBe("Book 2 has no Zero draft date in Radial Timeline. This goal keeps its last date and isn't scheduled. Set the date in Radial Timeline, or edit the goal to choose Standalone goal.");
+	expect(result.unavailable.has(goal.id)).toBe(true); expect(result.plan.targets?.[0]?.rt).toEqual(goal.rt); expect(bridge.warning(goal)).toBe("Book 2 has no Zero draft date in Radial Timeline. Set one there, or edit the goal to choose another stage.");
 });
