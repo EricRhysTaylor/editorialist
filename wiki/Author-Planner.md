@@ -62,7 +62,7 @@ In goal details, under **Book**, choose a **Radial Timeline book** and its **Sta
 
 The goal shares that stage’s target date. Changing the goal’s date updates Radial Timeline; a date changed there appears here while the panel is open. Stage dates must retain their chronological order. If the stage date moves before the goal’s start date, the card says so in place of the countdown; edit the goal to choose a new start. Completing a goal records your outcome without changing the manuscript’s publishing status.
 
-If RT, the linked book, or its stage date is unavailable, the card keeps its last synced date and shows the problem. Scheduling pauses for that linked goal until you reconnect, set the stage date, or unlink it. Standalone goals continue to work without RT. Removing a goal or unlinking it preserves the RT target date.
+Sometimes a linked goal can't follow its date: Radial Timeline is turned off, the book is no longer in it, or the stage has no date. The card then says which, reads **Date not updating**, and keeps the goal's last date. That goal isn't scheduled until you fix the cause. Turn Radial Timeline on, set the stage date there, or edit the goal and set its book to **Standalone goal** or another book. Standalone goals work without Radial Timeline. Removing a goal, or making it standalone, leaves the stage date in Radial Timeline as it was.
 
 ## Storage
 

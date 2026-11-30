@@ -68,7 +68,7 @@ export class AuthorTargetPanel {
 		if (target.rt) {
 			const rt = card.createEl("p", { cls: "editorialist-project__hint editorialist-author__rt" });
 			setIcon(rt.createSpan({ cls: "editorialist-author__icon" }), syncWarning ? "refresh-cw-off" : "refresh-cw");
-			rt.createSpan({ text: `Radial Timeline · ${RT_STAGES[target.rt.stage]}${syncWarning ? " · Sync paused" : " · Date synced"}` });
+			rt.createSpan({ text: `Radial Timeline · ${RT_STAGES[target.rt.stage]}${syncWarning ? " · Date not updating" : " · Date synced"}` });
 		}
 		if (syncWarning) card.createEl("p", { cls: "editorialist-plan__warning", text: syncWarning });
 		// RT can move a linked goal's date before the author's start. The start is
@@ -78,7 +78,7 @@ export class AuthorTargetPanel {
 		if (startAfterDue) card.createEl("p", { cls: "editorialist-plan__warning", text: `${target.rt ? "The RT stage date moved before" : "The target date is before"} your start date, ${formatDay(target.start!, true)}. Edit the goal to choose a new start.` });
 		if (target.words && !target.done) this.wordBlock(card, target, target.words);
 		const date = formatDay(target.due, true);
-		if (target.done || syncWarning || startAfterDue) card.createEl("p", { cls: "editorialist-author__due", text: `${syncWarning ? "Last synced · " : ""}${target.done ? "Completed · " : ""}${target.hardDeadline ? "Hard deadline" : "Target"} · ${date}` });
+		if (target.done || syncWarning || startAfterDue) card.createEl("p", { cls: "editorialist-author__due", text: `${syncWarning ? "Last date · " : ""}${target.done ? "Completed · " : ""}${target.hardDeadline ? "Hard deadline" : "Target"} · ${date}` });
 		else this.timeline(card, target);
 		if (target.description) card.createEl("p", { text: target.description });
 		if (target.file) card.createEl("p", { cls: "editorialist-project__path", text: target.file });
@@ -169,7 +169,7 @@ export class AuthorTargetPanel {
 			const bookSection = section(form, "Book");
 			const rtStatus = this.host.rt.status(), rtBooks = rtStatus.books;
 			const choices: [string, string][] = [["", "Standalone goal"], ...rtBooks.map((item): [string, string] => [item.id, item.title])];
-			if (existing?.rt && !rtBooks.some((item) => item.id === existing.rt!.bookId)) choices.push([existing.rt.bookId, `${existing.bookLabel || "Linked book"} · Unavailable`]);
+			if (existing?.rt && !rtBooks.some((item) => item.id === existing.rt!.bookId)) choices.push([existing.rt.bookId, `${existing.bookLabel || "Linked book"} · ${rtStatus.available ? "Missing" : "Radial Timeline off"}`]);
 			const rtBook = select(bookSection, "Radial Timeline book", choices, existing?.rt?.bookId ?? "");
 			const stage = select(bookSection, "Stage", Object.entries(RT_STAGES), existing?.rt?.stage ?? "Zero");
 			const book = field(bookSection, "Book label (optional)", existing?.bookLabel ?? "");
@@ -179,7 +179,7 @@ export class AuthorTargetPanel {
 				stage.parentElement?.toggle(linked); book.parentElement?.toggle(!linked);
 				due.disabled = linked && !selected;
 				if (selected) { book.value = selected.title; if (adoptDate && selected.dates[stage.value as RTStage]) due.value = selected.dates[stage.value as RTStage]!; }
-				const text = linked ? selected ? "The target date stays in step with this stage in Radial Timeline." : "Radial Timeline book unavailable. Unlink it to edit the date; the saved link is kept." : rtStatus.available ? "" : "Enable Radial Timeline to follow a book's stage dates.";
+				const text = linked ? selected ? "The target date stays in step with this stage in Radial Timeline." : `${rtStatus.available ? "This book is no longer in Radial Timeline." : "Radial Timeline is turned off."} To change the date, choose Standalone goal or another book.` : rtStatus.available ? "" : "Enable Radial Timeline to follow a book's stage dates.";
 				syncHint.setText(text); syncHint.toggle(Boolean(text));
 			};
 			rtBook.addEventListener("change", () => { updateLink(true); updateFolder(); }); stage.addEventListener("change", () => updateLink(true)); updateLink(false);
@@ -233,7 +233,7 @@ export class AuthorTargetPanel {
 				const lowMinutes = low.value ? Number(low.value) : null, highMinutes = high.value ? Number(high.value) : null;
 				if ((lowMinutes === null) !== (highMinutes === null) || lowMinutes !== null && highMinutes !== null && (!Number.isFinite(lowMinutes) || !Number.isFinite(highMinutes) || lowMinutes < 0 || highMinutes < Math.max(1, lowMinutes))) throw new Error("Enter a valid low and high estimate, or leave both blank.");
 				const linked = rtBooks.find((item) => item.id === rtBook.value);
-				if (rtBook.value && !linked && (!existing?.rt || rtBook.value !== existing.rt.bookId || stage.value !== existing.rt.stage || due.value !== existing.due)) throw new Error("Reconnect RT or unlink before changing this target.");
+				if (rtBook.value && !linked && (!existing?.rt || rtBook.value !== existing.rt.bookId || stage.value !== existing.rt.stage || due.value !== existing.due)) throw new Error("This goal's book isn't in Radial Timeline. To change its date or stage, choose Standalone goal or another book.");
 				const rt = rtBook.value ? { bookId: rtBook.value, stage: stage.value as RTStage } : undefined;
 				const edit: RTDateEdit | undefined = rt && linked ? { link: rt, expectedDate: linked.dates[rt.stage] ?? null, date: due.value } : undefined;
 				let words: WordGoal | undefined;

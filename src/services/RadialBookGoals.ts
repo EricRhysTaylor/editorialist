@@ -41,16 +41,22 @@ export class RadialBookGoals {
 		for (const target of next.targets ?? []) {
 			if (!target.rt) continue;
 			const book = books.find((item) => item.id === target.rt!.bookId), date = book?.dates[target.rt.stage];
-			if (!date) { unavailable.add(target.id); warnings.push(`${target.title}: ${book ? "the linked RT stage has no target date" : "the linked RT book is unavailable"}. Reconnect it or use a standalone goal before scheduling.`); continue; }
+			if (!date) { unavailable.add(target.id); warnings.push(`${target.title}: ${this.warning(target)}`); continue; }
 			target.bookLabel = book.title; target.due = date;
 			if (target.words) target.words.folder = book.folder;
 		}
 		return { plan: next, warnings, unavailable };
 	}
+	/** Why a goal linked to a book can't follow its stage date, in the author's words; null when it can. */
 	warning(target: AuthorTarget): string | null {
 		if (!target.rt) return null;
+		const stage = RT_STAGES[target.rt.stage];
+		const kept = "This goal keeps its last date and isn't scheduled.";
+		if (!this.live()) return `Radial Timeline is turned off, so this goal can't follow its ${stage} date. ${kept} Turn Radial Timeline on, or edit the goal to choose Standalone goal.`;
 		const book = this.books().find((item) => item.id === target.rt!.bookId);
-		return !book ? "RT link unavailable. Last synced date retained; reconnect or unlink to schedule this goal." : !book.dates[target.rt.stage] ? "RT stage target is not set. Last synced date retained; set a date or unlink this goal." : null;
+		if (!book) return `${target.bookLabel || "This goal's book"} is no longer in Radial Timeline. ${kept} Edit the goal to choose another book or Standalone goal.`;
+		if (!book.dates[target.rt.stage]) return `${book.title} has no ${stage} date in Radial Timeline. ${kept} Set the date in Radial Timeline, or edit the goal to choose Standalone goal.`;
+		return null;
 	}
 	private stageDate(book: LiveBook, stage: RTStage): string | null { const date = book.stageTargetDates?.[stage]; return isDate(date) ? date : null; }
 	private validateOrder(book: LiveBook, stage: RTStage, date: string): void {
