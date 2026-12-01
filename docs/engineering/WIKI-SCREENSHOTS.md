@@ -410,4 +410,14 @@ morning, scene 1 yesterday) so Last edited reorders the list.
   does not exist (319 × 381 CSS px, dark, 300 px sidebar). Captured Nov 30 from
   `b170844`. Rounded at 24. Shown at 320 on Author Planner, after the list of
   causes.
+- `panel-author-planner.png` — retaken from 3.7.0 (`1814b63`) so it shows the
+  calendar 3.6.0 introduced: last week, This week's line and bars, the weeks
+  ahead. Vault: `Demo Vaults/Testing Vaults/2026-12-01 Author planner picture`,
+  a copy of the 3.6.0 screenshot vault with two made-up goals, Draft Book 2
+  (30,000 words, Nov 16 to a hard Dec 31) and Outline Book 3 (starts Dec 7,
+  due Jan 15), and a filler chapter in `Book 2/` so the draft reads 40%. Fill
+  my days was run and its plan used (37 sessions). Dark, 460 CSS-pixel sidebar,
+  header through Your days with 12 px padding; the tab bar's edge was trimmed
+  and 11 CSS px of the panel's own colour added above the header. The overlay
+  scrollbar was hidden for the capture. Rounded at 24.
 

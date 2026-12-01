@@ -1,6 +1,6 @@
 Give your own writing goals a target date and room in your working week. Run **Open author planner**, or choose **Author planner** from the panel’s mode selector. This plan spans the vault and stays separate from each book’s [Editor Engagement](Editor-Engagement).
 
-<p align="center"><img src="images/panel-author-planner.png" alt="Author planner: Ahead of you, with a bar for each goal and for the editor engagement against today, and Your days, nine weeks of squares filled where sessions are planned, with the Fill my days button below" width="460"></p>
+<p align="center"><img src="images/panel-author-planner.png" alt="Author planner: Ahead of you, with bars for the editor engagement, Draft Book 2 at 40 percent and Outline Book 3 against today, Dec 1. Below it, Your days starts with last week, reads This week, 10 of 12 h planned, and shows the weeks to Jan 10 filled where sessions are planned, with the Fill my days button at the bottom" width="460"></p>
 
 ## Add a writing goal
 
