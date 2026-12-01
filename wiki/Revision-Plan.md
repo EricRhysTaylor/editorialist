@@ -59,7 +59,7 @@ Set your planning window, session length, working minutes for each weekday, and 
 
 Suggested effort is a starting assumption: existing Editorialism heuristics, or five minutes per remaining batch suggestion and fifteen per memo, with a ±25% range. Replace these with your own ranges when known. Large tasks split into numbered sessions that keep their original source link. Marking a session **Done** completes only that planning session; it does not check off an Editorialism or accept suggestions.
 
-<p align="center"><img src="images/delivery-schedule-preview.png" alt="Schedule preview with estimated hours, six sessions across five working days, and a finish-date forecast" width="524"></p>
+<p align="center"><img src="images/delivery-schedule-preview.png" alt="Schedule preview: Fits by Oct 13, 2026, with 1.5 to 2 estimated hours, 2 sessions and 1 working day. Proposed sessions lists Revise the series overview, parts 1 and 2, on Oct 13, then the Use this plan button" width="524"></p>
 
 **Use this plan** saves the plan and its defaults for this book. If feedback, the delivery, or the plan changes while the preview is open, reopen the planner and generate a fresh draft.
 

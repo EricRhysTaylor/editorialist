@@ -428,3 +428,9 @@ Checked and kept: `fill-my-days.png` uses the same Preview grid as 3.7.0; only
 its key now also lists "some planned" and "day off". `panel-revision-plan.png`
 was retaken for 3.6.0. No other wiki picture shows a calendar.
 
+Also checked and kept: `delivery-schedule-preview.png` (November 3). The Plan
+all open work preview is built the same way in 3.7.0, and its styles have not
+changed since; the later style work went to Fill my days. Its description on
+Revision Plan said six sessions over five working days and now matches the
+picture.
+
