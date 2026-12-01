@@ -420,4 +420,11 @@ morning, scene 1 yesterday) so Last edited reorders the list.
   header through Your days with 12 px padding; the tab bar's edge was trimmed
   and 11 CSS px of the panel's own colour added above the header. The overlay
   scrollbar was hidden for the capture. Rounded at 24.
+- `panel-today.png` — retaken the same way from the same vault, header through
+  the Now card (436 × 706 CSS px before trimming), so the week shows the bar
+  under each day that 3.6.0 added. Rounded at 24.
+
+Checked and kept: `fill-my-days.png` uses the same Preview grid as 3.7.0; only
+its key now also lists "some planned" and "day off". `panel-revision-plan.png`
+was retaken for 3.6.0. No other wiki picture shows a calendar.
 

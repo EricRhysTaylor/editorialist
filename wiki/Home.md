@@ -41,7 +41,7 @@ Line edits supports a full set of scene-level editorial moves:
 
 Use the view name beside the Ed logo to switch modes. Book-scoped modes use the active-book header and **Import**. Author planner shows **Across your vault** and **Add goal**. Today covers all your books and your writing goals together.
 
-<p align="center"><img src="images/panel-today.png" alt="Today view of your books and goals: two sessions today, the week as squares with today filled, your editor engagement's bar with the days to its start, and the session to do now with Start, Done and Open engagement" width="460"></p>
+<p align="center"><img src="images/panel-today.png" alt="Today view of your books and goals: two sessions today, the week as squares with a bar under each day and today ringed, This week, 10 of 12 h planned, your editor engagement's bar with the days to its start, and the session to do now with Start, Done and Open engagement" width="460"></p>
 
 | Mode | Use it for |
 |---|---|
