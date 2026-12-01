@@ -68,6 +68,8 @@ If a linked goal can't follow its stage date, the card reads **Date not updating
 - **The book was removed or added again** in Radial Timeline. Edit the goal and choose the book again.
 - **The stage has no date.** Set one in Radial Timeline, or edit the goal to choose another stage.
 
+<p align="center"><img src="images/goal-date-not-updating.png" alt="A goal card for November Writers' Month, linked to Book 2 Saturn &amp; Jupiter. It reads Radial Timeline, Zero draft, Date not updating, and a message says Radial Timeline can't find the book and to edit the goal to choose it again. Below are the last date, Nov 30, 2026, and the Edit goal and Mark complete buttons" width="320"></p>
+
 Standalone goals work without Radial Timeline. Removing a goal, or making it standalone, leaves the stage date in Radial Timeline as it was.
 
 ## Storage

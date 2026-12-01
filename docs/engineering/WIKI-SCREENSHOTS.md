@@ -392,7 +392,7 @@ The release notes for 3.6.0 use all three, from commit `d339026`.
   its own border (560 × 373 CSS px). Rounded at 44. Shown at 520 on Editor
   Engagement, under Create an engagement.
 
-## 3.7.0 release picture — December 1, 2026
+## 3.7.0 release pictures — December 1, 2026
 
 Captured from main at `b170844` in Obsidian Test (1.15.1, its own profile),
 through its debugging port. Dark theme, 2x device scale, 300 CSS-pixel right
@@ -405,4 +405,9 @@ morning, scene 1 yesterday) so Last edited reorders the list.
   edited (247 × 120 CSS px, 16 px padding). Rounded at 24. Shown at 320 on Line
   Edits, after the panel's section list. The sort menu itself could not be
   captured: it does not open in a background copy.
+- `goal-date-not-updating.png` (new) — a goal card whose Radial Timeline book
+  is missing, from the same vault with a made-up goal linked to a book id that
+  does not exist (319 × 381 CSS px, dark, 300 px sidebar). Captured Nov 30 from
+  `b170844`. Rounded at 24. Shown at 320 on Author Planner, after the list of
+  causes.
 
