@@ -392,3 +392,17 @@ The release notes for 3.6.0 use all three, from commit `d339026`.
   its own border (560 × 373 CSS px). Rounded at 44. Shown at 520 on Editor
   Engagement, under Create an engagement.
 
+## 3.7.0 release picture — December 1, 2026
+
+Captured from main at `b170844` in Obsidian Test (1.15.1, its own profile),
+through its debugging port. Dark theme, 2x device scale, 300 CSS-pixel right
+sidebar. The vault is `Demo Vaults/Testing Vaults/2026-11-28 Editorialist batch
+cleanup`, a copy of the Sherlock demo vault with three cleaned scenes in The
+Valley of Fear. Two scene notes had their modified time set (scene 3 this
+morning, scene 1 yesterday) so Last edited reorders the list.
+
+- `reviewed-last-edited.png` (new) — the Reviewed card alone, sorted by Last
+  edited (247 × 120 CSS px, 16 px padding). Rounded at 24. Shown at 320 on Line
+  Edits, after the panel's section list. The sort menu itself could not be
+  captured: it does not open in a background copy.
+

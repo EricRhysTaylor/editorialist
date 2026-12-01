@@ -17,6 +17,8 @@ Between sessions the panel shows:
 - **Contributors** — a compact view of who has been suggesting what.
 - **How Editorialist works** — a collapsible overview of the workflows, opened automatically only in a new vault.
 
+<p align="center"><img src="images/reviewed-last-edited.png" alt="The Reviewed list sorted by Last edited: 3 The Tragedy of Birlstone, edited 2h ago, then 1 The Warning, edited 15h ago, then 2 Sherlock Holmes Discourses, edited 2d ago" width="320"></p>
+
 ### Panel controls
 
 | Control | What it does |
