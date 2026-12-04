@@ -6,8 +6,8 @@ name: Publish wiki
 on:
   workflow_dispatch:
 
-permissions:
-  contents: write
+# No token permissions by default; the job below asks for what it uses.
+permissions: {}
 
 concurrency:
   group: publish-wiki
@@ -16,8 +16,14 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # push to the .wiki repository
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The wiki push below authenticates with its own TOKEN; the main
+          # repository is only read, so do not leave the token in .git/config.
+          persist-credentials: false
       - name: Copy wiki/ to the wiki repository and push
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}

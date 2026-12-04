@@ -21,19 +21,24 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: write
-  id-token: write
-  attestations: write
+# No token permissions by default; the job below asks for exactly what it uses.
+permissions: {}
 
 jobs:
   build-attest-upload:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write      # gh release upload
+      id-token: write      # build-provenance attestation (OIDC)
+      attestations: write  # build-provenance attestation
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref != '' && inputs.ref || inputs.version }}
+          # The upload step authenticates with GH_TOKEN; nothing pushes with
+          # the checkout token, so do not leave it in .git/config.
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -45,10 +50,12 @@ jobs:
         run: npm ci
 
       - name: Verify manifest version matches release tag
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           MANIFEST_VERSION=$(node -p "require('./manifest.json').version")
-          if [ "$MANIFEST_VERSION" != "${{ inputs.version }}" ]; then
-            echo "manifest.json version ($MANIFEST_VERSION) does not match release tag (${{ inputs.version }})"
+          if [ "$MANIFEST_VERSION" != "$VERSION" ]; then
+            echo "manifest.json version ($MANIFEST_VERSION) does not match release tag ($VERSION)"
             exit 1
           fi
 
@@ -70,4 +77,5 @@ jobs:
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.version }}" main.js manifest.json styles.css --clobber
+          VERSION: ${{ inputs.version }}
+        run: gh release upload "$VERSION" main.js manifest.json styles.css --clobber
