@@ -3,7 +3,7 @@ import { normalizeContributorValue } from "../ContributorIdentity";
 import type { ContributorProfile } from "../../models/ContributorProfile";
 import type { EditorialDelivery } from "../EditorialDeliveries";
 import { AUTHOR_PLAN_SCOPE } from "./AuthorPlan";
-import { daysBetween } from "./PlanProgress";
+import { addDays, daysBetween } from "./PlanProgress";
 
 /**
  * A date the author and editor share. It has no status of its own: it is met
@@ -135,7 +135,7 @@ export function isEngagementDelivery(project: EditorialProject, delivery: Editor
 export const MAX_AGREEMENT_LENGTH = 50000;
 export function shiftDate(day: string, offset: number): string {
 	if (!isDate(day)) throw new Error("Choose a valid date.");
-	return new Date(Date.parse(`${day}T00:00:00Z`) + offset * 86400000).toISOString().slice(0, 10);
+	return addDays(day, offset);
 }
 /** Compare local calendar dates using UTC day boundaries to avoid daylight saving drift. */
 export function engagementStartCountdown(day: string, today = localDate(new Date())): string {
