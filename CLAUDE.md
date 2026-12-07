@@ -4,7 +4,7 @@ Applies to all coding agents (Claude Code, Codex — AGENTS.md is a symlink to t
 
 ## Working directory
 
-Main repo: `/Users/ericrhystaylor/Documents/Radial Timeline LLC/Plugin/Editorialist`
+Main repo: `/Users/ericrhystaylor/Developer/editorialist` (moved out of iCloud's Documents folder on 2026-12-07)
 Primary branch: `main`
 
 ## GitHub issues are inbound only — never file your own
