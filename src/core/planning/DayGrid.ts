@@ -1,5 +1,6 @@
 import { goalTimeline, type AuthorTarget } from "./AuthorPlan";
 import type { EngagementTrack } from "./EngagementTrack";
+import { daysBetween } from "./PlanProgress";
 import { isPlanEntryComplete, localDate, progressDoneKeys } from "./RevisionPlan";
 import type { AgendaPlan } from "./TodayAgenda";
 import { pendingWorkTitle } from "./WorkPresentation";
@@ -68,7 +69,7 @@ export function weekLoad(week: readonly GridDay[]): { done: number; planned: num
 export function gridWeeks(today: string, latest: readonly string[]): number {
 	const first = weekStart(today);
 	const last = latest.filter((day) => day >= first).sort().at(-1);
-	const weeks = last ? Math.floor((Date.parse(`${weekStart(last)}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / (7 * 86400000)) + 1 : MIN_GRID_WEEKS;
+	const weeks = last ? Math.floor(daysBetween(first, weekStart(last)) / 7) + 1 : MIN_GRID_WEEKS;
 	return Math.min(MAX_GRID_WEEKS, Math.max(MIN_GRID_WEEKS, weeks));
 }
 
