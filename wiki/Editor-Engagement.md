@@ -61,7 +61,7 @@ The file you sent is usually not your working document but the Word file or PDF 
 
 Editorialist keeps a copy of the file as it was in **Editorialist/Engagement history**, so later changes to the file don't change what you sent. The file icon on the send opens that copy in Word or whichever app opens it.
 
-Mark the last open task of an unsent document done, and Editorialist asks whether you've sent it to your editor. **Mark done and record sending** opens the same window and saves both together. **Just mark the task done** leaves the document reading **Ready to send** with its due date.
+Mark the last open task of an unsent document done, and Editorialist asks whether you've sent it to your editor. **Mark done and record sending** opens the same window and saves both together. **Just mark the task done** leaves the document reading **Ready to send** with its due date, and **overdue** once that date has passed.
 
 Sent a revised version? **Record another send…** under a document's sends adds a new one and keeps the earlier ones. The pencil on a send opens it in the same window to change its day or file. **Take back this send** there removes a send recorded by mistake; its kept copy stays in your vault. A send is your record of what you did; it does not confirm that your editor received it.
 

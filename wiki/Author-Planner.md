@@ -2,6 +2,8 @@ Give your own writing goals a target date and room in your working week. Run **O
 
 <p align="center"><img src="images/panel-author-planner.png" alt="Author planner: Ahead of you, with bars for the editor engagement, Draft Book 2 at 40 percent and Outline Book 3 against today, Dec 1. Below it, Your days starts with last week, reads This week, 10 of 12 h planned, and shows the weeks to Jan 10 filled where sessions are planned, with the Fill my days button at the bottom" width="460"></p>
 
+**Ahead of you** draws each goal and editor engagement as a bar, from last week to the last date due, however far ahead. **Your days** below it shows up to six weeks.
+
 ## Add a writing goal
 
 1. Choose **Add goal**. Under **Goal**, enter a **Title**, and under **Done means** describe finishing in your own terms: a revised chapter, a finished query letter, or another outcome.
