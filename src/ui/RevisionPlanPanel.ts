@@ -153,15 +153,16 @@ export class RevisionPlanPanel extends ItemView {
 		const engagements = vaultEngagements(this.plugin, plans, today);
 		const goals = this.plan.targets ?? [];
 		const weeks = vaultDays(this.plugin, plans, today, undefined, { before: 1, most: SIDE_WEEKS });
+		// The squares stop SIDE_WEEKS out; "Ahead of you" runs on to the last thing due.
 		const from = weeks[0]![0]!.day, to = weeks[weeks.length - 1]![6]!.day;
-		const range = `${planDayLabel(from)} – ${planDayLabel(to)}`;
 		const lanes = runwayLanes(goals, engagements, this.goalWords, from, today, this.plan.scheduling?.balance === "goals");
 		if (lanes.length) {
 			const ahead = root.createDiv({ cls: "editorialist-author__panel" });
 			const head = ahead.createDiv({ cls: "editorialist-author__panel-head" });
 			head.createSpan({ cls: "editorialist-project__eyebrow", text: "Ahead of you" });
-			head.createSpan({ cls: "editorialist-author__panel-range", text: range });
-			renderRunway(ahead, lanes, from, to, today);
+			const range = head.createSpan({ cls: "editorialist-author__panel-range" });
+			const end = renderRunway(ahead, lanes, from, to, today);
+			range.setText(`${planDayLabel(from)} – ${planDayLabel(end)}`);
 		}
 		const calendar = this.daysPanel(root, weeks, "Click to plan this day");
 		const ahead = weeks.flat().filter((day) => day.day >= today);

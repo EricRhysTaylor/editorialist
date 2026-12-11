@@ -75,7 +75,7 @@ describe("the runway", () => {
 		const root = mount();
 		renderRunway(root, [
 			{ title: "November Writers' Month", detail: "22% · due Nov 30", segments: [{ from: "2026-11-01", to: "2026-11-30", tone: "goal", fill: 0.22 }], ticks: ["2026-11-30"] },
-			{ title: "Book 2 · Morgan Lee", detail: "editor starts Nov 30", segments: [{ from: "2026-11-09", to: "2026-11-30", tone: "preparation", fill: 0.2 }, { from: "2026-11-30", to: "2027-01-11", tone: "editing", fill: 0 }], ticks: ["2026-11-30"] },
+			{ title: "Book 2 · Morgan Lee", detail: "editor starts Nov 30", segments: [{ from: "2026-11-09", to: "2026-11-30", tone: "preparation", fill: 0.2 }, { from: "2026-11-30", to: "2026-12-09", tone: "editing", fill: 0 }], ticks: ["2026-11-30"] },
 		], "2026-11-09", "2026-12-09", "2026-11-13");
 		const segments = [...root.querySelectorAll<HTMLElement>(".editorialist-runway__segment")];
 		expect(segments.map((item) => [item.className, item.style.getPropertyValue("--editorialist-runway-left"), item.style.getPropertyValue("--editorialist-runway-fill")])).toEqual([
@@ -85,5 +85,30 @@ describe("the runway", () => {
 		]);
 		expect(root.querySelector(".editorialist-runway__month")?.textContent).toBe("Dec");
 		expect(root.querySelector(".editorialist-runway__today")?.textContent).toBe("Today · Nov 13");
+	});
+
+	// The calendar's squares stop six weeks out (Nov 9 to Dec 20 here); a goal
+	// due ten weeks out must still show its whole bar and its deadline mark.
+	it("runs past the calendar's last square to the last thing due", () => {
+		const root = mount();
+		const end = renderRunway(root, [
+			{ title: "Draft book 3", detail: "Due Jan 18", segments: [{ from: "2026-11-09", to: "2027-01-18", tone: "goal", fill: 0.5 }], ticks: ["2027-01-18"] },
+		], "2026-11-09", "2026-12-20", "2026-11-13");
+		const tick = root.querySelector<HTMLElement>(".editorialist-runway__tick");
+		expect(tick?.style.getPropertyValue("--editorialist-runway-left")).toBe("100%");
+		expect(end).toBe("2027-01-18");
+		const bar = root.querySelector<HTMLElement>(".editorialist-runway__segment");
+		expect(bar?.style.getPropertyValue("--editorialist-runway-width")).toBe("100%");
+		expect([...root.querySelectorAll(".editorialist-runway__month")].map((item) => item.textContent)).toContain("Jan");
+	});
+
+	it("labels only a few months when a deadline is years away, so the labels never touch", () => {
+		const root = mount();
+		renderRunway(root, [
+			{ title: "Series finale", detail: "Due Dec 1, 2028", segments: [{ from: "2026-11-09", to: "2028-12-01", tone: "goal", fill: 0 }], ticks: ["2028-12-01"] },
+		], "2026-11-09", "2026-12-20", "2026-11-13");
+		const labels = root.querySelectorAll(".editorialist-runway__month").length;
+		expect(labels).toBeGreaterThan(2);
+		expect(labels).toBeLessThanOrEqual(6);
 	});
 });

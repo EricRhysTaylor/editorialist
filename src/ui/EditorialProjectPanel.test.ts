@@ -44,10 +44,10 @@ function nextUp(day: string): HTMLElement {
 	return root.querySelector<HTMLElement>(".editorialist-project__next")!;
 }
 
-function engagement(sent = true, files: TFile[] = []): { root: HTMLElement; save: ReturnType<typeof vi.fn>; archiveFile: ReturnType<typeof vi.fn> } {
+function engagement(sent = true, files: TFile[] = [], letterDay = "2026-11-09"): { root: HTMLElement; save: ReturnType<typeof vi.fn>; archiveFile: ReturnType<typeof vi.fn> } {
 	let id = 0;
 	const project = createEditorialProject("Morgan Lee", "2026-11-30", () => String(++id));
-	project.milestones.push({ id: "letter", title: "Query letter drafted", day: "2026-11-09" }, { id: "call", title: "Call with Morgan", day: "2020-01-06" });
+	project.milestones.push({ id: "letter", title: "Query letter drafted", day: letterDay }, { id: "call", title: "Call with Morgan", day: "2020-01-06" });
 	project.materials.push({ id: "query", title: "Query letter", kind: "document", required: false, source: "Publisher/Query Letter.md", exportPath: "", milestoneId: "letter", requirements: [], approvedDigest: null, check: null, uploads: [] });
 	project.tasks.push({ id: "draft", title: "Draft query letter", materialId: "query", milestoneId: null, done: true }, { id: "upload", title: "Upload files", materialId: null, milestoneId: null, done: false });
 	if (sent) project.records.push({ id: "sent", day: "2026-11-09", kind: "sent", description: "Sent to Morgan Lee", filenames: "", referencePath: "", archive: { copy: "Editorialist/Engagement history/x/Query letter.docx", digest: "a".repeat(64) }, materialId: "query" });
@@ -106,12 +106,21 @@ describe("Recording that a document was sent", () => {
 		expect(next.project.records[0]?.filenames).toBe("Corrected name.docx");
 	});
 	it("says plainly that an unsent document is not sent yet, with a way to record it", () => {
-		const card = engagement(false).root.querySelector<HTMLElement>(".editorialist-project__document")!;
+		const card = engagement(false, [], "2099-01-05").root.querySelector<HTMLElement>(".editorialist-project__document")!;
 		// Its only task is done, so the one step left is sending it.
 		expect(card.dataset.documentState).toBe("ready");
-		expect(card.querySelector(".editorialist-project__document-head .editorialist-project__row-deadline")?.textContent).toMatch(/^Ready to send · due /);
+		expect(card.querySelector(".editorialist-project__document-head .editorialist-project__row-deadline")?.textContent).toBe("Ready to send · due Jan 5");
+		expect(card.querySelector(".editorialist-project__document-status")?.getAttribute("aria-label")).toBe("Ready to send");
 		expect(card.querySelector(".editorialist-project__send.is-unsent")?.textContent).toContain("Not sent yet");
 		expect(card.querySelector(".editorialist-project__send.is-unsent button")?.textContent).toBe("Record sending…");
+	});
+
+	it("says a ready document past its due date is overdue, in words and to a screen reader", () => {
+		// Due Nov 9, 2026, every task done, not sent.
+		const card = engagement(false).root.querySelector<HTMLElement>(".editorialist-project__document")!;
+		expect(card.querySelector(".editorialist-project__document-head")?.classList.contains("is-overdue")).toBe(true);
+		expect(card.querySelector(".editorialist-project__document-head .editorialist-project__row-deadline")?.textContent).toBe("Ready to send · due Nov 9 · overdue");
+		expect(card.querySelector(".editorialist-project__document-status")?.getAttribute("aria-label")).toBe("Ready to send, overdue");
 	});
 
 	it("records the send in a form of its own: the day, today unless changed, and the file", async () => {
@@ -151,6 +160,7 @@ describe("Recording that a document was sent", () => {
 		const { root, save, archiveFile } = engagement(false, [exported]);
 		root.querySelector<HTMLButtonElement>(".editorialist-project__send.is-unsent button")!.click();
 		const dialog = lastDialog();
+		expect(dialog.querySelector(".editorialist-project__file-suggestions-label")?.textContent).toBe("Recent exports");
 		dialog.querySelector<HTMLButtonElement>(".editorialist-project__file-suggestion:not(.editorialist-project__file-browse)")!.click();
 		expect(dialog.querySelector(".editorialist-project__file-picked-name")?.textContent).toBe("Query letter Nov 28.docx");
 		expect(dialog.querySelector(".editorialist-project__file-note")?.textContent).toBe("When you save, a copy of Query letter Nov 28.docx is kept in Editorialist/Engagement history.");
@@ -159,6 +169,17 @@ describe("Recording that a document was sent", () => {
 		expect(archiveFile).toHaveBeenCalledWith(expect.any(String), "Export/Query letter Nov 28.docx");
 		const next = save.mock.calls[0]![1] as { project: { records: { referencePath: string; archive?: { copy: string } }[] } };
 		expect(next.project.records[0]).toEqual(expect.objectContaining({ referencePath: "Export/Query letter Nov 28.docx", archive: expect.objectContaining({ copy: "Editorialist/Engagement history/kept.docx" }) }));
+	});
+
+	// Record activity may be a file received from the editor, not one the author exported.
+	it("offers recent files in Record activity without calling them exports", () => {
+		const returned = Object.assign(new TFile(), { path: "Inbox/Query letter - Morgan's notes.docx", basename: "Query letter - Morgan's notes", extension: "docx", stat: { mtime: Date.now() } });
+		const host = { app: { vault: { getFiles: () => [returned], getAbstractFileByPath: () => returned } }, plan: { ...emptyRevisionPlan(), project: createEditorialProject("Morgan Lee", "2026-11-30", () => "project-3") }, save: vi.fn() };
+		const panel = new EditorialProjectPanel(host as unknown as ProjectPanelHost);
+		(Reflect.get(panel, "recordActivity") as () => void).call(panel);
+		const dialog = lastDialog();
+		expect(dialog.querySelector(".editorialist-project__file-suggestions-label")?.textContent).toBe("Recent files");
+		expect(dialog.querySelector(".editorialist-project__file-suggestion:not(.editorialist-project__file-browse)")?.textContent).toContain("Morgan's notes");
 	});
 
 	it("keeps the document's own form to the document, with no send fields", async () => {

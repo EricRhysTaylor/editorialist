@@ -351,11 +351,13 @@ export class EditorialProjectPanel {
 		// document's details, like everything else about it.
 		const mark = head.createSpan({ cls: "editorialist-project__row-icon editorialist-project__document-status", attr: { role: "img" } });
 		setIcon(mark, sent ? "check-circle-2" : ready ? "send" : "circle-dashed");
-		setIconLabel(mark, sent ? "Sent to your editor" : ready ? "Ready to send" : state === "late" ? "Not sent yet, overdue" : "Not sent yet");
+		// A document ready but past its date is still late: its words say so, not only its colour.
+		const late = state === "late";
+		setIconLabel(mark, sent ? "Sent to your editor" : ready ? (late ? "Ready to send, overdue" : "Ready to send") : late ? "Not sent yet, overdue" : "Not sent yet");
 		const main = head.createDiv({ cls: "editorialist-project__row-main" });
 		main.createDiv({ cls: "editorialist-project__row-title", text: material.title });
-		const dueText = deadline ? `due ${planDayLabel(deadline.due)}` : null;
-		const when = sent ? `Sent ${planDayLabel(sends[0]!.day)}` : ready ? ["Ready to send", dueText].filter(Boolean).join(" · ") : deadline ? deadlineLabel(deadline, state === "late") : "Not sent yet";
+		const dueText = deadline ? `due ${planDayLabel(deadline.due)}${late ? " · overdue" : ""}` : null;
+		const when = sent ? `Sent ${planDayLabel(sends[0]!.day)}` : ready ? ["Ready to send", dueText].filter(Boolean).join(" · ") : deadline ? deadlineLabel(deadline, late) : "Not sent yet";
 		main.createDiv({ cls: "editorialist-project__row-meta editorialist-project__row-deadline", text: [when, open ? `${open} ${open === 1 ? "task" : "tasks"} open` : null].filter(Boolean).join(" · ") });
 		this.wordLimit(main, material);
 		setIcon(head.createSpan({ cls: "editorialist-project__document-caret", attr: { "aria-hidden": "true" } }), "chevron-right");
@@ -565,7 +567,8 @@ export class EditorialProjectPanel {
 	// shows the file as it was even after the original changes. An unchanged
 	// file keeps the copy it has, and a copy made by a save that then failed is
 	// reused when the save is tried again.
-	private fileChoice(parent: HTMLElement, label: string, record: EngagementRecord | undefined): { changed(): boolean; save(projectId: string): Promise<Pick<EngagementRecord, "referencePath" | "filenames" | "archive">> } {
+	/** `recentLabel`: what the row of recent files is called; a send offers them as exports. */
+	private fileChoice(parent: HTMLElement, label: string, record: EngagementRecord | undefined, recentLabel = "Recent exports"): { changed(): boolean; save(projectId: string): Promise<Pick<EngagementRecord, "referencePath" | "filenames" | "archive">> } {
 		type Choice = { kind: "record"; name: string } | { kind: "vault"; path: string } | { kind: "computer"; file: File } | null;
 		const kept = record ? recordFileName(record) : "";
 		const initial: Choice = kept ? { kind: "record", name: kept } : null;
@@ -582,7 +585,7 @@ export class EditorialProjectPanel {
 		const pickers = wrap.createDiv({ cls: "editorialist-project__file-suggestions" });
 		// The files most likely sent, newest first, one click to pick.
 		const recent = suggestSentFiles(this.host.app.vault.getFiles(), Date.now());
-		if (recent.length) pickers.createSpan({ cls: "editorialist-project__file-suggestions-label", text: "Recent exports" });
+		if (recent.length) pickers.createSpan({ cls: "editorialist-project__file-suggestions-label", text: recentLabel });
 		const picks = recent.map((path) => {
 			const file = this.host.app.vault.getAbstractFileByPath(path);
 			const saved = file instanceof TFile ? planDayLabel(localDate(new Date(file.stat.mtime))) : "";
@@ -652,7 +655,8 @@ export class EditorialProjectPanel {
 			const linked = select(form, "Document", [["", "No document"], ...snapshot.materials.map((item): [string, string] => [item.id, item.title])], document?.id ?? "");
 			linked.parentElement!.addClass("editorialist-project__field--wide");
 			const description = area(form, "Your record", record?.description ?? ""); description.required = true; description.rows = 2;
-			const file = this.fileChoice(form, "File (optional)", record);
+			// A record may be a file received from the editor, so its suggestions are not called exports.
+			const file = this.fileChoice(form, "File (optional)", record, "Recent files");
 			// Names typed for a file outside the vault, on older records that have them.
 			const filenames = record?.filenames && !record.archive ? field(form, "File names", record.filenames) : null;
 			form.createEl("p", { cls: "editorialist-project__hint", text: "This is your record of what happened; it does not confirm your editor received anything. The copy kept of a file stays as it was, even if you change the file later." });
