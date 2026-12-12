@@ -17,6 +17,28 @@ corners, and leaves a file that is already rounded alone. Pass
 `--radius <px>` (in image pixels) only for an image captured at another
 scale, so the corners still display at 12 CSS pixels.
 
+## A crop at a panel's edge uses the panel's own corners
+
+Eric, December 11, 2026: a picture's corner is cut on the same curve the app
+draws. The 12-pixel rounding above is for a crop inside a view. When the crop
+is a whole panel, card, menu or modal, its edge has its own CSS radius, often
+with a border line along it. A picture rounded at a different radius shows a
+sliver of background, or a border line that stops short, in each corner.
+
+Take those pictures with the shared capture command, which reads the
+element's own radius from the CSS:
+
+```bash
+node "Video/tools/capture/cdp.mjs" <port> releaseshot "<selector>" wiki/images/<file>.png
+```
+
+It writes PNG, or lossless WebP for a `.webp` name. For part of a view, give a
+rectangle in CSS pixels (`"x,y,w,h"`) and it rounds at 12 CSS pixels, as
+`round-screenshot.mjs` does. Pages that show these pictures (GitHub, Community's
+What's new, the docs site) draw no border around them. The full rule is in
+Radial Timeline's `docs/engineering/standards/release-notes-guide.md`,
+"Rounded corners".
+
 ## September 25, 2026
 
 Captured from Editorialist 1.3.5, source commit `6be956a`, running in Obsidian 1.13.7. These are real UI captures, not reconstructed mockups.
