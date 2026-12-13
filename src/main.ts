@@ -57,6 +57,7 @@ import {
 import { directiveEdits, directiveItem, directiveLine, type DotSource, type EditMatrixScene, type LiveEdit } from "./core/review/EditMatrix";
 import { SceneSpotlight } from "./ui/SceneSpotlight";
 import { closeDotPopover } from "./ui/primitives/DotPopover";
+import { listenForHoverHelp, startHoverHelp, stopHoverHelp } from "./ui/primitives/HoverHelp";
 import type { EditRound } from "./core/review/EditLedger";
 import { ReviewStateMachine } from "./core/review/ReviewStateMachine";
 import { runEditorUndo } from "./core/review/EditorUndo";
@@ -514,6 +515,9 @@ export default class EditorialistPlugin extends Plugin {
 	});
 
 	async onload(): Promise<void> {
+		// First, before any panel draws: hover help starts in a window when a
+		// label is written there, and only once this has been called.
+		startHoverHelp();
 		await this.loadPluginData();
 		await this.persistContributorProfilesIfNeeded();
 		await this.registry.refreshActiveBookScope();
@@ -557,6 +561,9 @@ export default class EditorialistPlugin extends Plugin {
 		this.register(unsubscribe);
 
 		this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => this.handleActiveLeafChange(leaf)));
+		// A panel moved to its own window keeps its controls, so no label is
+		// written again there; start hover help in the new window here.
+		this.registerEvent(this.app.workspace.on("window-open", (win) => listenForHoverHelp(win.doc)));
 
 		this.registerEvent(
 			this.app.workspace.on("file-open", () => {
@@ -717,6 +724,7 @@ export default class EditorialistPlugin extends Plugin {
 		this.spotlightRun++;
 		this.sceneSpotlight?.clear();
 		closeDotPopover();
+		stopHoverHelp();
 		this.editorChangeResyncDebouncer.cancel();
 		this.inventoryRescanDebouncer.cancel();
 		this.pendingEdits.clearInquiryMaps();

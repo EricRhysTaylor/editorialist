@@ -11,7 +11,7 @@ import { withPendingEdits } from "./PendingEditDots";
 import { renderPanelHeader } from "./primitives/PanelHeader";
 import { renderWordLimit } from "./primitives/WordLimitBar";
 import { renderCushionBar } from "./primitives/CushionBar";
-import { setIconLabel } from "./primitives/AccessibleLabel";
+import { setHoverLabel } from "./primitives/AccessibleLabel";
 import { cushionProgress, deadlineState, entryWorkDeadline, type ProjectMaterial, type WorkDeadline } from "../core/planning/EditorialProject";
 import { vaultDays, vaultEngagements, type VaultEngagement } from "./VaultCalendar";
 import { renderDayGrid, renderWeekLoad } from "./primitives/DayGrid";
@@ -243,13 +243,13 @@ export class TodayPanel extends ItemView {
 		if (upcoming) {
 			const move = this.button(actions, "", () => { void this.moveToToday(item); });
 			move.addClass("clickable-icon", "editorialist-plan__icon-action");
-			move.setAttribute("aria-label", "Move to today");
+			setHoverLabel(move, "Move to today");
 			setIcon(move, "calendar-plus");
 		}
 		this.homeButton(actions, this.home(item));
 		const open =this.button(actions, "", () => { void this.start(item); });
 		open.addClass("clickable-icon", "editorialist-plan__icon-action");
-		open.setAttribute("aria-label", "Start this session");
+		setHoverLabel(open, "Start this session");
 		setIcon(open, "arrow-up-right");
 	}
 
@@ -269,7 +269,8 @@ export class TodayPanel extends ItemView {
 		const progress = words && typeof current === "number" ? wordProgress(words, goal.start, goal.due, current, this.day) : null;
 		const count = (value: number): string => value.toLocaleString();
 		if (words && progress?.written != null) {
-			const bar = row.createDiv({ cls: "editorialist-today__progress", attr: { role: "img", "aria-label": `${count(progress.written)} of ${count(words.target)} words written` } });
+			const bar = row.createDiv({ cls: "editorialist-today__progress", attr: { role: "img" } });
+			setHoverLabel(bar, `${count(progress.written)} of ${count(words.target)} words written`);
 			bar.style.setProperty("--editorialist-today-progress", `${Math.min(1, progress.written / words.target) * 100}%`);
 			bar.createDiv({ cls: "editorialist-today__progress-fill" });
 		}
@@ -285,7 +286,7 @@ export class TodayPanel extends ItemView {
 		this.homeButton(goalActions, { label: "Edit goal", icon: "pencil", open: () => this.plugin.openPlanSection(true, "overview", goal.id) });
 		const open = this.button(goalActions, "", () => { void this.openGoal(goal); });
 		open.addClass("clickable-icon", "editorialist-plan__icon-action");
-		open.setAttribute("aria-label", goal.file ? "Open the goal's document" : "Open the author planner");
+		setHoverLabel(open, goal.file ? "Open the goal's document" : "Open the author planner");
 		setIcon(open, "arrow-up-right");
 	}
 
@@ -428,7 +429,7 @@ export class TodayPanel extends ItemView {
 	private homeButton(parent: HTMLElement, home: { label: string; icon: string; open: () => Promise<void> }): void {
 		const button = this.button(parent, "", () => { void home.open(); });
 		button.addClass("clickable-icon", "editorialist-plan__icon-action");
-		setIconLabel(button, home.label);
+		setHoverLabel(button, home.label);
 		setIcon(button, home.icon);
 	}
 

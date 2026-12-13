@@ -1,4 +1,4 @@
-import { setAccessibleLabel, setIconLabel } from "./primitives/AccessibleLabel";
+import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { isPathInFolderScope, isPathInManuscriptScope } from "../core/VaultScope";
 import { AUTHOR_PLAN_SCOPE } from "../core/planning/AuthorPlan";
 import { AuthorTargetPanel } from "./AuthorTargetPanel";
@@ -178,7 +178,7 @@ export class RevisionPlanPanel extends ItemView {
 		if (waiting) fill.addClass("mod-cta");
 		setIcon(fill.createSpan(), "calendar-plus");
 		fill.createSpan({ text: "Fill my days" });
-		setIconLabel(fill, waiting ? `Plan ${waiting} ${waiting === 1 ? "piece" : "pieces"} of work around your time and deadlines` : movable ? "Move your sessions so your days fit together" : "Everything already has its sessions in the plan");
+		setHoverLabel(fill, waiting ? `Plan ${waiting} ${waiting === 1 ? "piece" : "pieces"} of work around your time and deadlines` : movable ? "Move your sessions so your days fit together" : "Everything already has its sessions in the plan");
 
 		const panel = this.authorPanel();
 		panel.render(root);
@@ -400,7 +400,7 @@ export class RevisionPlanPanel extends ItemView {
 		this.renderViewTabs(toolbar);
 		const refresh = this.button(toolbar, "", () => { void this.refresh(); });
 		refresh.addClass("editorialist-plan__icon-button");
-		refresh.setAttribute("aria-label", "Re-read manuscript notes and feedback to update available work and progress.");
+		setHoverLabel(refresh, "Re-read manuscript notes and feedback to update available work and progress.");
 		setIcon(refresh.createSpan(), "refresh-cw");
 		for (const warning of this.warnings) root.createEl("p", { cls: "editorialist-plan__warning", text: warning });
 		if (!this.book || !this.loaded) return;
@@ -442,7 +442,7 @@ export class RevisionPlanPanel extends ItemView {
 			fill.addClass("editorialist-plan__autoplan");
 			setIcon(fill.createSpan(), "calendar-plus");
 			fill.createSpan({ text: "Fill my days" });
-			setIconLabel(fill, "Plan this engagement's tasks together with your writing goals");
+			setHoverLabel(fill, "Plan this engagement's tasks together with your writing goals");
 		}
 	}
 	/**
@@ -660,7 +660,8 @@ export class RevisionPlanPanel extends ItemView {
 		const row = parent.createDiv({ cls: `editorialist-plan__entry${entry.done ? " is-done" : ""}${overdue ? " is-overdue" : ""}`, attr: { "data-work-kind": entry.source.kind } });
 		const resolved = resolvePlanSource(entry.source, this.candidates);
 		const layout = row.createDiv({ cls: "editorialist-plan__entry-row" });
-		const grip = layout.createSpan({ cls: "editorialist-plan__grip", attr: { draggable: "true", "aria-label": "Drag to reorder the queue or drop onto a day to schedule this session." } });
+		const grip = layout.createSpan({ cls: "editorialist-plan__grip", attr: { draggable: "true" } });
+		setHoverLabel(grip, "Drag to reorder the queue or drop onto a day to schedule this session.");
 		setIcon(grip, "grip-vertical");
 		grip.addEventListener("dragstart", (event) => { this.dragging = entry.id; row.addClass("is-dragging"); event.dataTransfer?.setData("text/plain", entry.id); });
 		grip.addEventListener("dragend", () => { this.dragging = null; row.removeClass("is-dragging"); });
@@ -720,10 +721,10 @@ export class RevisionPlanPanel extends ItemView {
 		if (entry.source.kind !== "preparation" || openWork) {
 			this.sourceButton(actions, "", () => openWork?.(), !openWork || this.stale);
 			const open = actions.lastElementChild as HTMLButtonElement;
-			open.addClass("clickable-icon", "editorialist-plan__icon-action"); setIconLabel(open, entry.source.kind === "preparation" ? "Open document" : "Open source"); setIcon(open, entry.source.kind === "preparation" ? "file-text" : "arrow-up-right");
+			open.addClass("clickable-icon", "editorialist-plan__icon-action"); setHoverLabel(open, entry.source.kind === "preparation" ? "Open document" : "Open source"); setIcon(open, entry.source.kind === "preparation" ? "file-text" : "arrow-up-right");
 		}
 		const options = this.button(actions, "", () => { details.open = !details.open; });
-		options.addClass("clickable-icon", "editorialist-plan__icon-action"); setIconLabel(options, "Schedule & options"); setIcon(options, "sliders-horizontal");
+		options.addClass("clickable-icon", "editorialist-plan__icon-action"); setHoverLabel(options, "Schedule & options"); setIcon(options, "sliders-horizontal");
 
 		details.createEl("p", { cls: "editorialist-plan__hint", text: this.author ? "The check records this work period as finished. Mark complete on the goal when its outcome is ready." : "The check finishes this session in your plan only. It does not accept edits or resolve the source instruction." });
 		const fields = details.createDiv({ cls: "editorialist-plan__fields" });
@@ -809,7 +810,7 @@ export class RevisionPlanPanel extends ItemView {
 				this.sourceButton(row, "", () => { void this.change((plan) => { plan.entries.push({ id: crypto.randomUUID(), source: { kind: candidate.kind, path: candidate.path, locator: candidate.locator }, title: candidate.title, lowMinutes: null, highMinutes: null, day: null, required: true, done: false, afterId: null }); }); }, this.stale);
 				const add = row.querySelector<HTMLButtonElement>("button")!;
 				add.addClass("editorialist-plan__add");
-				setIconLabel(add, `Add to plan: ${candidate.title}`); setIcon(add.createSpan(), "plus");
+				setHoverLabel(add, `Add to plan: ${candidate.title}`); setIcon(add.createSpan(), "plus");
 			}
 			if (shown.length > this.backlogLimit) this.button(list, `Show ${Math.min(12, shown.length - this.backlogLimit)} more`, () => { this.backlogLimit += 12; render(); });
 			if (shown.length > 1) {

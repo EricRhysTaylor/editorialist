@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { setAccessibleLabel, setIconLabel } from "./primitives/AccessibleLabel";
+import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { formatRelativeTime } from "../core/RelativeTime";
 import { EditMatrixSlot } from "./EditMatrixSlot";
 import type { EditMatrixSubset } from "./primitives/EditMatrix";
@@ -703,11 +703,9 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		) {
 			const resolveButton = row.createEl("button", {
 				cls: "editorialist-panel__review-state-row-clean",
-				attr: {
-					type: "button",
-					"aria-label": `Mark ${entry.unresolvedCount} unmatched item${entry.unresolvedCount === 1 ? "" : "s"} in this scene as rewritten`,
-				},
+				attr: { type: "button" },
 			});
+			setHoverLabel(resolveButton, `Mark ${entry.unresolvedCount} unmatched item${entry.unresolvedCount === 1 ? "" : "s"} in this scene as rewritten`);
 			const resolveIcon = resolveButton.createSpan({ cls: "editorialist-panel__review-state-row-clean-icon" });
 			setIcon(resolveIcon, "search-x");
 			resolveButton.createSpan({
@@ -722,8 +720,9 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		if (showCleanAction && !entry.cleaned) {
 			const cleanButton = row.createEl("button", {
 				cls: "editorialist-panel__review-state-row-clean",
-				attr: { type: "button", "aria-label": "Clean review block from this scene" },
+				attr: { type: "button" },
 			});
+			setHoverLabel(cleanButton, "Clean review block from this scene");
 			const cleanIcon = cleanButton.createSpan({ cls: "editorialist-panel__review-state-row-clean-icon" });
 			setIcon(cleanIcon, "eraser");
 			cleanButton.createSpan({
@@ -754,7 +753,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		const resolve = new ButtonComponent(actions)
 			.setButtonText(count === 1 ? "Mark it as rewritten" : `Mark all ${count} as rewritten`)
 			.setCta();
-		resolve.buttonEl.setAttribute("aria-label", "Mark every unmatched item in this scene as rewritten");
+		setHoverLabel(resolve.buttonEl, "Mark every unmatched item in this scene as rewritten");
 		this.bindImmediateAction(resolve.buttonEl, () => {
 			void this.plugin.reviewActions.resolveUnmatchedSuggestions();
 		});
@@ -967,7 +966,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 				"aria-expanded": this.sceneDirectivesCollapsed ? "false" : "true",
 			},
 		});
-		setIconLabel(toggle, this.sceneDirectivesCollapsed ? "Show editorialisms" : "Hide editorialisms");
+		setHoverLabel(toggle, this.sceneDirectivesCollapsed ? "Show editorialisms" : "Hide editorialisms");
 		const toggleIcon = toggle.createSpan({ cls: "editorialist-panel__directives-toggle-icon" });
 		setIcon(toggleIcon, this.sceneDirectivesCollapsed ? "chevron-down" : "chevron-up");
 		this.bindImmediateAction(toggle, () => {
@@ -1152,12 +1151,9 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			const current = soleAnchor ? soleAnchor.status : directive.item.status;
 			const status = head.createEl("button", {
 				cls: "editorialist-panel__directive-status",
-				attr: {
-					type: "button",
-					"aria-label": `${soleAnchor ? "Passage" : "Directive"} status: ${STATUS_LABEL[current]} — choose a status`,
-					"aria-haspopup": "menu",
-				},
+				attr: { type: "button", "aria-haspopup": "menu" },
 			});
+			setHoverLabel(status, `${soleAnchor ? "Passage" : "Directive"} status: ${STATUS_LABEL[current]} — choose a status`);
 			setIcon(status.createSpan({ cls: "editorialist-panel__directive-status-icon" }), STATUS_ICON[current]);
 			bindMenuAction(status, () => {
 				this.showDirectiveStatusMenu(
@@ -1181,8 +1177,9 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			const text = head.createSpan({
 				cls: "editorialist-panel__directive-text is-jump",
 				text: displayDirectiveText(directive.item.text),
-				attr: { role: "button", tabindex: "0", "aria-label": "Find this quoted passage in the manuscript note." },
+				attr: { role: "button", tabindex: "0" },
 			});
+			setHoverLabel(text, "Find this quoted passage in the manuscript note.");
 			const jump = (): void => {
 				void this.plugin.anchors.openEditorialismAnchor(directive.editorialismPath, directive.item, target);
 			};
@@ -1243,12 +1240,9 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		if (withStatus) {
 		const status = row.createEl("button", {
 			cls: "editorialist-panel__directive-anchor-status",
-			attr: {
-				type: "button",
-				"aria-label": `Passage status: ${STATUS_LABEL[anchor.status]} — choose a status`,
-				"aria-haspopup": "menu",
-			},
+			attr: { type: "button", "aria-haspopup": "menu" },
 		});
+		setHoverLabel(status, `Passage status: ${STATUS_LABEL[anchor.status]} — choose a status`);
 		setIcon(
 			status.createSpan({ cls: "editorialist-panel__directive-anchor-status-icon" }),
 			STATUS_ICON[anchor.status],
@@ -1439,7 +1433,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 				"aria-expanded": this.commentsCollapsed ? "false" : "true",
 			},
 		});
-		setIconLabel(toggle, this.commentsCollapsed ? "Show comments" : "Hide comments");
+		setHoverLabel(toggle, this.commentsCollapsed ? "Show comments" : "Hide comments");
 		const toggleIcon = toggle.createSpan({ cls: "editorialist-panel__comments-toggle-icon" });
 		setIcon(toggleIcon, this.commentsCollapsed ? "chevron-down" : "chevron-up");
 		this.bindImmediateAction(toggle, () => {
@@ -1522,12 +1516,12 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			const resolve = new ButtonComponent(actions).setButtonText("Resolve").setCta();
 			// Spoken label: the literal `%%query:…%%` delimiters read as noise in a screen
 			// reader, so this names the marker instead of spelling it out.
-			resolve.buttonEl.setAttribute("aria-label", "Resolve — removes the author-query marker from the scene");
+			setHoverLabel(resolve.buttonEl, "Resolve — removes the author-query marker from the scene");
 			this.bindImmediateAction(resolve.buttonEl, () => {
 				void this.plugin.resolveAuthorQuery(memo.id);
 			});
 			const dismiss = new ButtonComponent(actions).setButtonText("Dismiss");
-			dismiss.buttonEl.setAttribute("aria-label", "Dismiss — keeps the marker, no change to the scene");
+			setHoverLabel(dismiss.buttonEl, "Dismiss — keeps the marker, no change to the scene");
 			this.bindImmediateAction(dismiss.buttonEl, () => {
 				void this.plugin.dismissAuthorQuery(memo.id);
 			});
@@ -1633,7 +1627,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		if (this.starredOnly) {
 			starredButton.buttonEl.addClass("is-active");
 		}
-		setIconLabel(starredButton.buttonEl, this.starredOnly ? "Show all reviewers" : "Show starred reviewers");
+		setHoverLabel(starredButton.buttonEl, this.starredOnly ? "Show all reviewers" : "Show starred reviewers");
 		setIcon(starredButton.buttonEl, "star");
 	}
 
@@ -2111,7 +2105,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		const bridgeIcon = bridge.createSpan({ cls: "editorialist-suggestion__structure-bridge-icon" });
 		setIcon(bridgeIcon, direction === "up" ? "arrow-up" : direction === "down" ? "arrow-down" : "arrow-right");
 		if (direction) {
-			bridge.setAttribute("aria-label", `Destination is ${direction} in this scene`);
+			setHoverLabel(bridge, `Destination is ${direction} in this scene`);
 		}
 
 		this.renderStructureMiniHeader(destinationColumn, placementLabel, {
@@ -2194,7 +2188,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			block.addClass("is-copyable");
 			block.setAttribute("role", "button");
 			block.setAttribute("tabindex", "0");
-			block.setAttribute("aria-label", `${options.copyHint}: ${label}`);
+			setHoverLabel(block, `${options.copyHint}: ${label}`);
 			this.bindImmediateAction(block, () => {
 				void this.plugin.copyTextToClipboard(
 					text,
@@ -2586,7 +2580,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 				type: "button",
 			},
 		});
-		if (options?.iconOnly) setIconLabel(button, accessibleLabel);
+		if (options?.iconOnly) setHoverLabel(button, accessibleLabel);
 		if (options?.iconOnly) {
 			button.addClass("editorialist-suggestion__control--icon-only");
 		}

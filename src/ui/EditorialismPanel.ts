@@ -1,4 +1,4 @@
-import { setAccessibleLabel, setIconLabel } from "./primitives/AccessibleLabel";
+import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { bindMenuAction } from "./util/bindMenuAction";
 import { deliveryDate } from "../core/EditorialDeliveries";
 import { displayDirectiveText, handoffItems } from "../core/DirectiveText";
@@ -266,7 +266,7 @@ export class EditorialismPanel extends ItemView {
 		if (delivery?.due) meta.createDiv({ text: `Due ${deliveryDate(delivery.due)}` });
 		const file = this.app.vault.getAbstractFileByPath(document.filePath);
 		const modified = "mtime" in document ? document.mtime : file instanceof TFile ? file.stat.mtime : null;
-		if (modified) meta.setAttribute("aria-label", `Last updated ${new Date(modified).toLocaleString()}`);
+		if (modified) setHoverLabel(meta, `Last updated ${new Date(modified).toLocaleString()}`);
 	}
 
 	private renderActivation(parent: HTMLElement, document: Editorialism | EditorialismSummary): void {
@@ -329,7 +329,7 @@ export class EditorialismPanel extends ItemView {
 				type: "button",
 			},
 		});
-		setIconLabel(openSource, "Open agenda");
+		setHoverLabel(openSource, "Open agenda");
 		const openIcon = openSource.createSpan({ cls: "editorialist-editorialism-panel__detail-open-icon" });
 		setIcon(openIcon, "external-link");
 		openSource.addEventListener("click", () => {
@@ -501,11 +501,9 @@ export class EditorialismPanel extends ItemView {
 		});
 		const checkbox = row.createEl("button", {
 			cls: "editorialist-editorialism-panel__item-status",
-			attr: {
-				type: "button",
-				"aria-label": `${STATUS_LABEL[item.status]} instruction. Choose its review status without changing the manuscript text.`, "aria-haspopup": "menu",
-			},
+			attr: { type: "button", "aria-haspopup": "menu" },
 		});
+		setHoverLabel(checkbox, `${STATUS_LABEL[item.status]} instruction. Choose its review status without changing the manuscript text.`);
 		const checkboxIcon = checkbox.createSpan({ cls: "editorialist-editorialism-panel__item-status-icon" });
 		setIcon(checkboxIcon, STATUS_ICON[item.status]);
 		bindMenuAction(checkbox, () => this.showStatusMenu(checkbox, editorialism, item));
@@ -592,12 +590,9 @@ export class EditorialismPanel extends ItemView {
 
 		const status = row.createEl("button", {
 			cls: "editorialist-editorialism-panel__anchor-status",
-			attr: {
-				type: "button",
-				"aria-label": `Passage status: ${STATUS_LABEL[anchor.status]} — choose a status`,
-				"aria-haspopup": "menu",
-			},
+			attr: { type: "button", "aria-haspopup": "menu" },
 		});
+		setHoverLabel(status, `Passage status: ${STATUS_LABEL[anchor.status]} — choose a status`);
 		setIcon(
 			status.createSpan({ cls: "editorialist-editorialism-panel__anchor-status-icon" }),
 			STATUS_ICON[anchor.status],
@@ -619,7 +614,7 @@ export class EditorialismPanel extends ItemView {
 		});
 		// The fragment is a locator, so it stays on one line and ellipsizes to
 		// keep the route scannable — the full text is available on hover.
-		fragment.setAttr("aria-label", fragmentText);
+		setHoverLabel(fragment, fragmentText);
 
 		// Order matters: the row is a three-column grid, and the warning spans
 		// beneath. Creating the jump button before the warning keeps grid
@@ -628,7 +623,7 @@ export class EditorialismPanel extends ItemView {
 			cls: "editorialist-editorialism-panel__anchor-jump",
 			attr: { type: "button" },
 		});
-		setIconLabel(jump, "Jump to this passage");
+		setHoverLabel(jump, "Jump to this passage");
 		setIcon(
 			jump.createSpan({ cls: "editorialist-editorialism-panel__anchor-jump-icon" }),
 			"corner-down-right",

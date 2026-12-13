@@ -1,7 +1,7 @@
 import { setIcon } from "obsidian";
 import { stageWidths, type EngagementTrack, type TrackMark, type TrackStage, type TrackTarget } from "../../core/planning/EngagementTrack";
 import { planDayLabel } from "../../core/planning/WorkPresentation";
-import { setAccessibleLabel } from "./AccessibleLabel";
+import { setAccessibleLabel, setDotCardName, setHoverLabel } from "./AccessibleLabel";
 import { bindDotPopover, type DotPopoverContent, type DotPopoverItem } from "./DotPopover";
 import { daysBetween } from "../../core/planning/PlanProgress";
 import { capitalize } from "../util/wording";
@@ -131,8 +131,9 @@ function renderMark(bar: HTMLElement, stage: TrackStage, mark: TrackMark, at: nu
 	const hint = combined ? ["Click to zoom in"] : [];
 	const el = bar.createEl("button", {
 		cls: `editorialist-phases__mark ${markState(mark.targets.every((target) => target.done), late)}${combined ? " is-combined" : ""}`,
-		attr: { type: "button", "aria-label": [heading, ...lines, ...hint].join("\n"), "data-mark-day": mark.day },
+		attr: { type: "button", "data-mark-day": mark.day },
 	});
+	setDotCardName(el, [heading, ...lines, ...hint].join("\n"));
 	place(el, at);
 	bindDotPopover(el, () => markPopover(stage, mark, late, goTo));
 	if (!combined) { el.addEventListener("click", () => jump(mark.targets[0]!)); return; }
@@ -160,7 +161,8 @@ function zoom(block: HTMLElement, track: EngagementTrack, mark: TrackMark, day: 
 	const title = head.createDiv({ cls: "editorialist-phases__zoom-title" });
 	title.createSpan({ cls: "editorialist-phases__zoom-name", text: mark.milestone ?? planDayLabel(mark.day) });
 	title.createSpan({ cls: "editorialist-phases__zoom-meta", text: [mark.milestone ? planDayLabel(mark.day) : null, `${done} of ${targets.length} done`].filter(Boolean).join(" · ") });
-	const back = head.createEl("button", { cls: "editorialist-phases__zoom-exit", attr: { type: "button", "aria-label": "Exit zoom and show the whole engagement" } });
+	const back = head.createEl("button", { cls: "editorialist-phases__zoom-exit", attr: { type: "button" } });
+	setHoverLabel(back, "Exit zoom and show the whole engagement");
 	setIcon(back.createSpan({ cls: "editorialist-phases__zoom-exit-icon", attr: { "aria-hidden": "true" } }), "zoom-out");
 	back.createSpan({ text: "Whole engagement" });
 	back.addEventListener("click", exit);
@@ -173,8 +175,9 @@ function zoom(block: HTMLElement, track: EngagementTrack, mark: TrackMark, day: 
 	const dots = targets.map((target) => {
 		const dot = bar.createEl("button", {
 			cls: `editorialist-phases__mark ${markState(target.done, late)}`,
-			attr: { type: "button", "aria-label": `${target.done ? "✓" : "○"} ${target.title} · ${targetState(target, late && !target.done)}` },
+			attr: { type: "button" },
 		});
+		setDotCardName(dot, `${target.done ? "✓" : "○"} ${target.title} · ${targetState(target, late && !target.done)}`);
 		place(dot, from);
 		bindDotPopover(dot, () => markPopover(stage, { ...mark, targets: [target] }, late, goTo));
 		dot.addEventListener("click", () => jump(target));

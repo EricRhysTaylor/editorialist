@@ -106,9 +106,12 @@ and test both native search navigation and the older compatibility path.
 ### Tooltip policy
 
 - Tooltips add an explanation, consequence, interaction instruction or hidden detail. Do not repeat a visible button label or an obvious icon action.
-- Do not create native `title` attributes. Obsidian's `aria-label` hover handling otherwise produces a second, independently timed browser tooltip. `qa-audit.mjs` enforces this for DOM attribute creation and setters.
+- Do not create native `title` attributes. They produce a second, independently timed browser tooltip. `qa-audit.mjs` enforces this for DOM attribute creation and setters.
 - Visible button/link text and wrapping form labels supply their own accessible names. For icon-only controls or contextual names without hover, use `setAccessibleLabel` from `src/ui/primitives/AccessibleLabel.ts`; it uses a hidden, referenced label in the control's own document.
-- Use `aria-label` alone when helpful Obsidian hover copy is warranted. Keep state attributes such as `aria-expanded` and `aria-pressed` independent of the name.
+- Hover text has one writer: `setHoverLabel` from the same file. It sets the `aria-label` screen readers announce and hands the text to Editorialist's own hover component, `src/ui/primitives/HoverHelp.ts`. That component draws a short text as a centred hint with even lines, and a paragraph, a list or a named text (a short first paragraph over a blank line) as a left-aligned card. It uses Obsidian's tooltip variables, so it follows the author's theme. Keep state attributes such as `aria-expanded` and `aria-pressed` independent of the name.
+- A dot, a day or a mark whose detail the dot card (`DotPopover.ts`) shows gets its screen-reader name from `setDotCardName`, also in that file. Nothing draws that name on screen.
+- Do not set `aria-label` or call `setTooltip` or `displayTooltip` directly: Obsidian would draw that text with its own tooltip, which looks different and leaves one-word last lines. `qa-audit.mjs` fails on all three outside `AccessibleLabel.ts` (`tests/QaAuditLabels.test.ts`).
+- Text that Obsidian draws itself (a ribbon icon's name, a command's name) stays Obsidian's.
 
 ### 1.6 Styling
 

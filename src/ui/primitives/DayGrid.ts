@@ -1,4 +1,5 @@
 import { LIGHT_SHARE, weekLoad, type GridDay } from "../../core/planning/DayGrid";
+import { setDotCardName } from "./AccessibleLabel";
 import { bindDotPopover, type DotPopoverContent } from "./DotPopover";
 import { planDayLabel } from "../../core/planning/WorkPresentation";
 import { plural } from "../util/wording";
@@ -81,7 +82,8 @@ function square(parent: HTMLElement, day: GridDay, options: DayGridOptions): HTM
 	].filter(Boolean).join(" ");
 	const content = dayPopover(day, options.hint);
 	const label = [content.kind, content.title, content.state.text, ...(content.items ?? []).map((item) => `${item.text}, ${item.state}`), content.note].filter(Boolean).join(". ");
-	const button = parent.createEl("button", { cls: classes, attr: { type: "button", "aria-label": label, "data-day": day.day } });
+	const button = parent.createEl("button", { cls: classes, attr: { type: "button", "data-day": day.day } });
+	setDotCardName(button, label);
 	button.addEventListener("click", () => options.open(day));
 	bindDotPopover(button, () => content);
 	return button;
@@ -94,7 +96,8 @@ function square(parent: HTMLElement, day: GridDay, options: DayGridOptions): HTM
  */
 export function renderDayGrid(parent: HTMLElement, weeks: readonly GridDay[][], options: DayGridOptions): HTMLElement {
 	if (options.strip) {
-		const strip = parent.createDiv({ cls: "editorialist-days editorialist-days--strip", attr: { role: "group", "aria-label": "This week" } });
+		const strip = parent.createDiv({ cls: "editorialist-days editorialist-days--strip", attr: { role: "group" } });
+		setDotCardName(strip, "This week");
 		for (const day of weeks[0] ?? []) {
 			const cell = strip.createDiv({ cls: "editorialist-days__cell" });
 			const label = cell.createSpan({ cls: `editorialist-days__label${day.today ? " is-today" : ""}` });
@@ -104,7 +107,8 @@ export function renderDayGrid(parent: HTMLElement, weeks: readonly GridDay[][], 
 		}
 		return strip;
 	}
-	const grid = parent.createDiv({ cls: `editorialist-days${options.fluid ? " editorialist-days--fluid" : ""}`, attr: { role: "group", "aria-label": `${plural(weeks.length, "week")} from ${planDayLabel(weeks[0]?.[0]?.day ?? "")}` } });
+	const grid = parent.createDiv({ cls: `editorialist-days${options.fluid ? " editorialist-days--fluid" : ""}`, attr: { role: "group" } });
+	setDotCardName(grid, `${plural(weeks.length, "week")} from ${planDayLabel(weeks[0]?.[0]?.day ?? "")}`);
 	grid.createSpan({ attr: { "aria-hidden": "true" } });
 	for (const name of WEEKDAYS) grid.createSpan({ cls: "editorialist-days__weekday", text: name, attr: { "aria-hidden": "true" } });
 	for (const week of weeks) {

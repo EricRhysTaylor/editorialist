@@ -6,6 +6,7 @@ import { planDayLabel } from "../../core/planning/WorkPresentation";
 import { compareSceneTitles } from "../panels/ReviewPanelIdleSections";
 import { bindMenuAction } from "../util/bindMenuAction";
 import { displayDirectiveText } from "../../core/DirectiveText";
+import { setDotCardName, setHoverLabel } from "./AccessibleLabel";
 import { bindDotPopover, type DotPopoverContent } from "./DotPopover";
 import { capitalize } from "../util/wording";
 
@@ -154,16 +155,19 @@ export function renderEditMatrix(parent: HTMLElement, round: EditMatrixRound, ac
 	if (!subset) renderRoundsMenu(head, round, counted, settled, actions);
 	if (round.startedAt) card.createDiv({ cls: "editorialist-matrix__since", text: `This round since ${day(round.startedAt)}` });
 
-	const grid = card.createDiv({ cls: "editorialist-matrix__grid", attr: { role: "list", "aria-label": `${dots.length} edits in ${scenes.length} ${scenes.length === 1 ? "scene" : "scenes"}` } });
+	const grid = card.createDiv({ cls: "editorialist-matrix__grid", attr: { role: "list" } });
+	setDotCardName(grid, `${dots.length} edits in ${scenes.length} ${scenes.length === 1 ? "scene" : "scenes"}`);
 	for (const scene of scenes) {
-		const group = grid.createDiv({ cls: "editorialist-matrix__scene", attr: { role: "listitem", "aria-label": scene.title } });
+		const group = grid.createDiv({ cls: "editorialist-matrix__scene", attr: { role: "listitem" } });
+		setDotCardName(group, scene.title);
 		for (const dot of scene.dots) {
 			// The label is for screen readers; sighted readers get the popover.
 			const label = [scene.title, kindLine(dot), capitalize(dotNotes(dot).join(", ")), dotSummary(dot)].filter(Boolean).join(". ");
 			const button = group.createEl("button", {
 				cls: `editorialist-matrix__dot is-${dot.source} is-${dot.state}${dot.ai ? " is-ai" : ""}`,
-				attr: { type: "button", "aria-label": label },
+				attr: { type: "button" },
 			});
+			setDotCardName(button, label);
 			button.addEventListener("click", () => actions.open(scene, dot));
 			bindDotPopover(button, () => editPopover(scene, dot));
 			bindSpotlight(button, scene, dot, actions);
@@ -199,7 +203,8 @@ export function renderEditMatrix(parent: HTMLElement, round: EditMatrixRound, ac
 }
 
 function renderRoundsMenu(head: HTMLElement, round: EditMatrixRound, total: number, settled: number, actions: EditMatrixActions): void {
-	const more = head.createEl("button", { cls: "clickable-icon editorialist-matrix__menu", attr: { type: "button", "aria-label": "Rounds", "aria-haspopup": "menu" } });
+	const more = head.createEl("button", { cls: "clickable-icon editorialist-matrix__menu", attr: { type: "button", "aria-haspopup": "menu" } });
+	setHoverLabel(more, "Rounds");
 	setIcon(more, "more-horizontal");
 	bindMenuAction(more, () => {
 		const menu = new Menu();

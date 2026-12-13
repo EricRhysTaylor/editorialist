@@ -1,4 +1,4 @@
-import { setAccessibleLabel, setIconLabel } from "./primitives/AccessibleLabel";
+import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { ButtonComponent, Component, Notice, PluginSettingTab, SettingPage, requireApiVersion, setIcon, TFile, ToggleComponent, type App, type SettingDefinitionItem } from "obsidian";
 import { formatReviewerTypeLabel } from "../core/ContributorIdentity";
 import { sweepStatusLabel } from "../core/status/ReviewStatusModel";
@@ -1000,7 +1000,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			const completionIcon = completionCell.createSpan({
 				cls: `editorialist-settings__inventory-completion${openCount === 0 ? " is-complete" : ""}`,
 			});
-			setIconLabel(completionIcon, openCount === 0 ? `${record.noteTitle} complete` : `${record.noteTitle} still open`);
+			setHoverLabel(completionIcon, openCount === 0 ? `${record.noteTitle} complete` : `${record.noteTitle} still open`);
 			setIcon(completionIcon, openCount === 0 ? "square-check" : "square");
 
 			const sceneCell = row.createEl("td", {
@@ -1043,10 +1043,8 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			if (this.plugin.pendingEdits.hasPendingEditsForScene(record.notePath)) {
 				const badge = sceneEntry.createSpan({
 					cls: "editorialist-settings__inventory-pending-badge",
-					attr: {
-						"aria-label": "This scene also has pending edits (free-form revision notes).",
-					},
 				});
+				setHoverLabel(badge, "This scene also has pending edits (free-form revision notes).");
 				const badgeIcon = badge.createSpan({ cls: "editorialist-settings__inventory-pending-badge-icon" });
 				setIcon(badgeIcon, "clipboard-list");
 				badge.createSpan({
@@ -1064,7 +1062,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 				text: `${polish.revision}`,
 			});
 			if (polish.lastUpdatedLabel) {
-				sweepsCell.setAttribute("aria-label", `Last pass finished: ${polish.lastUpdatedLabel}`);
+				setHoverLabel(sweepsCell, `Last pass finished: ${polish.lastUpdatedLabel}`);
 			}
 			row.createEl("td", {
 				cls: "editorialist-settings__inventory-col-number",
@@ -1197,7 +1195,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			cls: `editorialist-settings__inventory-rt-glyph editorialist-settings__inventory-rt-glyph--${kind} editorialist-settings__inventory-rt-glyph--${tone}`,
 			text: glyph,
 		});
-		setIconLabel(glyphEl, label);
+		setHoverLabel(glyphEl, label);
 	}
 
 	private renderContributorsSection(parent: HTMLElement): void {
@@ -1312,7 +1310,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 				.onClick(() => {
 					void this.plugin.contributors.toggleReviewerStarById(profile.id).then(() => this.displayAsync(false));
 				});
-			setIconLabel(starButton.buttonEl, profile.isStarred ? "Unstar contributor" : "Star contributor");
+			setHoverLabel(starButton.buttonEl, profile.isStarred ? "Unstar contributor" : "Star contributor");
 			starButton.buttonEl.addClass("editorialist-settings__star-button");
 			if (profile.isStarred) {
 				starButton.buttonEl.addClass("is-starred");
@@ -1328,7 +1326,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 						}
 					});
 				});
-			setIconLabel(manageButton.buttonEl, "Manage contributor");
+			setHoverLabel(manageButton.buttonEl, "Manage contributor");
 			manageButton.buttonEl.addClass("editorialist-settings__star-button");
 			manageButton.buttonEl.addClass("editorialist-settings__contributor-menu-button");
 			const manageIcon = manageButton.buttonEl.createSpan({ cls: "editorialist-settings__action-button-icon" });
@@ -1847,7 +1845,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			const roleIcon = icons.createSpan({
 				cls: "editorialist-settings__contributor-use-icon editorialist-settings__contributor-use-icon--inline",
 			});
-			setIconLabel(roleIcon, roleDefinition.label);
+			setHoverLabel(roleIcon, roleDefinition.label);
 			setIcon(roleIcon, roleDefinition.icon);
 		}
 
@@ -1864,7 +1862,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			const strengthIcon = icons.createSpan({
 				cls: "editorialist-settings__contributor-use-icon editorialist-settings__contributor-use-icon--inline",
 			});
-			setIconLabel(strengthIcon, definition.label);
+			setHoverLabel(strengthIcon, definition.label);
 			setIcon(strengthIcon, definition.icon);
 		}
 	}

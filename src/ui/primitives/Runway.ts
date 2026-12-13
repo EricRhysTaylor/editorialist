@@ -1,4 +1,5 @@
 import { planDayLabel } from "../../core/planning/WorkPresentation";
+import { setHoverLabel } from "./AccessibleLabel";
 
 /** One stretch of a lane, coloured by what it is and filled as far as it has come. */
 export interface RunwaySegment { from: string; to: string; tone: "goal" | "preparation" | "editing" | "questions"; fill: number }
@@ -56,7 +57,8 @@ export function renderRunway(parent: HTMLElement, lanes: readonly RunwayLane[], 
 		const head = row.createDiv({ cls: "editorialist-runway__head" });
 		head.createSpan({ cls: "editorialist-runway__title", text: lane.title });
 		head.createSpan({ cls: "editorialist-runway__detail", text: lane.detail });
-		const track = row.createDiv({ cls: "editorialist-runway__track", attr: { role: "img", "aria-label": `${lane.title}: ${lane.detail}` } });
+		const track = row.createDiv({ cls: "editorialist-runway__track", attr: { role: "img" } });
+		setHoverLabel(track, `${lane.title}: ${lane.detail}`);
 		for (const segment of lane.segments) {
 			if (segment.to < from || segment.from > to) continue;
 			const left = at(segment.from);

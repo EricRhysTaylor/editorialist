@@ -5,6 +5,7 @@ import {
 } from "../core/EditorialismImport";
 import { parseEditorialism } from "../core/EditorialismParser";
 import { DropdownComponent, Modal, Notice, TextAreaComponent, setIcon, type App } from "obsidian";
+import { setHoverLabel } from "./primitives/AccessibleLabel";
 import { buildModalFooter, type ModalFooterButtonSpec } from "./primitives/ModalFooter";
 import { getReviewBlockFenceLabel, type NoteReviewBlockState } from "../core/ReviewBlockFormat";
 import {
@@ -546,7 +547,8 @@ export class EditorialistModal extends Modal {
 	private renderWordSummary(parent: HTMLElement, word: WordImport): void {
 		const { conversion } = word;
 		const name = word.author.trim() || "Unknown reviewer";
-		const file = parent.createDiv({ cls: "editorialist-control-modal__word-file", attr: { "aria-label": `Word file: ${word.fileName}` } });
+		const file = parent.createDiv({ cls: "editorialist-control-modal__word-file" });
+		setHoverLabel(file, `Word file: ${word.fileName}`);
 		setIcon(file.createSpan({ cls: "editorialist-control-modal__word-file-icon" }), "file-text");
 		file.createSpan({ cls: "editorialist-control-modal__word-file-name", text: word.fileName });
 		parent.createDiv({ cls: "editorialist-control-modal__section-title", text: `${name}'s tracked changes` });

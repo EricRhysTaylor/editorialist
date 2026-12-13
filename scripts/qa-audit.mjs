@@ -25,6 +25,11 @@ const SVG_TAGS = new Set([
 	"use",
 	"clippath",
 ]);
+// The one file that may set a raw aria-label: its three helpers are the only
+// writers (setHoverLabel, setAccessibleLabel, setDotCardName).
+const LABEL_WRITER_FILE = "src/ui/primitives/AccessibleLabel.ts";
+const TITLE_MESSAGE = "Do not create native title tooltips. Use setAccessibleLabel for a name without hover text, or setHoverLabel for hover text.";
+const LABEL_MESSAGE = "Do not set aria-label or call Obsidian's tooltip directly. Use setHoverLabel for hover text, setAccessibleLabel for a name without hover text, or setDotCardName where the dot card shows the detail.";
 const FILES = collectFiles(ROOT);
 
 let hasError = false;
@@ -71,29 +76,52 @@ function checkControlBytes(file, text) {
 	fail(file, lineNumber, line, `Raw control byte 0x${code} in source. Use an escape sequence such as "\\0" instead.`);
 }
 
-// Obsidian renders aria-label as a tooltip. A native title adds a second,
-// independently timed browser tooltip; all hover help uses Obsidian only.
-function checkNativeTooltips(file, text) {
+// Hover text has one writer, setHoverLabel, and one component that draws it
+// (src/ui/primitives/HoverHelp.ts). A native title adds a second, separately
+// timed browser tooltip. A raw aria-label, or Obsidian's setTooltip, is drawn
+// by Obsidian's own tooltip, which looks different and cannot even out its
+// lines. Only LABEL_WRITER_FILE (top of this file) may write a raw label.
+function findTooltipProblems(file, text, rawLabelsAllowed = false) {
 	const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-	const name = (node) => ts.isIdentifier(node) || ts.isStringLiteral(node) ? node.text : "";
-	const report = (node) => {
+	const problems = [];
+	const name = (node) => ts.isIdentifier(node) || ts.isStringLiteralLike(node) ? node.text : "";
+	const report = (node, message) => {
 		const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line;
-		fail(file, line + 1, text.split(/\r?\n/)[line], "Do not create native title tooltips. Use accessible names without hover, or one explanatory Obsidian tooltip.");
+		problems.push({ line: line + 1, text: text.split(/\r?\n/)[line], message });
+	};
+	const checkTitles = (object) => {
+		for (const property of object.properties) if (ts.isPropertyAssignment(property) && name(property.name) === "title") report(property, TITLE_MESSAGE);
 	};
 	const visit = (node) => {
-		if (ts.isPropertyAssignment(node) && name(node.name) === "attr" && ts.isObjectLiteralExpression(node.initializer)) {
-			for (const property of node.initializer.properties) if (ts.isPropertyAssignment(property) && name(property.name) === "title") report(property);
-		}
-		if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-			const method = node.expression.name.text;
-			if (["setAttr", "setAttribute"].includes(method) && node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && node.arguments[0].text === "title") report(node);
-			if (method === "setAttrs" && node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0])) {
-				for (const property of node.arguments[0].properties) if (ts.isPropertyAssignment(property) && name(property.name) === "title") report(property);
+		if (ts.isPropertyAssignment(node) && name(node.name) === "attr" && ts.isObjectLiteralExpression(node.initializer)) checkTitles(node.initializer);
+		if (!rawLabelsAllowed) {
+			// An "aria-label" key in any object: an attr object, one held in a variable, or one passed to setAttrs.
+			if (ts.isPropertyAssignment(node) && name(node.name) === "aria-label") report(node, LABEL_MESSAGE);
+			if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+				const left = node.left;
+				const property = ts.isPropertyAccessExpression(left) ? left.name.text : ts.isElementAccessExpression(left) ? name(left.argumentExpression) : "";
+				if (property === "ariaLabel") report(node, LABEL_MESSAGE);
 			}
+		}
+		if (ts.isCallExpression(node)) {
+			const method = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : ts.isIdentifier(node.expression) ? node.expression.text : "";
+			const first = node.arguments[0];
+			if (["setAttr", "setAttribute"].includes(method) && first && ts.isStringLiteralLike(first)) {
+				if (first.text === "title") report(node, TITLE_MESSAGE);
+				if (first.text === "aria-label" && !rawLabelsAllowed) report(node, LABEL_MESSAGE);
+			}
+			if (method === "setAttrs" && first && ts.isObjectLiteralExpression(first)) checkTitles(first);
+			if (method === "setTooltip" || method === "displayTooltip") report(node, LABEL_MESSAGE);
 		}
 		ts.forEachChild(node, visit);
 	};
 	visit(source);
+	return problems;
+}
+
+function checkNativeTooltips(file, text) {
+	const allowed = path.relative(ROOT, file).split(path.sep).join("/") === LABEL_WRITER_FILE;
+	for (const problem of findTooltipProblems(file, text, allowed)) fail(file, problem.line, problem.text, problem.message);
 }
 
 function checkStyleUsage(file, lineNumber, line, safe) {

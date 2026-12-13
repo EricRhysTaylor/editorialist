@@ -1,4 +1,4 @@
-import { setAccessibleLabel, setIconLabel } from "./primitives/AccessibleLabel";
+import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { t } from "../i18n";
 import { ButtonComponent, setIcon } from "obsidian";
 import type EditorialistPlugin from "../main";
@@ -405,10 +405,7 @@ export function createReviewToolbarElement(
 				text: state.anchorDirection === "above" ? "↑" : "↓",
 			});
 			markAsNonEditorSurface(indicator);
-			indicator.setAttribute(
-				"aria-label",
-				state.anchorDirection === "above" ? t("toolbar.insertAbove") : t("toolbar.insertBelow"),
-			);
+			setHoverLabel(indicator, state.anchorDirection === "above" ? t("toolbar.insertAbove") : t("toolbar.insertBelow"));
 		}
 	}
 
@@ -612,11 +609,10 @@ function bindLegendReveal(toolbar: HTMLElement, legend: HTMLElement): void {
 // unstyled, focusable icon — no button chrome.
 function buildLegendTrigger(parent: HTMLElement): void {
 	const trigger = parent.createSpan({ cls: "editorialist-toolbar__legend-trigger" });
-	// No aria-label: Obsidian renders a hover tooltip from aria-label, and the
-	// legend it reveals already names every shortcut, so a tooltip is redundant
-	// (and ghosts over the editor when the toolbar re-renders). aria-expanded +
-	// the hidden accessible name avoid producing a tooltip; focus still
-	// reveals the legend via bindLegendReveal.
+	// No hover label: the legend it reveals already names every shortcut, so
+	// hover text is redundant (and would sit over the editor when the toolbar
+	// re-renders). aria-expanded + the hidden accessible name give it a name
+	// without hover text; focus still reveals the legend via bindLegendReveal.
 	trigger.setAttribute("tabindex", "0");
 	trigger.setAttribute("role", "button");
 	trigger.setAttribute("aria-expanded", "false");
@@ -636,7 +632,7 @@ function buildFlatIconButton(
 	});
 	button.setAttribute("role", "button");
 	button.setAttribute("tabindex", "0");
-	setIconLabel(button, label);
+	setHoverLabel(button, label);
 	markAsNonEditorSurface(button);
 	const iconEl = button.createSpan({ cls: "ert-toolbar-close__icon" });
 	markAsNonEditorSurface(iconEl);
@@ -708,7 +704,7 @@ function buildButton(	parent: HTMLElement,
 		const nextIcon = activeAlternateAction?.icon ?? icon;
 		// An icon alone: it says what it does on hover, and what a held
 		// modifier turns it into.
-		setIconLabel(button.buttonEl, nextLabel);
+		setHoverLabel(button.buttonEl, nextLabel);
 		button.buttonEl.setAttribute("data-editorialist-modifier-mode", activeAlternateAction?.kind ?? "default");
 		setIcon(iconEl, nextIcon);
 	};
@@ -780,7 +776,7 @@ function renderMetaSegment(parent: HTMLElement, text: string, className?: string
 	});
 	markAsNonEditorSurface(segment);
 	if (title) {
-		segment.setAttribute("aria-label", t("toolbar.metaDescription", { text, title }));
+		setHoverLabel(segment, t("toolbar.metaDescription", { text, title }));
 	}
 }
 

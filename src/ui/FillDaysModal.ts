@@ -5,7 +5,7 @@ import { isDate, localDate } from "../core/planning/RevisionPlan";
 import type { VaultPlan, VaultPlans } from "../core/planning/TodayAgenda";
 import { balanceApplies, draftVaultSchedule, freeMinutes, vaultWork, type Balance, type VaultDraft, type VaultWorkItem } from "../core/planning/VaultSchedule";
 import { planDayLabel } from "../core/planning/WorkPresentation";
-import { setAccessibleLabel, setIconLabel } from "./primitives/AccessibleLabel";
+import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { renderDayGrid } from "./primitives/DayGrid";
 import { vaultDays } from "./VaultCalendar";
 import { plural } from "./util/wording";
@@ -199,7 +199,7 @@ export class FillDaysModal extends Modal {
 					const shift = (label: string, icon: string, step: -1 | 1): void => {
 						const button = move.createEl("button", { cls: "clickable-icon editorialist-fill__shift", attr: { type: "button" } });
 						setIcon(button, icon);
-						setIconLabel(button, `${label}: ${item.title}`);
+						setHoverLabel(button, `${label}: ${item.title}`);
 						const other = sorted[position + step];
 						button.disabled = !other;
 						button.addEventListener("click", () => {
@@ -237,7 +237,8 @@ export class FillDaysModal extends Modal {
 	}
 	private renderBalance(body: HTMLElement): void {
 		body.createEl("p", { cls: "editorialist-deliveries__intro", text: "Your goals and editor work need the same days. Choose which comes first." });
-		const group = body.createDiv({ cls: "editorialist-fill__choices", attr: { role: "radiogroup", "aria-label": "Which work comes first" } });
+		const group = body.createDiv({ cls: "editorialist-fill__choices", attr: { role: "radiogroup" } });
+		setAccessibleLabel(group, "Which work comes first");
 		for (const [value, title, detail] of BALANCES) {
 			const card = group.createEl("label", { cls: `editorialist-fill__choice${this.balance === value ? " is-chosen" : ""}` });
 			const radio = card.createEl("input", { type: "radio", attr: { name: "editorialist-fill-balance", value } });

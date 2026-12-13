@@ -1,4 +1,4 @@
-import { setAccessibleLabel } from "./primitives/AccessibleLabel";
+import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { setIcon } from "obsidian";
 import type { SceneContextSnippet } from "../core/SceneContext";
 import type { SceneContextGroup } from "../orchestrators/SceneContextResolver";
@@ -22,10 +22,10 @@ export function renderSceneContextGroups(
 		for (const snippet of group.snippets) {
 			const row = groupEl.createDiv({ cls: "editorialist-scene-context__snippet" });
 			const body = row.createDiv({ cls: "editorialist-scene-context__text is-clamped", text: snippet.text });
-			body.setAttr("aria-label", "Click to expand");
+			setHoverLabel(body, "Click to expand");
 			bindImmediateAction(body, () => {
 				body.toggleClass("is-clamped", !body.hasClass("is-clamped"));
-				body.setAttr("aria-label", body.hasClass("is-clamped") ? "Click to expand" : "Click to collapse");
+				setHoverLabel(body, body.hasClass("is-clamped") ? "Click to expand" : "Click to collapse");
 			});
 
 			const footer = row.createDiv({ cls: "editorialist-scene-context__footer" });

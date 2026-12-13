@@ -1,4 +1,4 @@
-import { setAccessibleLabel } from "../primitives/AccessibleLabel";
+import { setAccessibleLabel, setHoverLabel } from "../primitives/AccessibleLabel";
 // Idle / completion / workspace section renderers for ReviewPanel.
 //
 // Extracted from ReviewPanel.ts (Pass 21) to shrink the 2,000-line file
@@ -596,7 +596,7 @@ export function renderRecentActivityBlock(
 		});
 		// The suggestion count names the latest pass only; the tooltip says so
 		// and spans the group so a collapsed row is never read as a single import.
-		meta.setAttr("aria-label", formatGroupTooltip(passCount, entry.totalSuggestions, group.firstImportedAt, group.lastImportedAt));
+		setHoverLabel(meta, formatGroupTooltip(passCount, entry.totalSuggestions, group.firstImportedAt, group.lastImportedAt));
 
 		const stats = sumGroupStats(group.passes, (batchId) => plugin.getBatchDecisionStats(batchId));
 		const statusModifier = entry.status.replace(/_/g, "-");
@@ -620,14 +620,11 @@ export function renderRecentActivityBlock(
 		if (cleanablePasses.length > 0) {
 			const cleanButton = row.createEl("button", {
 				cls: "editorialist-panel__review-state-row-clean",
-				attr: {
-					type: "button",
-					"aria-label":
-						cleanablePasses.length === 1
-							? "Clean this batch's review block from the scene"
-							: `Clean ${cleanablePasses.length} review blocks from this scene`,
-				},
+				attr: { type: "button" },
 			});
+			setHoverLabel(cleanButton, cleanablePasses.length === 1
+				? "Clean this batch's review block from the scene"
+				: `Clean ${cleanablePasses.length} review blocks from this scene`);
 			const cleanIcon = cleanButton.createSpan({ cls: "editorialist-panel__review-state-row-clean-icon" });
 			setIcon(cleanIcon, "eraser");
 			cleanButton.createSpan({

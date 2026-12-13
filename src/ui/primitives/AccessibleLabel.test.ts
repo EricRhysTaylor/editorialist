@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from "vitest";
-import { setAccessibleLabel, setIconLabel } from "./AccessibleLabel";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as obsidian from "obsidian";
+import { DOT_CARD_NAME_ATTR, setAccessibleLabel, setDotCardName, setHoverLabel } from "./AccessibleLabel";
+import { HOVER_TEXT_ATTR, startHoverHelp, stopHoverHelp } from "./HoverHelp";
 
 vi.mock("obsidian", async () => await import("../../../tests/mocks/obsidianDom"));
 
@@ -48,16 +50,50 @@ describe("accessible control names without hover labels", () => {
 	});
 });
 
-describe("icons that say what they do on hover", () => {
+describe("controls that say what they do on hover", () => {
+	afterEach(() => {
+		stopHoverHelp();
+		document.body.replaceChildren();
+	});
+
 	it("gives an icon-only control a hover label in place of a hidden name", () => {
-		const { control, attributes, spans } = fixture();
-		const removed: unknown[] = [];
-		setAccessibleLabel(control, "Edit");
-		(spans[0] as unknown as { remove: () => void }).remove = () => removed.push(spans[0]);
-		setIconLabel(control, "Edit “Query letter”");
-		expect(attributes.get("aria-label")).toBe("Edit “Query letter”");
-		expect(attributes.has("aria-labelledby")).toBe(false);
-		expect(attributes.has("title")).toBe(false);
-		expect(removed).toHaveLength(1);
+		const row = document.body.createDiv();
+		const button = row.createEl("button", { attr: { title: "Edit" } });
+		setAccessibleLabel(button, "Edit");
+		expect(row.querySelectorAll("span[hidden]")).toHaveLength(1);
+		setHoverLabel(button, "Edit “Query letter”");
+		expect(button.getAttribute("aria-label")).toBe("Edit “Query letter”");
+		expect(button.getAttribute(HOVER_TEXT_ATTR)).toBe("Edit “Query letter”");
+		expect(button.hasAttribute("aria-labelledby")).toBe(false);
+		expect(button.hasAttribute("title")).toBe(false);
+		expect(row.querySelectorAll("span[hidden]")).toHaveLength(0);
+	});
+
+	it("names a dot for screen readers and marks it, so nothing draws the name on screen", () => {
+		const dot = document.body.createEl("button");
+		setDotCardName(dot, "Mon, Dec 7. 1 session not done.");
+		expect(dot.getAttribute("aria-label")).toBe("Mon, Dec 7. 1 session not done.");
+		expect(dot.hasAttribute(DOT_CARD_NAME_ATTR)).toBe(true);
+		expect(dot.hasAttribute(HOVER_TEXT_ATTR)).toBe(false);
+	});
+
+	it("hands the text to Editorialist's hover component, not to Obsidian's tooltip", () => {
+		startHoverHelp();
+		const tooltip = vi.spyOn(obsidian, "setTooltip");
+		const listen = vi.spyOn(document, "addEventListener");
+		const button = document.body.createEl("button");
+		setHoverLabel(button, "Move to today");
+		expect(tooltip).not.toHaveBeenCalled();
+		expect(listen.mock.calls.some(([type]) => type === "mouseover")).toBe(true);
+	});
+
+	it("takes the hover text away when the label becomes a name only", () => {
+		const row = document.body.createDiv();
+		const button = row.createEl("button");
+		setHoverLabel(button, "Open source");
+		setAccessibleLabel(button, "Open source");
+		expect(button.hasAttribute(HOVER_TEXT_ATTR)).toBe(false);
+		expect(button.hasAttribute("aria-label")).toBe(false);
+		expect(button.getAttribute("aria-labelledby")).toBe(row.querySelector("span[hidden]")?.id);
 	});
 });

@@ -3,6 +3,7 @@ import { AUTHOR_PLAN_SCOPE, RT_STAGES, goalTimeline, wordProgress, type RTStage,
 import { isDate, localDate, removePlanEntries, type RevisionPlan } from "../core/planning/RevisionPlan";
 import type { RadialBookGoals, RTDateEdit } from "../services/RadialBookGoals";
 import { ProjectDialog, area, field, select } from "./EditorialProjectPanel";
+import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 
 class VaultFilePicker extends FuzzySuggestModal<TFile> {
 	constructor(app: App, private readonly picked: (file: TFile) => void) { super(app); this.setPlaceholder("Find a vault document"); }
@@ -110,7 +111,8 @@ export class AuthorTargetPanel {
 			count.createSpan({ cls: "editorialist-author__count-value", text: words(progress.written) });
 			count.createSpan({ text: `of ${words(goal.target)} words${progress.reached ? " · Target reached" : ""}` });
 			const share = Math.min(1, progress.written / goal.target);
-			const bar = block.createDiv({ cls: "editorialist-author__bar", attr: { role: "img", "aria-label": `${words(progress.written)} of ${words(goal.target)} words written` } });
+			const bar = block.createDiv({ cls: "editorialist-author__bar", attr: { role: "img" } });
+			setHoverLabel(bar, `${words(progress.written)} of ${words(goal.target)} words written`);
 			bar.style.setProperty("--editorialist-goal-words", `${share * 100}%`);
 			bar.createDiv({ cls: "editorialist-author__bar-fill" });
 		}
@@ -142,7 +144,8 @@ export class AuthorTargetPanel {
 			count.createSpan({ text: [`${timeline.daysLeft === 1 ? "day" : "days"} left`, ...(timeline.daysLeft >= 14 ? [`${weeks} weeks`] : []), ...(timeline.used !== null ? [`${Math.round(timeline.used * 100)}% of the time used`] : [])].join(" · ") });
 		}
 		if (timeline.used !== null) {
-			const bar = block.createDiv({ cls: "editorialist-author__bar", attr: { role: "img", "aria-label": `${Math.round(timeline.used * 100)}% of the time from start to deadline has passed` } });
+			const bar = block.createDiv({ cls: "editorialist-author__bar", attr: { role: "img" } });
+			setHoverLabel(bar, `${Math.round(timeline.used * 100)}% of the time from start to deadline has passed`);
 			bar.style.setProperty("--editorialist-goal-used", `${timeline.used * 100}%`);
 			bar.createDiv({ cls: "editorialist-author__bar-fill" });
 			if (timeline.phase === "active") bar.createDiv({ cls: "editorialist-author__bar-today" });
@@ -274,9 +277,12 @@ function picker(parent: HTMLElement, label: string, value: string, empty: string
 	const wrap = parent.createDiv({ cls: "editorialist-project__field editorialist-goal__picker" });
 	wrap.createSpan({ text: label });
 	const row = wrap.createDiv({ cls: "editorialist-goal__picker-row" });
-	const input = row.createEl("input", { type: "text", value, attr: { "aria-label": label, placeholder: empty } }); input.readOnly = true;
+	const input = row.createEl("input", { type: "text", value, attr: { placeholder: empty } }); input.readOnly = true;
+	// The field's name is printed above it, so the box gets a name and no hover text.
+	setAccessibleLabel(input, label);
 	const choose = row.createEl("button", { text: "Choose…", attr: { type: "button" } });
-	const clear = row.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": `Clear ${label.toLowerCase()}` } });
+	const clear = row.createEl("button", { cls: "clickable-icon", attr: { type: "button" } });
+	setHoverLabel(clear, `Clear ${label.toLowerCase()}`);
 	setIcon(clear, "x");
 	return { input, choose, clear };
 }

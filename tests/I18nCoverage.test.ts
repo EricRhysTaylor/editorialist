@@ -32,6 +32,10 @@ describe("localization coverage guard", () => {
 		const result = checkI18n(fixture('button.setTooltip("Open fixture"); t("button.open", { title: "Fixture" });'));
 		expect(result.errors.some(error => error.includes("untranslated UI text"))).toBe(true);
 	});
+	it("catches untranslated hover text in a migrated control", () => {
+		const result = checkI18n(fixture('setHoverLabel(button, "Open fixture"); t("button.open", { title: "Fixture" });'));
+		expect(result.errors.some(error => error.includes("untranslated UI text"))).toBe(true);
+	});
 	it("reports unmigrated candidates without pretending they are covered", () => {
 		const root = fixture();
 		fs.writeFileSync(path.join(root, "src/Remaining.ts"), 'new Notice("Still English");');

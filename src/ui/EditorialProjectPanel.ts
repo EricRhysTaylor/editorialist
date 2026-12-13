@@ -1,5 +1,5 @@
 import { renderWordLimit } from "./primitives/WordLimitBar";
-import { setIconLabel } from "./primitives/AccessibleLabel";
+import { setHoverLabel } from "./primitives/AccessibleLabel";
 import { bindCompletionMenu } from "./primitives/CompletionMenu";
 import { openEditorialistChoiceModal } from "./EditorialistChoiceModal";
 import { KEPT_COPIES_FOLDER, suggestSentFiles } from "../core/planning/SentFiles";
@@ -50,7 +50,7 @@ const button = (parent: HTMLElement, text: string, action: () => void): HTMLButt
 // their weight instead of competing with a dozen identical grey ones.
 const iconButton = (parent: HTMLElement, icon: string, label: string, action?: () => void, cls = ""): HTMLButtonElement => {
 	const el = parent.createEl("button", { cls: `clickable-icon editorialist-project__icon-button ${cls}`.trim(), attr: { type: "button" } });
-	setIcon(el, icon); setIconLabel(el, label); if (action) el.addEventListener("click", action); return el;
+	setIcon(el, icon); setHoverLabel(el, label); if (action) el.addEventListener("click", action); return el;
 };
 // One collapsible section shape for milestones, tasks, and materials: icon,
 // full-strength title, count, and a large chevron. Open by default; the
@@ -162,7 +162,7 @@ export class EditorialProjectPanel {
 		if (editor.profile) {
 			const profile = editor.profile;
 			const link = name.createEl("button", { cls: "editorialist-project__editor-link", text: editor.name, attr: { type: "button" } });
-			setIconLabel(link, `Open ${editor.name}'s profile`);
+			setHoverLabel(link, `Open ${editor.name}'s profile`);
 			link.disabled = this.host.busy;
 			link.addEventListener("click", () => { void this.host.manageEditor(profile.id, { engagement: project.title, changeEditor: () => this.setup() }).catch((reason: unknown) => new Notice(reason instanceof Error ? reason.message : "Could not open the editor's profile.")); });
 		} else name.setText(editor.name);
@@ -204,7 +204,7 @@ export class EditorialProjectPanel {
 	private renderAgreement(hero: HTMLElement, project: EditorialProject, editorName: string): void {
 		const notes = hero.createEl("details", { cls: "editorialist-project__notes", attr: { "data-plan-section": "engagement-notes" } });
 		const toggle = notes.createEl("summary", { cls: `editorialist-project__notes-toggle${project.agreement ? " has-notes" : ""}` });
-		setIconLabel(toggle, project.agreement ? "Engagement notes" : "Add engagement notes");
+		setHoverLabel(toggle, project.agreement ? "Engagement notes" : "Add engagement notes");
 		setIcon(toggle, "messages-square");
 		const body = notes.createDiv({ cls: "editorialist-project__notes-body" });
 		// A pasted message thread reads as a conversation: the editor's
@@ -353,7 +353,7 @@ export class EditorialProjectPanel {
 		setIcon(mark, sent ? "check-circle-2" : ready ? "send" : "circle-dashed");
 		// A document ready but past its date is still late: its words say so, not only its colour.
 		const late = state === "late";
-		setIconLabel(mark, sent ? "Sent to your editor" : ready ? (late ? "Ready to send, overdue" : "Ready to send") : late ? "Not sent yet, overdue" : "Not sent yet");
+		setHoverLabel(mark, sent ? "Sent to your editor" : ready ? (late ? "Ready to send, overdue" : "Ready to send") : late ? "Not sent yet, overdue" : "Not sent yet");
 		const main = head.createDiv({ cls: "editorialist-project__row-main" });
 		main.createDiv({ cls: "editorialist-project__row-title", text: material.title });
 		const dueText = deadline ? `due ${planDayLabel(deadline.due)}${late ? " · overdue" : ""}` : null;
@@ -590,7 +590,7 @@ export class EditorialProjectPanel {
 			const file = this.host.app.vault.getAbstractFileByPath(path);
 			const saved = file instanceof TFile ? planDayLabel(localDate(new Date(file.stat.mtime))) : "";
 			const pick = pickers.createEl("button", { cls: "editorialist-project__file-suggestion", attr: { type: "button" } });
-			setIconLabel(pick, `Use ${path}`);
+			setHoverLabel(pick, `Use ${path}`);
 			pick.createSpan({ text: path.split("/").pop() ?? path });
 			if (saved) pick.createSpan({ cls: "editorialist-project__file-suggestion-day", text: saved });
 			pick.addEventListener("click", () => { choice = { kind: "vault", path }; show(); });

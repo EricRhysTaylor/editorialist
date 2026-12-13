@@ -1365,6 +1365,101 @@
 	font-size: var(--font-ui-smaller);
 }
 
+/* Hover help: the text a control shows on hover (HoverHelp.ts). It takes
+   Obsidian's tooltip variables, so it matches the app and follows the
+   author's theme. Two sizes: a hint (centred, lines evened out) and a card
+   (left-aligned). The browser evens out the lines; fitWidth() then narrows
+   the box to them. */
+
+/* The text also sits in the control's aria-label, for screen readers.
+   Obsidian draws any aria-label as its own tooltip, so tell it not to. The
+   setting inherits; the first rule stops it at the control, so a label
+   Obsidian owns inside one still shows. */
+:where([data-editorialist-tip]) * {
+	--no-tooltip: initial;
+}
+
+[data-editorialist-tip] {
+	--no-tooltip: true;
+}
+
+/* A dot, a day or a mark named by setDotCardName: the dot card shows its
+   detail, so its label is for screen readers only. */
+[data-editorialist-dot-name] {
+	--no-tooltip: true;
+}
+
+.editorialist-tooltip {
+	position: fixed;
+
+	/* show() clears left and top before it measures. */
+	top: var(--editorialist-tooltip-top, 0);
+	left: var(--editorialist-tooltip-left, 0);
+	z-index: var(--layer-tooltip);
+	display: inline-block;
+	box-sizing: border-box;
+	width: var(--editorialist-tooltip-width, auto);
+	max-width: var(--tooltip-max-width, 300px);
+	padding: var(--tooltip-padding, var(--size-4-2) var(--size-4-3));
+	border-radius: var(--tooltip-radius, var(--radius-l));
+	background-color: var(--tooltip-background, var(--background-modifier-message));
+	box-shadow: var(--tooltip-shadow, var(--shadow-s));
+	color: var(--tooltip-color, var(--text-on-accent));
+	font-family: var(--font-interface);
+	font-size: var(--tooltip-font-size, var(--font-ui-small));
+	font-weight: var(--tooltip-font-weight, var(--font-normal));
+	line-height: var(--tooltip-line-height, var(--line-height-tight));
+	text-align: center;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+
+	/* Even line lengths, so the last line is never one word. */
+	text-wrap: balance;
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity 100ms ease;
+}
+
+.editorialist-tooltip.is-visible {
+	opacity: 1;
+}
+
+/* A card: an explanation, read from the left like a paragraph. */
+.editorialist-tooltip.editorialist-tooltip--card {
+	padding-block: calc(var(--size-4-2) + var(--size-2-1));
+	line-height: 1.4;
+	text-align: start;
+	text-wrap: pretty;
+}
+
+.editorialist-tooltip__name {
+	margin-bottom: var(--size-2-1);
+	font-weight: var(--font-semibold);
+}
+
+/* The arrow points at the control; place() moves it along the edge. */
+.editorialist-tooltip::after {
+	content: "";
+	position: absolute;
+	left: var(--editorialist-tooltip-arrow, 50%);
+	width: 0;
+	height: 0;
+	border: 5px solid transparent;
+	transform: translateX(-50%);
+}
+
+/* Below the control: the arrow is on top. */
+.editorialist-tooltip.is-bottom::after {
+	bottom: 100%;
+	border-bottom-color: var(--tooltip-background, var(--background-modifier-message));
+}
+
+/* Above the control: the arrow is underneath. */
+.editorialist-tooltip.is-top::after {
+	top: 100%;
+	border-top-color: var(--tooltip-background, var(--background-modifier-message));
+}
+
 /* A scene lit from the edit grid while Shift is held over its dot, in the
    accent: a file list entry is tinted, a base row is tinted with a bar at its
    start, a base card is ringed, and a canvas card is ringed outside its own
