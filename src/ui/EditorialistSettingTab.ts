@@ -1365,11 +1365,11 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		});
 		const backupActions = backupCard.createDiv({ cls: "editorialist-settings__maintenance-actions" });
 		this.createActionButton(backupActions, "download", "Save a backup", async () => {
-			const path = await this.plugin.saveEditorialistBackup();
+			const path = await this.plugin.backups.save();
 			if (path) new Notice(`Saved a backup to ${path}.`);
 		});
 		this.createActionButton(backupActions, "history", "Restore a backup", async () => {
-			const backups = this.plugin.listEditorialistBackups();
+			const backups = this.plugin.backups.list();
 			if (backups.length === 0) {
 				new Notice(`There are no backups in ${BACKUPS_FOLDER} yet.`);
 				return;
@@ -1386,7 +1386,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 				description: "Everything Editorialist remembers goes back to how it was in this backup. Anything since, such as decisions, replies and plan changes, is replaced. Your notes do not change. Save a backup first if you may want today's state back.",
 				confirmLabel: "Restore",
 			}))) return;
-			if (await this.plugin.restoreEditorialistBackup(file)) void this.displayAsync(false);
+			if (await this.plugin.backups.restore(file)) void this.displayAsync(false);
 		});
 		backupCard.createDiv({
 			cls: "editorialist-settings__maintenance-note",

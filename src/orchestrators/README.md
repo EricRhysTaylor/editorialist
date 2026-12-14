@@ -6,7 +6,8 @@ construction time and is independently unit-tested. `main.ts` is the
 composition root: it builds every host, and where the UI needs an
 orchestrator it exposes the instance directly (`plugin.reviewActions`,
 `plugin.pendingEdits`, `plugin.anchors`, `plugin.cutFiles`,
-`plugin.contributors`) rather than wrapping each method.
+`plugin.contributors`, `plugin.backups`, `plugin.reconnection`) rather than
+wrapping each method.
 
 ## Where this layer sits
 
@@ -25,9 +26,10 @@ src/ui, src/commands        ──▶  main.ts (composition root)
 - **Dependencies point down.** An orchestrator imports from `core`,
   `services`, `state`, and `models` freely. It never imports `main.ts` and
   never imports another orchestrator's class except as a type for its host.
-- **Obsidian is allowed, but only the value types and `Notice`.** `TFile`
-  and `MarkdownView` are used for `instanceof` narrowing; `Notice` for user
-  messages; `App` and `WorkspaceLeaf` as types. Workspace and vault access
+- **Obsidian is allowed, but only the value types, `Notice` and
+  `normalizePath`.** `TFile`, `TFolder` and `MarkdownView` are used for
+  `instanceof` narrowing; `Notice` for user messages; `normalizePath` for
+  vault paths; `App` and `WorkspaceLeaf` as types. Workspace and vault access
   goes through `host.app`, which `main.ts` supplies, so a test can hand in a
   stub.
 - **No runtime UI imports.** Nothing in this folder constructs a modal,

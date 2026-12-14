@@ -87,7 +87,7 @@ export class ManuscriptReconnectModal extends Modal {
 			this.busy = true; this.error = "";
 			const preview = this.preview;
 			this.render();
-			void (preview ? this.plugin.applyManuscriptReconnection(preview) : this.plugin.previewManuscriptReconnection(this.change).then((result) => { this.preview = result; })).then(() => {
+			void (preview ? this.plugin.reconnection.apply(preview) : this.plugin.reconnection.preview(this.change).then((result) => { this.preview = result; })).then(() => {
 				if (preview) { this.onSaved?.(); this.close(); }
 			}).catch((error: unknown) => { this.preview = null; this.error = error instanceof Error ? error.message : "Reconnect failed. Saved records have been retained."; }).finally(() => { this.busy = false; if (this.contentEl.isConnected) this.render(); });
 		});

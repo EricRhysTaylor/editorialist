@@ -1,0 +1,66 @@
+import { describe, expect, it, vi } from "vitest";
+import { ManuscriptReconnectionOrchestrator } from "./ManuscriptReconnectionOrchestrator";
+import type { ManuscriptReassociationService, ReassociationPreview } from "../services/ManuscriptReassociationService";
+
+function makeHost(followed = true) {
+	const associations = {
+		busy: false,
+		folders: vi.fn(() => [{ path: "Book", name: "Book", missing: false }]),
+		preview: vi.fn(async () => ({}) as ReassociationPreview),
+		apply: vi.fn(async () => {}),
+		followRename: vi.fn(async () => followed),
+	};
+	const host = {
+		associations: associations as unknown as ManuscriptReassociationService,
+		clearReviewState: vi.fn(),
+		syncOperationalMetadata: vi.fn(async () => {}),
+		resyncSessionForActiveNote: vi.fn(),
+		refreshReviewPanel: vi.fn(),
+		refreshEditorialismPanel: vi.fn(),
+		refreshPlanViews: vi.fn(async () => {}),
+	};
+	return { host, associations };
+}
+
+describe("reconnecting a manuscript", () => {
+	it("clears the old session and refreshes review, editorialism and planning views", async () => {
+		const { host } = makeHost();
+		await new ManuscriptReconnectionOrchestrator(host).refreshViews();
+		expect(host.clearReviewState).toHaveBeenCalledOnce();
+		expect(host.syncOperationalMetadata).toHaveBeenCalledOnce();
+		expect(host.resyncSessionForActiveNote).toHaveBeenCalledOnce();
+		expect(host.refreshReviewPanel).toHaveBeenCalledOnce();
+		expect(host.refreshEditorialismPanel).toHaveBeenCalledOnce();
+		expect(host.refreshPlanViews).toHaveBeenCalledOnce();
+		expect(host.clearReviewState.mock.invocationCallOrder[0]).toBeLessThan(host.syncOperationalMetadata.mock.invocationCallOrder[0]!);
+	});
+
+	it("applies a reviewed reconnect, then refreshes the views", async () => {
+		const { host, associations } = makeHost();
+		const preview = {} as ReassociationPreview;
+		await new ManuscriptReconnectionOrchestrator(host).apply(preview);
+		expect(associations.apply).toHaveBeenCalledWith(preview);
+		expect(associations.apply.mock.invocationCallOrder[0]).toBeLessThan(host.clearReviewState.mock.invocationCallOrder[0]!);
+		expect(host.refreshPlanViews).toHaveBeenCalledOnce();
+	});
+
+	it("refreshes after a renamed folder only when saved work followed it", async () => {
+		const followed = makeHost(true);
+		await new ManuscriptReconnectionOrchestrator(followed.host).followFolderRename("Old", "New");
+		expect(followed.associations.followRename).toHaveBeenCalledWith("Old", "New");
+		expect(followed.host.clearReviewState).toHaveBeenCalledOnce();
+
+		const unrelated = makeHost(false);
+		await new ManuscriptReconnectionOrchestrator(unrelated.host).followFolderRename("Photos", "Pictures");
+		expect(unrelated.host.clearReviewState).not.toHaveBeenCalled();
+	});
+
+	it("answers folders and busy from the saved associations", () => {
+		const { host, associations } = makeHost();
+		const reconnection = new ManuscriptReconnectionOrchestrator(host);
+		expect(reconnection.folders()).toEqual([{ path: "Book", name: "Book", missing: false }]);
+		expect(reconnection.busy).toBe(false);
+		associations.busy = true;
+		expect(reconnection.busy).toBe(true);
+	});
+});
