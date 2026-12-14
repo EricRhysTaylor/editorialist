@@ -1,6 +1,8 @@
 import { ManuscriptReconnectModal } from "./ui/ManuscriptReconnectModal";
-import { ManuscriptReassociationService, type ReassociationPreview } from "./services/ManuscriptReassociationService";
-import { folderPlanKey, type ManuscriptReassociation } from "./core/ManuscriptReassociation";
+import { ManuscriptReassociationService } from "./services/ManuscriptReassociationService";
+import { folderPlanKey } from "./core/ManuscriptReassociation";
+import { BackupOrchestrator } from "./orchestrators/BackupOrchestrator";
+import { ManuscriptReconnectionOrchestrator } from "./orchestrators/ManuscriptReconnectionOrchestrator";
 import { radialBookChoices, type RadialBookChoice } from "./core/RadialBookChoices";
 import { manuscriptScopeKey, createManuscriptTarget, normalizeManuscriptTarget, type ManuscriptTarget } from "./core/ManuscriptTarget";
 import { ManuscriptTargetModal } from "./ui/ManuscriptTargetModal";
@@ -88,16 +90,13 @@ import type { ReviewContributor, ReviewSession, ReviewSuggestion, ReviewTargetRe
 import type {
 	ContributorProfile,
 	EditorialistEffortSettings,
-	EditorialistPluginData,
 	SceneReviewRecord,
 } from "./models/ContributorProfile";
 import { ReviewStore, type GuidedSweepState } from "./state/ReviewStore";
 import { DebouncedSaver } from "./state/DebouncedSaver";
 import { TrailingDebouncer } from "./state/TrailingDebouncer";
 import { ContributorDirectory } from "./state/ContributorDirectory";
-import { BACKUPS_FOLDER, EditorialismService, RESPONSES_FOLDER, WORD_FILES_FOLDER } from "./services/EditorialismService";
-import { parseBackup, serializeBackup } from "./services/EditorialistBackup";
-import { BackupRestoreSaveError, restoreBackupData } from "./services/RestoreEditorialistBackup";
+import { EditorialismService, RESPONSES_FOLDER, WORD_FILES_FOLDER } from "./services/EditorialismService";
 import { extractEditorialismFileFromText } from "./core/EditorialismImport";
 import { migratePluginData } from "./services/PluginDataMigration";
 import { ReviewRegistryService } from "./services/ReviewRegistryService";
@@ -306,7 +305,30 @@ export default class EditorialistPlugin extends Plugin {
 		(notePath) => this.resolveOpenNoteText(notePath),
 	);
 	private readonly editorialismService = new EditorialismService(this.app);
-	private readonly manuscriptAssociations = new ManuscriptReassociationService(this.app, this.registry, this.editorialismService);
+	// Reconnecting saved work to a manuscript's folder, and the refresh of
+	// every open view once saved data changed. The reconnect modal calls it directly.
+	readonly reconnection = new ManuscriptReconnectionOrchestrator({
+		associations: new ManuscriptReassociationService(this.app, this.registry, this.editorialismService),
+		clearReviewState: () => this.clearReviewState(),
+		syncOperationalMetadata: () => this.registry.syncOperationalMetadata(),
+		resyncSessionForActiveNote: () => this.resyncSessionForActiveNote(),
+		refreshReviewPanel: () => this.refreshReviewPanel(),
+		refreshEditorialismPanel: () => this.refreshEditorialismPanel(),
+		refreshPlanViews: () => this.refreshPlanViews(),
+	});
+	// Backups of the saved data in Editorialist/Backups. The settings tab calls it directly.
+	readonly backups = new BackupOrchestrator({
+		app: this.app,
+		registry: this.registry,
+		reviewerDirectory: this.reviewerDirectory,
+		syncOperationalMetadata: () => this.syncOperationalMetadata(),
+		ensureVaultFolder: (folder) => this.ensureVaultFolder(folder),
+		flush: () => this.flushPluginDataSave(),
+		save: () => this.savePluginData(),
+		resetAfterDataRestore: () => this.reviewActions.resetAfterDataRestore(),
+		clearReviewState: () => this.clearReviewState(),
+		refreshViews: () => this.reconnection.refreshViews(),
+	});
 	private manuscriptRenameQueue: Promise<void> = Promise.resolve();
 	private readonly workflow = new ReviewWorkflowService(this.store, this.registry, {
 		isReviewTargetPath: (path) => this.isManuscriptTargetPath(path),
@@ -685,9 +707,7 @@ export default class EditorialistPlugin extends Plugin {
 					this.cutFiles.refreshReviewPanelIfActiveSceneCutFile(oldPath);
 					if (file instanceof TFolder) {
 						const newPath = file.path;
-						this.manuscriptRenameQueue = this.manuscriptRenameQueue.then(async () => {
-							if (await this.manuscriptAssociations.followRename(oldPath, newPath)) await this.refreshAfterManuscriptReconnection();
-						}).catch((error: unknown) => {
+						this.manuscriptRenameQueue = this.manuscriptRenameQueue.then(() => this.reconnection.followFolderRename(oldPath, newPath)).catch((error: unknown) => {
 							new Notice(error instanceof Error ? `Manuscript folder moved. ${error.message} Open the manuscript target and choose Reconnect.` : "Manuscript folder moved. Reconnect its saved work from the manuscript target.", 12000);
 							this.inventoryRescanDebouncer.schedule();
 						});
@@ -1580,7 +1600,7 @@ export default class EditorialistPlugin extends Plugin {
 		return file instanceof TFile && isSceneNoteForScope(this.app, file, this.getActiveBookScopeInfo(), this.getCutFolderOverride());
 	}
 
-	getManuscriptAssociations(): { path: string; name: string; missing: boolean }[] { return this.manuscriptAssociations.folders(); }
+	getManuscriptAssociations(): { path: string; name: string; missing: boolean }[] { return this.reconnection.folders(); }
 	getRadialBookChoices(): RadialBookChoice[] {
 		const profiles = this.getReviewerProfiles();
 		return radialBookChoices(this.radialBookGoals.books(), this.radialBookGoals.activeBookId(), (folder) => {
@@ -1589,23 +1609,13 @@ export default class EditorialistPlugin extends Plugin {
 		});
 	}
 	openManuscriptReconnection(onSaved?: () => void): void { new ManuscriptReconnectModal(this, onSaved).open(); }
-	previewManuscriptReconnection(change: ManuscriptReassociation): Promise<ReassociationPreview> { return this.manuscriptAssociations.preview(change); }
-	async applyManuscriptReconnection(preview: ReassociationPreview): Promise<void> {
-		await this.manuscriptAssociations.apply(preview);
-		await this.refreshAfterManuscriptReconnection();
-		new Notice("Manuscript reconnected. Saved work now follows its folder.");
-	}
-	private async refreshAfterManuscriptReconnection(): Promise<void> {
+	// The review state tied to the saved data: cleared when that data is replaced or moved.
+	private clearReviewState(): void {
 		this.store.clearSession();
 		this.store.setAppliedReview(null);
 		this.store.setGuidedSweep(null);
 		this.store.setCompletedSweep(null);
 		this.clearActiveHighlights();
-		await this.registry.syncOperationalMetadata();
-		this.resyncSessionForActiveNote();
-		this.refreshReviewPanel();
-		this.refreshEditorialismPanel();
-		await this.refreshPlanViews();
 	}
 
 	getManuscriptTarget(): ManuscriptTarget | undefined { return this.registry.getManuscriptTarget(); }
@@ -3705,7 +3715,7 @@ export default class EditorialistPlugin extends Plugin {
 	// and a folder delete coalesces into one scan.
 	private readonly inventoryRescanDebouncer = new TrailingDebouncer(
 		() => {
-			if (this.manuscriptAssociations.busy) { this.inventoryRescanDebouncer.schedule(); return; }
+			if (this.reconnection.busy) { this.inventoryRescanDebouncer.schedule(); return; }
 			void this.registry.syncSceneInventory().then(() => this.refreshReviewPanel());
 		},
 		500,
@@ -3885,19 +3895,6 @@ export default class EditorialistPlugin extends Plugin {
 		return this.cleanupSceneReviewNotes(notePaths);
 	}
 
-	// Saves everything in data.json as a backup file in Editorialist/Backups
-	// and returns its path. Notes are not in it; they are in the vault.
-	async saveEditorialistBackup(): Promise<string | null> {
-		await this.syncOperationalMetadata();
-		if (!(await this.ensureVaultFolder(BACKUPS_FOLDER))) return null;
-		const now = new Date();
-		const stem = `Editorialist backup ${localDate(now)}`;
-		let path = normalizePath(`${BACKUPS_FOLDER}/${stem}.json`);
-		for (let copy = 2; this.app.vault.getAbstractFileByPath(path); copy++) path = normalizePath(`${BACKUPS_FOLDER}/${stem} ${copy}.json`);
-		await this.app.vault.create(path, serializeBackup(this.registry.buildPluginData(this.reviewerDirectory.getProfiles()), now));
-		return path;
-	}
-
 	// A contributor's imported passes, newest first, labelled for choosing one.
 	listContributorPasses(reviewerId: string): Array<{ batchId: string; label: string }> {
 		const batchIds = new Set(this.registry.getReviewerBatchIds(reviewerId));
@@ -3923,61 +3920,6 @@ export default class EditorialistPlugin extends Plugin {
 		await this.savePluginData();
 		this.resyncSessionForActiveNote();
 		await this.refreshPlanViews();
-	}
-
-	// The backups in Editorialist/Backups, newest first.
-	listEditorialistBackups(): TFile[] {
-		const folder = this.app.vault.getAbstractFileByPath(BACKUPS_FOLDER);
-		if (!(folder instanceof TFolder)) return [];
-		return folder.children
-			.filter((child): child is TFile => child instanceof TFile && child.extension === "json")
-			.sort((a, b) => b.stat.mtime - a.stat.mtime);
-	}
-
-	// Replaces Editorialist's saved data with a backup's. Notes are untouched;
-	// the scene inventory is then rebuilt from them, as on startup.
-	async restoreEditorialistBackup(file: TFile): Promise<boolean> {
-		let data: EditorialistPluginData;
-		try {
-			data = parseBackup(await this.app.vault.read(file));
-		} catch (error) {
-			new Notice(error instanceof Error ? error.message : "That backup could not be read.");
-			return false;
-		}
-		try {
-			await restoreBackupData({
-				flush: () => this.flushPluginDataSave(),
-				snapshot: () => this.registry.buildPluginData(this.reviewerDirectory.getProfiles()),
-				load: (next) => {
-					this.registry.load(next);
-					this.reviewerDirectory.setProfiles(next.reviewerProfiles);
-					this.reviewerDirectory.setPassAssignments(this.registry.getPassAssignments());
-					this.registry.rebuildReviewerStatsFromSignals();
-				},
-				save: () => this.savePluginData(),
-			}, data);
-		} catch (error) {
-			if (error instanceof BackupRestoreSaveError) {
-				this.reviewActions.resetAfterDataRestore();
-				this.store.clearSession();
-				this.store.setAppliedReview(null);
-				this.store.setGuidedSweep(null);
-				this.store.setCompletedSweep(null);
-				this.clearActiveHighlights();
-			}
-			new Notice(error instanceof Error ? error.message : "The backup could not be restored.", 10000);
-			return false;
-		}
-		this.reviewActions.resetAfterDataRestore();
-		try {
-			await this.refreshAfterManuscriptReconnection();
-		} catch (error) {
-			console.error("Editorialist: backup restored but views could not refresh", error);
-			new Notice("The backup was saved, but the open views could not refresh. Restart Editorialist to check them.", 10000);
-			return true;
-		}
-		new Notice(`Restored Editorialist from ${file.name}.`);
-		return true;
 	}
 
 	// Copies a prompt asking an AI to turn directives into a review batch of
