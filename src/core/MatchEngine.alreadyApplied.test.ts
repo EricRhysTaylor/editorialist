@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { MatchEngine } from "./MatchEngine";
 import { ContributorDirectory } from "../state/ContributorDirectory";
 import { SuggestionParser } from "./SuggestionParser";
+import { getEffectiveSuggestionStatus } from "./OperationSupport";
+import { ReviewerStatsProjector } from "../services/registry/ReviewerStatsProjector";
 
 function buildEditSuggestion(original: string, revised: string) {
   const parser = new SuggestionParser(new ContributorDirectory());
@@ -20,6 +22,84 @@ Why: testing
   if (!suggestion) throw new Error("expected one suggestion");
   return suggestion;
 }
+
+describe("MatchEngine — already-applied needs the revised text exactly once", () => {
+  // The author rewrote "She grinned widely." themselves; the
+  // suggestion's Original is gone, so only the Revised text can say whether
+  // the suggestion is in place.
+  const original = "She grinned widely.";
+  const revised = "She smiled.";
+  const reviewerId = "reviewer-1";
+
+  function matchAgainst(noteText: string) {
+    const suggestion = buildEditSuggestion(original, revised);
+    const matched = new MatchEngine().matchSuggestion(noteText, {
+      ...suggestion,
+      contributor: { ...suggestion.contributor, reviewerId },
+    });
+    const signal = new ReviewerStatsProjector(new ContributorDirectory()).createSignalRecord("k", matched);
+    return { matched, signal };
+  }
+
+  it("counts the suggestion as applied when the revised text appears once", () => {
+    const { matched, signal } = matchAgainst("The rain fell. She smiled. The door closed.");
+    expect(matched.location.primary?.matchType).toBe("already_applied");
+    expect(matched.status).toBe("accepted");
+    expect(signal?.status).toBe("accepted");
+  });
+
+  it("leaves the suggestion open, and out of the contributor's accepted count, when the revised text appears twice", () => {
+    const { matched, signal } = matchAgainst("She smiled. The rain fell. She smiled.");
+    expect(matched.location.primary?.matchType).not.toBe("already_applied");
+    expect(matched.status).not.toBe("accepted");
+    expect(getEffectiveSuggestionStatus(matched)).not.toBe("accepted");
+    expect(signal).not.toBeNull();
+    expect(signal?.status).not.toBe("accepted");
+  });
+
+  it("leaves the suggestion open when the revised text appears twice once quotes are set aside", () => {
+    const suggestion = buildEditSuggestion("“Go,” she said loudly.", "“Go,” she said.");
+    const matched = new MatchEngine().matchSuggestion("\"Go,\" she said. He waited. “Go,” she said.", suggestion);
+    expect(matched.location.primary?.matchType).not.toBe("already_applied");
+    expect(getEffectiveSuggestionStatus(matched)).not.toBe("accepted");
+  });
+
+  it("leaves the suggestion open when the revised text does not appear", () => {
+    const { matched, signal } = matchAgainst("The rain fell. The door closed.");
+    expect(matched.location.primary?.matchType).not.toBe("already_applied");
+    expect(getEffectiveSuggestionStatus(matched)).not.toBe("accepted");
+    expect(signal).not.toBeNull();
+    expect(signal?.status).not.toBe("accepted");
+  });
+
+  it("keeps a place in the note for a suggestion the author accepted, even when the revised text appears twice", () => {
+    const suggestion = buildEditSuggestion(original, revised);
+    const matched = new MatchEngine().matchSuggestion("She smiled. The rain fell. She smiled.", { ...suggestion, status: "accepted" });
+    expect(matched.status).toBe("accepted");
+    expect(matched.location.primary?.matchType).toBe("already_applied");
+    expect(matched.location.primary?.startOffset).toBe(0);
+  });
+
+  it("does not take an add-only edit as applied when the original still stands on its own elsewhere", () => {
+    const suggestion = buildEditSuggestion("She nods.", "She nods. Then she walks away.");
+    const matched = new MatchEngine().matchSuggestion(
+      "She nods. Then she walks away. The rain fell. She nods.",
+      suggestion,
+    );
+    expect(matched.location.primary?.matchType).not.toBe("already_applied");
+    expect(getEffectiveSuggestionStatus(matched)).not.toBe("accepted");
+  });
+
+  it("does not take an add-only edit as applied when the longer text appears twice", () => {
+    const suggestion = buildEditSuggestion("She nods.", "She nods. Then she walks away.");
+    const matched = new MatchEngine().matchSuggestion(
+      "She nods. Then she walks away. Later: She nods. Then she walks away.",
+      suggestion,
+    );
+    expect(matched.location.primary?.matchType).not.toBe("already_applied");
+    expect(getEffectiveSuggestionStatus(matched)).not.toBe("accepted");
+  });
+});
 
 describe("MatchEngine — already-applied detection", () => {
   it("detects add-only edit already applied at the start (prefix add)", () => {

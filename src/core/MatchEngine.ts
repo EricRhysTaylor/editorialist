@@ -19,26 +19,27 @@ interface TextResolution {
 	target: ReviewTargetRef;
 }
 
-// Tries byte-exact first, then falls back to fuzzy. Returns the first occurrence's
-// offset range, or null if neither matches. Used by the already-applied detection
-// for multi-line paraphrase content where punctuation/whitespace drift between
-// the AI's output and the manuscript would defeat a pure byte-exact .includes.
-function findFirstFuzzyRange(noteText: string, target: string): { startOffset: number; endOffset: number } | null {
+// Where the revised text sits in the note, under byte-exact or
+// quote/dash/whitespace-tolerant matching; null when it is not there.
+//
+// For an open suggestion this decides "already reflected in the manuscript",
+// which marks the suggestion accepted without the author acting on it. So the
+// revised text must appear exactly once: a phrase that appears twice could be
+// anywhere and says nothing about this suggestion, and the card stays open for
+// the author to decide. A suggestion the author already accepted only needs a
+// place to show, so it takes the first occurrence, as it always has.
+function findAppliedRange(noteText: string, target: string, alreadyAccepted: boolean): { startOffset: number; endOffset: number } | null {
 	const exact = findExactMatches(noteText, target);
-	if (exact.length >= 1) {
-		const start = exact[0];
-		if (start !== undefined) {
-			return { startOffset: start, endOffset: start + target.length };
-		}
-	}
 	const fuzzy = findFuzzyMatches(noteText, target);
-	if (fuzzy.length >= 1) {
-		const range = fuzzy[0];
-		if (range) {
-			return { startOffset: range.startOffset, endOffset: range.endOffset };
-		}
+	if (!alreadyAccepted && (exact.length > 1 || fuzzy.length > 1)) {
+		return null;
 	}
-	return null;
+	const start = exact[0];
+	if (start !== undefined) {
+		return { startOffset: start, endOffset: start + target.length };
+	}
+	const range = fuzzy[0];
+	return range ? { startOffset: range.startOffset, endOffset: range.endOffset } : null;
 }
 
 type OperationMatcher = (noteText: string, suggestion: ReviewSuggestion) => ReviewSuggestion;
@@ -82,6 +83,7 @@ export class MatchEngine {
 			noteText,
 			effective.payload.original,
 			effective.payload.revised,
+			effective.status === "accepted",
 		);
 
 		const target = rewritten && resolution.target.matchType === "exact"
@@ -175,6 +177,7 @@ export class MatchEngine {
 			noteText,
 			suggestion.payload.target,
 			suggestion.payload.suggestion,
+			suggestion.status === "accepted",
 		);
 
 		return {
@@ -194,6 +197,7 @@ export class MatchEngine {
 			noteText,
 			suggestion.payload.target,
 			suggestion.payload.suggestion,
+			suggestion.status === "accepted",
 		);
 
 		return {
@@ -431,7 +435,9 @@ export class MatchEngine {
 		return /^\s*$/.test(noteText.slice(targetEnd, anchorStart));
 	}
 
-	private resolveTextTarget(noteText: string, text: string, alternateText?: string): TextResolution {
+	// `alreadyAccepted`: the author has accepted this suggestion, so finding its
+	// revised text only places the card; it decides nothing (see findAppliedRange).
+	private resolveTextTarget(noteText: string, text: string, alternateText?: string, alreadyAccepted = false): TextResolution {
 		// Add-only-edit short-circuit. When the revised text is a strict superset
 		// of the original (revised contains original as substring + extra content)
 		// AND the revised text already appears in the manuscript, the edit has
@@ -439,14 +445,18 @@ export class MatchEngine {
 		// as a substring of the revised text — exact would win and re-applying
 		// would duplicate the added content. Detection uses fuzzy matching so
 		// punctuation/whitespace drift between AI output and manuscript doesn't
-		// hide a legitimate "already applied" state.
+		// hide a legitimate "already applied" state. For an open suggestion the
+		// original must also not stand on its own anywhere else in the note: a
+		// bare original there may be the passage this suggestion meant.
 		if (
 			alternateText
 			&& alternateText.length > text.length
 			&& alternateText.includes(text)
 		) {
-			const range = findFirstFuzzyRange(noteText, alternateText);
-			if (range) {
+			const range = findAppliedRange(noteText, alternateText, alreadyAccepted);
+			const originalElsewhere = !alreadyAccepted
+				&& findFuzzyMatches(noteText, text).length > findFuzzyMatches(alternateText, text).length;
+			if (range && !originalElsewhere) {
 				return {
 					matchCount: 0,
 					target: {
@@ -525,7 +535,7 @@ export class MatchEngine {
 		// is in place. Particularly important for condense, where AFTER text is
 		// a multi-line paraphrase — byte-exact matching is fragile to any drift.
 		if (alternateText) {
-			const range = findFirstFuzzyRange(noteText, alternateText);
+			const range = findAppliedRange(noteText, alternateText, alreadyAccepted);
 			if (range) {
 				return {
 					matchCount: 0,
