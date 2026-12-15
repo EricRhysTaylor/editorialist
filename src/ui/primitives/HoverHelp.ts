@@ -63,11 +63,16 @@ let currentTarget: Element | null = null;
 /** The control whose help a click or key press closed. It stays closed until the pointer leaves. */
 let dismissedTarget: Element | null = null;
 /**
- * Where the pointer was at the last press. A click often redraws its control,
- * and the new control under a pointer that has not moved gets a mouseover of
- * its own. Help stays closed until a mouseover comes from somewhere else.
+ * Where the pointer was at the author's last press, lift or key press. A click
+ * or a key often redraws a control, and the new control under a pointer that
+ * has not moved gets a mouseover of its own. Help stays closed until a
+ * mouseover comes from somewhere else: the author did not point at it.
  */
 let pressPoint: { x: number; y: number } | null = null;
+/** Where the pointer is, as far as the component has heard. */
+let pointerAt: { x: number; y: number } | null = null;
+/** Whether a drop has come since the last press. The drop's place is the one to keep. */
+let dropped = false;
 let touchedAt = 0;
 let shown = false;
 /** The text in the box, to tell a changed label from the same one written again. */
@@ -129,23 +134,34 @@ export function listenForHoverHelp(doc: Document): void {
 		}
 	}
 	const scrollOptions = { capture: true, passive: true };
+	const moveOptions = { capture: true, passive: true };
 	doc.addEventListener("mouseover", onMouseOver);
 	doc.addEventListener("mouseout", onMouseOut);
+	doc.addEventListener("mousemove", onMouseMove, moveOptions);
 	// A press or a key means the author has moved on: the help closes and stays
 	// closed. Heard on the way down (capture), and as a pointer event: many
 	// controls act on pointerdown and stop it there, and the browser then sends
-	// no mousedown at all.
+	// no mousedown at all. The editor and some panels stop keys the same way.
 	doc.addEventListener("pointerdown", onPointerDown, true);
 	doc.addEventListener("pointerup", onPointerUp, true);
-	doc.addEventListener("keydown", onKeyDown);
-	// Scroll events do not bubble; capture them from any scrolling element.
+	doc.addEventListener("keydown", onKeyDown, true);
+	// A drag of a row ends with a drop, and no lift is sent. The row that was
+	// dragged may be off the page by then, so its dragend may never get here.
+	doc.addEventListener("drop", onDrop, true);
+	doc.addEventListener("dragend", onDragEnd, true);
+	// Scroll events do not bubble; capture them from any scrolling element. A
+	// scroll closes the help and leaves the remembered press alone: a click that
+	// moves the note to its next passage scrolls too.
 	doc.addEventListener("scroll", hide, scrollOptions);
 	listening.set(doc, () => {
 		doc.removeEventListener("mouseover", onMouseOver);
 		doc.removeEventListener("mouseout", onMouseOut);
+		doc.removeEventListener("mousemove", onMouseMove, moveOptions);
 		doc.removeEventListener("pointerdown", onPointerDown, true);
 		doc.removeEventListener("pointerup", onPointerUp, true);
-		doc.removeEventListener("keydown", onKeyDown);
+		doc.removeEventListener("keydown", onKeyDown, true);
+		doc.removeEventListener("drop", onDrop, true);
+		doc.removeEventListener("dragend", onDragEnd, true);
 		doc.removeEventListener("scroll", hide, scrollOptions);
 	});
 }
@@ -160,6 +176,8 @@ export function stopHoverHelp(): void {
 	tipEl = null;
 	dismissedTarget = null;
 	pressPoint = null;
+	pointerAt = null;
+	dropped = false;
 	touchedAt = 0;
 	hiddenAt = 0;
 }
@@ -177,9 +195,14 @@ export function hoverLabelChanged(element: Element): void {
 }
 
 function onMouseOver(event: MouseEvent): void {
+	pointerAt = { x: event.clientX, y: event.clientY };
+	// No help opens while a mouse button is held. The toolbar acts on the press
+	// and is drawn again before the button lifts; a drag crosses other controls.
+	if (event.buttons) return;
 	if (Date.now() - touchedAt < TOUCH_QUIET_MS) return;
 	if (pressPoint) {
-		// The pointer has not moved since the press: the control under it was redrawn.
+		// The pointer has not moved since the author's last press: the control under it was drawn there.
+		// A press is placed in fractions of a pixel and a mouseover in whole ones, so they can be a pixel apart.
 		if (Math.abs(event.clientX - pressPoint.x) <= 1 && Math.abs(event.clientY - pressPoint.y) <= 1) return;
 		pressPoint = null;
 	}
@@ -213,6 +236,8 @@ function onMouseOut(event: MouseEvent): void {
 	// The pointer has left, so help that a click closed may open again. Leaving
 	// the window fires no mouseover, so this is the only place that hears it.
 	dismissedTarget = null;
+	// Out of the window: the component no longer knows where the pointer is.
+	if (!event.relatedTarget) pointerAt = null;
 	if (!currentTarget) return;
 	cancelHide();
 	hideTimer = window.setTimeout(hide, HIDE_DELAY_MS);
@@ -226,18 +251,43 @@ function dismiss(): void {
 
 function onPointerDown(event: PointerEvent): void {
 	if (event.pointerType === "touch") touchedAt = Date.now();
-	pressPoint = { x: event.clientX, y: event.clientY };
+	dropped = false;
+	pressPoint = pointerAt = { x: event.clientX, y: event.clientY };
 	dismiss();
 }
 
 function onPointerUp(event: PointerEvent): void {
 	// The mouse events a tap sends come after the finger lifts.
 	if (event.pointerType === "touch") touchedAt = Date.now();
+	// A click acts when the button lifts, and the hand may have slipped since
+	// the press. What the click redraws appears under this point. A control that
+	// takes the press for itself gets no mouse moves until the lift, so this is
+	// also the first news of where the pointer went.
+	pressPoint = pointerAt = { x: event.clientX, y: event.clientY };
+}
+
+/** What a drop redraws appears under this point. */
+function onDrop(event: DragEvent): void {
+	dropped = true;
+	pressPoint = pointerAt = { x: event.clientX, y: event.clientY };
+}
+
+/** A drag that ended with no drop (let go over nothing, or Escape). After a drop, the drop's place stands: not every system gives a drag's end a true place. */
+function onDragEnd(event: DragEvent): void {
+	if (dropped) return;
+	pressPoint = pointerAt = { x: event.clientX, y: event.clientY };
+}
+
+function onMouseMove(event: MouseEvent): void {
+	pointerAt = { x: event.clientX, y: event.clientY };
 }
 
 function onKeyDown(event: KeyboardEvent): void {
 	// Shift and the other modifiers are held while pointing (Shift changes what a toolbar click does). They are not typing.
 	if (MODIFIER_KEYS.has(event.key)) return;
+	// A key can redraw a control (typing in the note redraws the toolbar). As
+	// after a click, what appears under a pointer that has not moved stays closed.
+	if (pointerAt) pressPoint = pointerAt;
 	dismiss();
 }
 

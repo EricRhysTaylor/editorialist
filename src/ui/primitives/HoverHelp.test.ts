@@ -45,6 +45,8 @@ const HERE: [number, number] = [510, 110];
 const over = (element: Element, from: Element | null = null, at: [number, number] = HERE): boolean => element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: from, clientX: at[0], clientY: at[1] }));
 const out = (element: Element, to: Element | null = null): boolean => element.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: to }));
 const press = (element: Element, pointerType = "mouse", at: [number, number] = HERE): boolean => element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType, clientX: at[0], clientY: at[1] }));
+const lift = (element: Element, at: [number, number] = HERE, pointerType = "mouse"): boolean => element.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType, clientX: at[0], clientY: at[1] }));
+const move = (element: Element, at: [number, number]): boolean => element.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: at[0], clientY: at[1] }));
 const box = (): HTMLElement | null => document.querySelector<HTMLElement>(".editorialist-tooltip");
 const visible = (): boolean => box()?.classList.contains("is-visible") ?? false;
 const px = (name: string): number => parseFloat(box()!.style.getPropertyValue(name));
@@ -214,6 +216,179 @@ describe("hover help on a control", () => {
 		vi.advanceTimersByTime(1000);
 		expect(visible()).toBe(true);
 		expect(box()!.textContent).toBe("Reject");
+	});
+
+	it("stays closed when the hand slipped between the press and the lift", () => {
+		// The click acts on the lift. What it redraws appears where the pointer is then.
+		const row = document.body.createDiv();
+		const before = control("Apply edit", row);
+		over(before);
+		vi.advanceTimersByTime(1000);
+		press(before);
+		lift(before, [513, 112]);
+		before.remove();
+		const after = control("Apply edit", row);
+		over(after, null, [513, 112]);
+		vi.advanceTimersByTime(2000);
+		expect(visible()).toBe(false);
+	});
+
+	it("stays closed when a key redraws the control under a pointer that has not moved", () => {
+		// Typing in the note redraws the toolbar. The editor keeps its keys to itself, so the key is heard on its way down.
+		const row = document.body.createDiv();
+		const note = document.body.createEl("textarea");
+		note.addEventListener("keydown", (event) => event.stopPropagation());
+		const before = control("Apply edit", row);
+		over(before);
+		move(before, [514, 113]);
+		note.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+		before.remove();
+		const after = control("Apply edit", row);
+		over(after, null, [514, 113]);
+		vi.advanceTimersByTime(2000);
+		expect(visible()).toBe(false);
+
+		const next = control("Reject", row);
+		over(next, after, [560, 110]);
+		vi.advanceTimersByTime(1000);
+		expect(box()!.textContent).toBe("Reject");
+	});
+
+	it("stays closed when the toolbar is drawn again while the button is still held and the hand slips", () => {
+		// The toolbar acts on the press. Its new button is under the pointer before the button lifts.
+		const row = document.body.createDiv();
+		const before = control("Next pending edit", row);
+		over(before);
+		vi.advanceTimersByTime(1000);
+		press(before);
+		before.remove();
+		const after = control("Previous pending edit", row);
+		after.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, buttons: 1, clientX: 513, clientY: 112 }));
+		vi.advanceTimersByTime(100);
+		expect(visible()).toBe(false);
+		lift(after, [513, 112]);
+		vi.advanceTimersByTime(2000);
+		expect(visible()).toBe(false);
+
+		const next = control("Reject", row);
+		over(next, after, [560, 110]);
+		vi.advanceTimersByTime(1000);
+		expect(box()!.textContent).toBe("Reject");
+	});
+
+	it("stays closed on the row drawn under the pointer where a dragged row was dropped", () => {
+		// A drag of a row sends no lift. The list is drawn again at the drop, with the dragged row gone from where it was.
+		const list = document.body.createDiv();
+		const grip = control("Drag to reorder the queue", list);
+		const target = list.createDiv();
+		over(grip);
+		vi.advanceTimersByTime(1000);
+		press(grip);
+		target.dispatchEvent(new MouseEvent("drop", { bubbles: true, clientX: 520, clientY: 300 }));
+		grip.remove();
+		const after = control("Drag to reorder the queue", list);
+		over(after, null, [520, 300]);
+		vi.advanceTimersByTime(2000);
+		expect(visible()).toBe(false);
+	});
+
+	it("keeps the drop's place when the drag's end reports another", () => {
+		const list = document.body.createDiv();
+		const grip = control("Drag to reorder the queue", list);
+		const target = list.createDiv();
+		press(grip);
+		target.dispatchEvent(new MouseEvent("drop", { bubbles: true, clientX: 520, clientY: 300 }));
+		grip.dispatchEvent(new MouseEvent("dragend", { bubbles: true, clientX: 0, clientY: 0 }));
+		grip.remove();
+		const after = control("Drag to reorder the queue", list);
+		over(after, null, [520, 300]);
+		vi.advanceTimersByTime(2000);
+		expect(visible()).toBe(false);
+	});
+
+	it("stays closed where a drag ended with no drop", () => {
+		const list = document.body.createDiv();
+		const grip = control("Drag to reorder the queue", list);
+		press(grip);
+		grip.dispatchEvent(new MouseEvent("dragend", { bubbles: true, clientX: 520, clientY: 300 }));
+		grip.remove();
+		const after = control("Drag to reorder the queue", list);
+		over(after, null, [520, 300]);
+		vi.advanceTimersByTime(2000);
+		expect(visible()).toBe(false);
+	});
+
+	it("stays closed on a control the pointer was slid onto with the button held, until it leaves and comes back", () => {
+		// A choice: the author let go there, they did not point at it.
+		const first = control("Apply edit"), second = control("Reject");
+		press(first);
+		second.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, buttons: 1, relatedTarget: first, clientX: 560, clientY: 110 }));
+		lift(second, [560, 110]);
+		vi.advanceTimersByTime(2000);
+		expect(visible()).toBe(false);
+		out(second, null);
+		over(second, null, [562, 111]);
+		vi.advanceTimersByTime(1000);
+		expect(box()!.textContent).toBe("Reject");
+	});
+
+	it("does not count Shift as a press at the pointer's place", () => {
+		const row = document.body.createDiv();
+		const before = control("Apply edit", row);
+		over(before);
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+		before.remove();
+		// Shift changes the toolbar's buttons, and the new one under the pointer says what a click now does.
+		const after = control("Apply and go to the next change", row);
+		over(after);
+		vi.advanceTimersByTime(1000);
+		expect(box()!.textContent).toBe("Apply and go to the next change");
+	});
+
+	it("uses the lift as the pointer's place when a key comes next", () => {
+		// A control that takes the press for itself gets no mouse moves until the lift.
+		const row = document.body.createDiv();
+		const before = control("Apply edit", row);
+		over(before, null, [513, 112]);
+		press(before, "mouse", [513, 112]);
+		lift(before, [516, 114]);
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+		before.remove();
+		const after = control("Apply edit", row);
+		over(after, null, [516, 114]);
+		vi.advanceTimersByTime(2000);
+		expect(visible()).toBe(false);
+	});
+
+	it("forgets the pointer's place once the pointer has left the window", () => {
+		const row = document.body.createDiv();
+		const before = control("Apply edit", row);
+		press(before, "mouse", [300, 300]);
+		lift(before, [300, 300]);
+		over(before);
+		out(before, null);
+		vi.advanceTimersByTime(150);
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+		// The pointer comes back in where it left. The key did not put a press there.
+		over(before);
+		vi.advanceTimersByTime(1000);
+		expect(visible()).toBe(true);
+	});
+
+	it("stays closed when the click itself scrolls the page", () => {
+		// A click on Next moves the note to its next passage, and the toolbar is drawn again. The author did not scroll.
+		const row = document.body.createDiv();
+		const before = control("Next pending edit", row);
+		over(before);
+		vi.advanceTimersByTime(1000);
+		press(before);
+		lift(before);
+		document.body.dispatchEvent(new Event("scroll"));
+		before.remove();
+		const after = control("Next pending edit", row);
+		over(after);
+		vi.advanceTimersByTime(2000);
+		expect(visible()).toBe(false);
 	});
 
 	it("opens again after a click once the pointer has left the window and come back", () => {
@@ -407,6 +582,18 @@ describe("starting and stopping", () => {
 		vi.advanceTimersByTime(1000);
 		expect(box()).toBeNull();
 		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("forgets where the pointer was when the plugin unloads", () => {
+		const first = control("Move to today");
+		over(first);
+		stopHoverHelp();
+		startHoverHelp();
+		const button = control("Start this session");
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+		over(button);
+		vi.advanceTimersByTime(1000);
+		expect(visible()).toBe(true);
 	});
 
 	it("does not start again for a panel that finishes drawing after the plugin unloads", () => {
