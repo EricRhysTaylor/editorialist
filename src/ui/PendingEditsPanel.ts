@@ -132,11 +132,7 @@ export class PendingEditsPanel extends ItemView {
 	private renderSummary(parent: HTMLElement, summary: PendingEditsSummary): void {
 		const card = parent.createDiv({ cls: "editorialist-pending-panel__summary" });
 		const metrics = card.createDiv({ cls: "editorialist-pending-panel__metrics" });
-		for (const [value, label] of [[summary.segmentCount, "Pending items"], [summary.sceneCount, "Scenes to revisit"]] as const) {
-			const metric = metrics.createDiv();
-			metric.createEl("strong", { text: String(value) });
-			metric.createSpan({ text: label });
-		}
+		metrics.setText(`${summary.segmentCount} pending ${summary.segmentCount === 1 ? "edit" : "edits"} · ${summary.sceneCount} ${summary.sceneCount === 1 ? "scene" : "scenes"}`);
 
 		const button = card.createEl("button", {
 			cls: "editorialist-pending-panel__review-all",

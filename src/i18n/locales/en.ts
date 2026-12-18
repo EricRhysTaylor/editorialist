@@ -12,7 +12,7 @@ export const en = {
 	"commands.openToday": "Open today",
 	"commands.openAuthorPlanner": "Open author planner",
 	"commands.openEditorEngagement": "Open editor engagement",
-	"commands.openEditorialProject": "Open editorial project in workspace",
+	"commands.openEditorialProject": "Open editorial project in sidebar",
 	"commands.openReviewLauncher": "Open review launcher",
 	"commands.openReviewPanel": "Open line edits",
 	"commands.openEditorialismPanel": "Open editorialism panel",

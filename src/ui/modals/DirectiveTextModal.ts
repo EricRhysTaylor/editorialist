@@ -1,3 +1,4 @@
+import { buildDialog } from "../primitives/Dialog";
 import { Setting, type App } from "obsidian";
 import { PromiseModal } from "./PromiseModal";
 
@@ -47,19 +48,21 @@ export class DirectiveTextModal extends PromiseModal<string> {
 
 	protected renderContent(): void {
 		const editing = this.value.length > 0;
-		this.titleEl.setText(editing ? this.copy.editTitle : this.copy.title);
+		const { body, footer } = buildDialog(this, editing ? this.copy.editTitle : this.copy.title, "small");
 
-		this.contentEl.createEl("p", {
+		body.createEl("p", {
 			cls: "editorialist-directive-decision__directive",
 			text: this.directive,
 		});
-		this.contentEl.createEl("p", {
+		body.createEl("p", {
 			cls: "editorialist-directive-decision__hint",
 			text: this.copy.hint,
 		});
 
 		let input: HTMLInputElement | null = null;
-		new Setting(this.contentEl).setName(this.copy.label).addText((text) => {
+		const field = new Setting(body);
+		field.settingEl.addClass("editorialist-dialog__text-field");
+		field.setName(this.copy.label).addText((text) => {
 			text
 				.setPlaceholder(this.copy.placeholder)
 				.setValue(this.value)
@@ -76,7 +79,7 @@ export class DirectiveTextModal extends PromiseModal<string> {
 			});
 		});
 
-		const actions = new Setting(this.contentEl);
+		const actions = new Setting(footer);
 		if (editing) {
 			actions.addButton((button) => button.setButtonText(this.copy.clearLabel).onClick(() => this.finish("")));
 		}

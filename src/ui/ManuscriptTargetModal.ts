@@ -1,15 +1,15 @@
-import { FuzzySuggestModal, Modal, Notice, setIcon, Setting, TFolder, type App } from "obsidian";
+import { buildDialog } from "./primitives/Dialog";
+import { FuzzySuggestModal, Modal, Notice, Setting, TFolder, type App } from "obsidian";
 import { createManuscriptTarget, normalizeManuscriptTarget, resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
 import { bookChoiceLabel, bookChoiceNote, type RadialBookChoice } from "../core/RadialBookChoices";
 import { isSceneNoteForScope } from "../core/VaultScope";
-import { EDITORIALIST_ICON_ID } from "./EditorialistLogoIcon";
 import { setAccessibleLabel } from "./primitives/AccessibleLabel";
 import type EditorialistPlugin from "../main";
 
 export class FolderPicker extends FuzzySuggestModal<TFolder> {
-	constructor(app: App, private readonly choose: (folder: TFolder) => void) {
+	constructor(app: App, private readonly choose: (folder: TFolder) => void, prompt = "Choose a vault folder…") {
 		super(app);
-		this.setPlaceholder("Choose a vault folder…");
+		this.setPlaceholder(prompt);
 	}
 	getItems(): TFolder[] { return this.app.vault.getAllLoadedFiles().filter((entry): entry is TFolder => entry instanceof TFolder && Boolean(entry.path)); }
 	getItemText(folder: TFolder): string { return folder.path; }
@@ -52,14 +52,8 @@ export class ManuscriptTargetModal extends Modal {
 
 	private render(focus?: "source" | "book" | "folder" | "exclusions"): void {
 		const { contentEl } = this;
-		this.modalEl.addClass("editorialist-target-dialog");
-		contentEl.empty();
-		this.setTitle("Manuscript target");
-		const bar = contentEl.createDiv({ cls: "editorialist-target-dialog__bar" });
-		setIcon(bar.createSpan({ cls: "editorialist-panel__brand", attr: { "aria-hidden": "true" } }), EDITORIALIST_ICON_ID);
-		bar.append(this.titleEl);
-		const context = bar.createSpan({ cls: "editorialist-target-dialog__context" });
-		this.panel = contentEl.createDiv({ cls: "editorialist-target-dialog__body" });
+		const { body, context, footer: actions } = buildDialog(this, "Manuscript target");
+		this.panel = body;
 		// Only for a folder that is gone, or a folder target's own name: a book
 		// Radial Timeline tracks keeps its folder and title there.
 		const associations = this.plugin.getManuscriptAssociations();
@@ -96,7 +90,7 @@ export class ManuscriptTargetModal extends Modal {
 			this.setting().setName("Folder").setDesc(this.target.path || "Choose the folder containing your manuscript.").addButton((button) => {
 				button.buttonEl.dataset.field = "folder";
 				button.setButtonText("Choose folder…").onClick(() => {
-					new FolderPicker(this.app, (folder) => { this.target.path = folder.path; this.render("folder"); }).open();
+					new FolderPicker(this.app, (folder) => { this.target.path = folder.path; this.render("folder"); }, "Choose the manuscript folder…").open();
 				});
 			});
 			this.setting().setName("Include subfolders").addToggle((toggle) => {
@@ -114,7 +108,7 @@ export class ManuscriptTargetModal extends Modal {
 		if (["folder", "radial", "vault"].includes(this.target.kind)) {
 			this.setting().setName("Exclude folders").setDesc("One path per line. Cut archives stay excluded.").addButton((button) => {
 				button.setButtonText("Add excluded folder…").onClick(() => {
-					new FolderPicker(this.app, (folder) => { this.target.excludedFolders.push(folder.path); this.render("exclusions"); }).open();
+					new FolderPicker(this.app, (folder) => { this.target.excludedFolders.push(folder.path); this.render("exclusions"); }, "Exclude a folder from review…").open();
 				});
 			});
 			const paths = this.panel.createEl("textarea", { attr: { placeholder: "Book/research", rows: "2", "data-field": "exclusions" } });
@@ -125,8 +119,7 @@ export class ManuscriptTargetModal extends Modal {
 				void updatePreview();
 			});
 		}
-		const actions = contentEl.createDiv({ cls: "editorialist-target-dialog__footer" });
-		const preview = actions.createDiv({ cls: "editorialist-target-dialog__status", attr: { role: "status", "aria-live": "polite" } });
+		const preview = actions.createDiv({ cls: "editorialist-dialog__status", attr: { role: "status", "aria-live": "polite" } });
 		const cancel = actions.createEl("button", { text: "Cancel", attr: { type: "button" } });
 		cancel.addEventListener("click", () => this.close());
 		const save = actions.createEl("button", { cls: "mod-cta", text: "Use target", attr: { type: "button" } });

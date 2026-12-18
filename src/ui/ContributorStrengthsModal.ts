@@ -1,3 +1,4 @@
+import { buildDialog } from "./primitives/Dialog";
 import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { TextComponent, setIcon, type App } from "obsidian";
 import { PromiseModal } from "./modals/PromiseModal";
@@ -88,9 +89,9 @@ class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalRe
 	protected renderContent(): void {
 		this.contentEl.addClass("editorialist-contributor-modal");
 
-		this.contentEl.createEl("h3", { text: "Edit contributor" });
+		const { body, footer } = buildDialog(this, "Edit contributor", "medium");
 
-		const identity = this.contentEl.createDiv({
+		const identity = body.createDiv({
 			cls: "editorialist-contributor-modal__identity",
 		});
 		// Read-only live preview of the identity. The single editable field is the
@@ -111,7 +112,7 @@ class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalRe
 			cls: "editorialist-contributor-modal__identity-icons",
 		});
 
-		const nameSection = this.contentEl.createDiv({ cls: "editorialist-contributor-modal__row" });
+		const nameSection = body.createDiv({ cls: "editorialist-contributor-modal__row" });
 		nameSection.createDiv({
 			cls: "editorialist-contributor-modal__field-label",
 			text: "Display label",
@@ -153,7 +154,7 @@ class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalRe
 			}
 		});
 
-		const roleSection = this.contentEl.createDiv({ cls: "editorialist-contributor-modal__section" });
+		const roleSection = body.createDiv({ cls: "editorialist-contributor-modal__section" });
 		roleSection.createDiv({
 			cls: "editorialist-contributor-modal__label",
 			text: "How do you use this contributor?",
@@ -165,7 +166,7 @@ class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalRe
 			roleSyncCallbacks.push(this.createRoleTile(roleGrid, definition, roleSyncCallbacks));
 		}
 
-		const avatarSection = this.contentEl.createDiv({ cls: "editorialist-contributor-modal__section" });
+		const avatarSection = body.createDiv({ cls: "editorialist-contributor-modal__section" });
 		avatarSection.createDiv({
 			cls: "editorialist-contributor-modal__label",
 			text: "Avatar",
@@ -176,7 +177,7 @@ class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalRe
 			avatarSyncCallbacks.push(this.createAvatarTile(avatarGrid, definition, avatarSyncCallbacks));
 		}
 
-		const detailSection = this.contentEl.createDiv({ cls: "editorialist-contributor-modal__section" });
+		const detailSection = body.createDiv({ cls: "editorialist-contributor-modal__section" });
 		const detailToggle = detailSection.createEl("button", {
 			cls: "editorialist-contributor-modal__detail-toggle",
 			attr: { type: "button" },
@@ -201,9 +202,13 @@ class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalRe
 			detailToggle.toggleClass("is-open", detailOpen);
 		});
 
-		this.footer = buildModalFooter(this.contentEl, {
+		this.footer = buildModalFooter(footer, {
 			className: "editorialist-contributor-modal__actions",
 			buttons: [
+				{
+					text: "Cancel",
+					onClick: () => this.finish(null),
+				},
 				{
 					text: "Save",
 					cta: true,
@@ -219,10 +224,6 @@ class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalRe
 							avatar: this.selectedAvatar,
 						});
 					},
-				},
-				{
-					text: "Cancel",
-					onClick: () => this.finish(null),
 				},
 			],
 		});

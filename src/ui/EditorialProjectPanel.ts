@@ -1,3 +1,4 @@
+import { buildDialog } from "./primitives/Dialog";
 import { renderWordLimit } from "./primitives/WordLimitBar";
 import { setHoverLabel } from "./primitives/AccessibleLabel";
 import { bindCompletionMenu } from "./primitives/CompletionMenu";
@@ -86,13 +87,16 @@ function recordFileName(record: EngagementRecord): string {
 export class ProjectDialog extends Modal {
 	constructor(app: App, private readonly title: string, private readonly renderFields: (form: HTMLElement) => () => Promise<void>, private readonly saveLabel = "Save", private readonly footer?: (actions: HTMLElement) => void) { super(app); }
 	onOpen(): void {
-		this.contentEl.addClass("editorialist-project-dialog"); this.contentEl.createEl("h2", { text: this.title });
-		const form = this.contentEl.createEl("form"); const save = this.renderFields(form);
-		const actions = form.createDiv({ cls: "editorialist-project__actions" });
-		const submit = actions.createEl("button", { text: this.saveLabel, cls: "mod-cta", attr: { type: "submit" } });
-		button(actions, "Cancel", () => this.close());
+		this.contentEl.addClass("editorialist-project-dialog");
+		const { body, footer } = buildDialog(this, this.title, this.modalEl.hasClass("editorialist-project-dialog--compact") ? "medium" : "large");
+		const form = body.createEl("form");
+		form.id = crypto.randomUUID();
+		const save = this.renderFields(form);
+		const error = footer.createEl("p", { cls: "editorialist-project__warning", attr: { role: "alert" } });
+		const actions = footer.createDiv({ cls: "editorialist-project__actions" });
 		this.footer?.(actions);
-		const error = form.createEl("p", { cls: "editorialist-project__warning", attr: { role: "alert" } });
+		button(actions, "Cancel", () => this.close());
+		const submit = actions.createEl("button", { text: this.saveLabel, cls: "mod-cta", attr: { type: "submit", form: form.id } });
 		form.addEventListener("submit", (event) => {
 			event.preventDefault(); if (submit.disabled || !form.reportValidity()) return;
 			submit.disabled = true; error.setText("");

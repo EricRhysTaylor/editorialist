@@ -1,3 +1,4 @@
+import { buildDialog } from "../primitives/Dialog";
 import { ButtonComponent, Modal, Notice, TextAreaComponent, TextComponent, setIcon, type App } from "obsidian";
 import type { EditorResponse, EditorResponseItem } from "../../core/review/EditorResponse";
 import type EditorialistPlugin from "../../main";
@@ -28,10 +29,7 @@ export class EditorResponseModal extends Modal {
 
 	onOpen(): void {
 		this.modalEl.addClass("editorialist-response");
-		this.titleEl.setText(`Response to ${this.response.reviewer}`);
-		const { contentEl } = this;
-		contentEl.empty();
-
+		const { body: contentEl, footer } = buildDialog(this, `Response to ${this.response.reviewer}`, "large");
 		const wordSource = this.plugin.getBatchWordSource(this.batchId);
 		contentEl.createEl("p", {
 			cls: "editorialist-response__intro",
@@ -62,7 +60,7 @@ export class EditorResponseModal extends Modal {
 		}
 
 		// Pinned under the list, so saving never needs a scroll to the end.
-		const footer = contentEl.createDiv({ cls: "editorialist-response__footer" });
+		footer.addClass("editorialist-response__footer");
 		const saved = footer.createDiv({ cls: "editorialist-response__saved", attr: { "aria-live": "polite" } });
 		const bar = footer.createDiv({ cls: "editorialist-response__bar" });
 		let nameInput: TextComponent | null = null;

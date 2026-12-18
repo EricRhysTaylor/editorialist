@@ -1,3 +1,4 @@
+import { buildDialog } from "./primitives/Dialog";
 import { type App } from "obsidian";
 import { PromiseModal } from "./modals/PromiseModal";
 import { buildModalFooter } from "./primitives/ModalFooter";
@@ -35,15 +36,15 @@ class EditorialistChoiceModal<T extends string> extends PromiseModal<T> {
 	protected renderContent(): void {
 		this.contentEl.addClass("editorialist-choice-modal");
 
-		this.contentEl.createEl("h3", { text: this.options.title });
-		this.contentEl.createDiv({
+		const { body, footer } = buildDialog(this, this.options.title, this.options.details?.length ? "medium" : "small");
+		body.createDiv({
 			cls: "editorialist-choice-modal__description",
 			text: this.options.description,
 		});
 
 		const details = this.options.details;
 		if (details && details.length > 0) {
-			const list = this.contentEl.createEl("ul", {
+			const list = body.createEl("ul", {
 				cls: "editorialist-choice-modal__details",
 			});
 			for (const item of details) {
@@ -55,7 +56,7 @@ class EditorialistChoiceModal<T extends string> extends PromiseModal<T> {
 		}
 
 		if (this.options.choices.some((choice) => choice.detail)) {
-			const list = this.contentEl.createDiv({ cls: "editorialist-choice-modal__list" });
+			const list = body.createDiv({ cls: "editorialist-choice-modal__list" });
 			for (const choice of this.options.choices) {
 				const row = list.createEl("button", { cls: `editorialist-choice-modal__row${choice.cta ? " is-suggested" : ""}`, attr: { type: "button" } });
 				row.createSpan({ cls: "editorialist-choice-modal__row-label", text: choice.label });
@@ -65,7 +66,7 @@ class EditorialistChoiceModal<T extends string> extends PromiseModal<T> {
 			return;
 		}
 
-		buildModalFooter(this.contentEl, {
+		buildModalFooter(footer, {
 			className: "editorialist-choice-modal__actions",
 			buttons: this.options.choices.map((choice) => ({
 				text: choice.label,

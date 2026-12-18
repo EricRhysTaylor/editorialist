@@ -17,6 +17,7 @@ import type EditorialistPlugin from "../main";
 import { openEditorialistChoiceModal } from "./EditorialistChoiceModal";
 import { BACKUPS_FOLDER, EDITORIALISM_FOLDER_NAME, RESPONSES_FOLDER, WORD_FILES_FOLDER } from "../services/EditorialismService";
 import { describeUnremovedBlocksSuffix } from "../orchestrators/ReviewBatchProcessor";
+import { EDITORIALIST_ICON_ID } from "./EditorialistLogoIcon";
 import { RADIAL_TIMELINE_ICON_ID } from "./RadialTimelineLogoIcon";
 import { RADIAL_TIMELINE_DOCS_URL, settingsDocsUrl } from "./util/docsLinks";
 
@@ -165,7 +166,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		configurationContent.toggleClass("is-hidden", this.activeTab !== "configuration");
 
 		const inventory = this.plugin.getSceneReviewRecords({ activeBookOnly: this.activeBookOnly });
-		this.renderCoreHero(coreContent);
+		this.renderTabGuide(coreContent, "Core", activeBook.label);
 		if (!this.isRadialTimelineInstalled()) {
 			this.renderRadialTimelineCard(coreContent);
 		}
@@ -174,7 +175,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		this.renderPendingEditsSection(coreContent);
 		this.renderActivitySection(coreContent, summary);
 
-		this.renderContributorsHero(reviewerContent);
+		this.renderTabGuide(reviewerContent, "Contributors", null);
 		this.renderContributorsSection(reviewerContent);
 		this.renderMetadataSection(reviewerContent);
 
@@ -182,7 +183,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		// most fundamental "what counts as the book" setting), then the tracking
 		// identity that scope drives, the cut-file location, and finally the
 		// destructive maintenance actions.
-		this.renderConfigurationHero(configurationContent);
+		this.renderTabGuide(configurationContent, "Configuration", activeBook.label);
 		this.renderBookFolderSection(configurationContent, activeBook);
 		this.renderTrackingSection(configurationContent, activeBook);
 		this.renderAuthorSection(configurationContent);
@@ -222,138 +223,16 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		};
 	}
 
-	private renderCoreHero(parent: HTMLElement): void {
-		const hero = parent.createDiv({
-			cls: "editorialist-settings__hero-intro editorialist-settings__panel",
+	private renderTabGuide(parent: HTMLElement, label: "Core" | "Contributors" | "Configuration", book: string | null): void {
+		const row = parent.createDiv({ cls: "editorialist-settings__guide" });
+		setIcon(row.createSpan({ cls: "editorialist-panel__brand", attr: { "aria-hidden": "true" } }), EDITORIALIST_ICON_ID);
+		row.createSpan({ text: book ?? "Editorialist" });
+		const guide = row.createEl("a", {
+			text: `${label} guide`,
+			href: settingsDocsUrl(label),
+			attr: { target: "_blank", rel: "noopener" },
 		});
-		const badgeRow = hero.createDiv({ cls: "editorialist-settings__hero-intro-badge-row" });
-		const badge = badgeRow.createSpan({ cls: "editorialist-settings__hero-intro-badge" });
-		const badgeIcon = badge.createSpan({ cls: "editorialist-settings__hero-intro-badge-icon" });
-		setIcon(badgeIcon, "settings");
-		badge.createSpan({
-			cls: "editorialist-settings__hero-intro-badge-text",
-			text: "Core · Editorial review",
-		});
-		const badgeLink = badge.createEl("a", {
-			href: settingsDocsUrl("Core"),
-			cls: "editorialist-settings__hero-intro-badge-link editorialist-settings__rt-card-badge-link",
-			attr: {
-				target: "_blank",
-				rel: "noopener",
-			},
-		});
-		setAccessibleLabel(badgeLink, "Open Editorialist documentation");
-		setIcon(badgeLink, "external-link");
-
-		const titleRow = hero.createDiv({ cls: "editorialist-settings__hero-intro-title-row" });
-		titleRow.createDiv({
-			cls: "editorialist-settings__hero-intro-title",
-			text: "Structured editorial review in Obsidian",
-		});
-		hero.createDiv({
-			cls: "editorialist-settings__hero-intro-subtitle",
-			text: "Editorialist is a revision workspace for authors who want structured, in-context editing inside Obsidian. It brings together feedback from human editors, beta readers, and AI into one review flow, so you can compare suggestions against the manuscript before making a decision. That means fewer scattered notes, less copy-and-paste friction, and a much clearer path through revision. Every change stays under author control until accepted. It works with any vault note out of the box, whether you are revising a single chapter or managing a full manuscript.",
-		});
-
-		const features = hero.createDiv({ cls: "editorialist-settings__hero-features" });
-		features.createDiv({
-			cls: "editorialist-settings__hero-features-kicker",
-			text: "Core highlights:",
-		});
-		const featureList = features.createDiv({ cls: "editorialist-settings__hero-features-list" });
-		this.createHeroFeature(featureList, "table-properties", "Scene inventory — see every scene that still has revision notes and track progress at a glance.");
-		this.createHeroFeature(featureList, "pen-tool", "Review in context — jump straight into any scene and continue editing without searching.");
-		this.createHeroFeature(featureList, "users", "Contributor tracking — keep revision identities clean, merge aliases, and preserve trustworthy editorial history.");
-		this.createHeroFeature(featureList, "database-backup", "Backups — save everything Editorialist remembers and restore it later, on the Contributors tab, without touching your manuscript.");
-	}
-
-	private renderContributorsHero(parent: HTMLElement): void {
-		const hero = parent.createDiv({
-			cls: "editorialist-settings__hero-intro editorialist-settings__panel",
-		});
-		const badgeRow = hero.createDiv({ cls: "editorialist-settings__hero-intro-badge-row" });
-		const badge = badgeRow.createSpan({ cls: "editorialist-settings__hero-intro-badge" });
-		const badgeIcon = badge.createSpan({ cls: "editorialist-settings__hero-intro-badge-icon" });
-		setIcon(badgeIcon, "users");
-		badge.createSpan({
-			cls: "editorialist-settings__hero-intro-badge-text",
-			text: "Contributors · Directory",
-		});
-		const badgeLink = badge.createEl("a", {
-			href: settingsDocsUrl("Contributors"),
-			cls: "editorialist-settings__hero-intro-badge-link editorialist-settings__rt-card-badge-link",
-			attr: {
-				target: "_blank",
-				rel: "noopener",
-			},
-		});
-		setAccessibleLabel(badgeLink, "Open Editorialist documentation");
-		setIcon(badgeLink, "external-link");
-
-		const titleRow = hero.createDiv({ cls: "editorialist-settings__hero-intro-title-row" });
-		titleRow.createDiv({
-			cls: "editorialist-settings__hero-intro-title",
-			text: "See how each voice shapes your draft",
-		});
-		hero.createDiv({
-			cls: "editorialist-settings__hero-intro-subtitle",
-			text: "Editorialist keeps track of who contributed each revision note so you can see what’s working and what isn’t. Whether feedback comes from a human editor, a beta reader, or AI, you can compare how often suggestions are accepted across each contributor. Over time, this helps you understand how each voice shapes your work and where each one tends to add the most value.",
-		});
-
-		const features = hero.createDiv({ cls: "editorialist-settings__hero-features" });
-		features.createDiv({
-			cls: "editorialist-settings__hero-features-kicker",
-			text: "Contributor highlights:",
-		});
-		const featureList = features.createDiv({ cls: "editorialist-settings__hero-features-list" });
-		this.createHeroFeature(featureList, "users", "Contributor directory — see everyone who has helped shape your revisions, from editors to AI tools.");
-		this.createHeroFeature(featureList, "shuffle", "Refine your sources — update or combine names so your contributor history stays clear and accurate.");
-		this.createHeroFeature(featureList, "star", "See what works — compare how often suggestions are accepted to understand which feedback improves your writing.");
-	}
-
-	private renderConfigurationHero(parent: HTMLElement): void {
-		const hero = parent.createDiv({
-			cls: "editorialist-settings__hero-intro editorialist-settings__panel",
-		});
-		const badgeRow = hero.createDiv({ cls: "editorialist-settings__hero-intro-badge-row" });
-		const badge = badgeRow.createSpan({ cls: "editorialist-settings__hero-intro-badge" });
-		const badgeIcon = badge.createSpan({ cls: "editorialist-settings__hero-intro-badge-icon" });
-		setIcon(badgeIcon, "sliders-horizontal");
-		badge.createSpan({
-			cls: "editorialist-settings__hero-intro-badge-text",
-			text: "Configuration · Scope & data",
-		});
-		const badgeLink = badge.createEl("a", {
-			href: settingsDocsUrl("Configuration"),
-			cls: "editorialist-settings__hero-intro-badge-link editorialist-settings__rt-card-badge-link",
-			attr: {
-				target: "_blank",
-				rel: "noopener",
-			},
-		});
-		setAccessibleLabel(badgeLink, "Open Editorialist documentation");
-		setIcon(badgeLink, "external-link");
-
-		const titleRow = hero.createDiv({ cls: "editorialist-settings__hero-intro-title-row" });
-		titleRow.createDiv({
-			cls: "editorialist-settings__hero-intro-title",
-			text: "Tell Editorialist where your manuscript lives",
-		});
-		hero.createDiv({
-			cls: "editorialist-settings__hero-intro-subtitle",
-			text: "Choose the writing Editorialist reviews: a manuscript folder, one pinned note, or the entire vault. You can also follow the active Radial Timeline book. From here you manage stable note identity, choose where cut files are kept, and clean review blocks or reset saved history.",
-		});
-
-		const features = hero.createDiv({ cls: "editorialist-settings__hero-features" });
-		features.createDiv({
-			cls: "editorialist-settings__hero-features-kicker",
-			text: "What you configure here:",
-		});
-		const featureList = features.createDiv({ cls: "editorialist-settings__hero-features-list" });
-		this.createHeroFeature(featureList, "folder", "Manuscript target — choose the writing to review, independently or by following Radial Timeline.");
-		this.createHeroFeature(featureList, "fingerprint", "Stable identity — keep revision history attached to the right note even as titles and order change.");
-		this.createHeroFeature(featureList, "archive", "Cut files — preserve strong prose before you reduce, in a location you choose.");
-		this.createHeroFeature(featureList, "wrench", "Maintenance — clean review blocks or reset saved history without touching your writing.");
+		setIcon(guide.createSpan(), "external-link");
 	}
 
 	private renderBookFolderSection(
@@ -1665,13 +1544,6 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		setAccessibleLabel(link, `Open documentation for ${title}`);
 		setIcon(link, "external-link");
 		return row;
-	}
-
-	private createHeroFeature(parent: HTMLElement, icon: string, text: string): void {
-		const item = parent.createDiv({ cls: "editorialist-settings__hero-feature" });
-		const iconEl = item.createSpan({ cls: "editorialist-settings__hero-feature-icon" });
-		setIcon(iconEl, icon);
-		item.createSpan({ cls: "editorialist-settings__hero-feature-text", text });
 	}
 
 	private createHeroMetric(parent: HTMLElement, label: string, value: string, detail: string): void {

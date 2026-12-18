@@ -1,3 +1,4 @@
+import { buildDialog } from "./primitives/Dialog";
 import { setAccessibleLabel } from "./primitives/AccessibleLabel";
 import { busyDays } from "../core/planning/VaultSchedule";
 import { Modal, Notice, setIcon } from "obsidian";
@@ -42,10 +43,15 @@ export class AutoScheduleModal extends Modal {
 		this.render();
 	}
 	private button(parent: HTMLElement, label: string, action: () => void): HTMLButtonElement { const button = parent.createEl("button", { text: label, attr: { type: "button" } }); button.addEventListener("click", action); return button; }
-	private invalidate(): void { this.draft = null; this.contentEl.querySelector(".editorialist-autoschedule__preview")?.remove(); }
+	private invalidate(): void {
+		this.draft = null;
+		this.contentEl.querySelector(".editorialist-autoschedule__preview")?.remove();
+		this.contentEl.querySelector(".editorialist-autoschedule__apply")?.remove();
+		this.contentEl.querySelector(".editorialist-autoschedule__generate")?.addClass("mod-cta");
+	}
 	private render(): void {
-		const root = this.contentEl; root.empty();
-		root.createEl("h2", { text: this.adjusting ? "Adjust remaining schedule" : this.delivery ? "Plan this delivery" : "Plan all open work" });
+		const { body: root, footer } = buildDialog(this, this.adjusting ? "Adjust remaining schedule" : this.delivery ? "Plan this delivery" : "Plan all open work", "large", this.delivery?.bookFolder ?? this.plugin.getActiveBookScopeInfo().label ?? "");
+		this.button(footer, "Cancel", () => this.close());
 		root.createEl("p", { cls: "editorialist-deliveries__intro", text: this.delivery?.title ?? "Open engagement tasks, review batches, editorialism directives and pending edits in this book, spread across your working days before their deadlines and milestones. Work already in your plan keeps its place, and so does the time your goals and other books hold." });
 		const grid = root.createDiv({ cls: "editorialist-deliveries__fields" });
 		const input = (parent: HTMLElement, label: string, type: string, value: string, change: (value: string) => void): HTMLInputElement => {
@@ -85,12 +91,12 @@ export class AutoScheduleModal extends Modal {
 			const high = input(fields, `High minutes: ${candidate.title}`, "number", choice.high === undefined ? "" : String(choice.high), (value) => { choice.high = value === "" ? undefined : Number(value); }); high.placeholder = estimate ? `Suggested ${estimate.high}` : "Unknown"; high.min = "1";
 			this.button(row, choice.skip ? "Include in draft" : "Leave out for now", () => { choice.skip = !choice.skip; this.invalidate(); this.render(); });
 		}
-		this.button(root, "Preview plan", () => { try { this.draft = draftSchedule(this.plan, this.candidates, this.options, () => crypto.randomUUID(), this.busy); this.renderPreview(); } catch (error) { new Notice(error instanceof Error ? error.message : "Could not generate schedule."); } }).addClass("mod-cta");
+		this.button(footer, "Preview plan", () => { try { this.draft = draftSchedule(this.plan, this.candidates, this.options, () => crypto.randomUUID(), this.busy); this.renderPreview(root, footer); } catch (error) { new Notice(error instanceof Error ? error.message : "Could not generate schedule."); } }).addClass("mod-cta", "editorialist-autoschedule__generate");
 	}
-	private renderPreview(): void {
+	private renderPreview(root: HTMLElement, footer: HTMLElement): void {
 		this.contentEl.querySelector(".editorialist-autoschedule__preview")?.remove();
 		const draft = this.draft; if (!draft) return;
-		const preview = this.contentEl.createDiv({ cls: "editorialist-autoschedule__preview" });
+		const preview = root.createDiv({ cls: "editorialist-autoschedule__preview" });
 		const dated = draft.generated.filter((entry) => entry.day);
 		const unscheduled = draft.generated.length - dated.length;
 		const finish = dated.map((entry) => entry.day!).sort().at(-1);
@@ -149,7 +155,10 @@ export class AutoScheduleModal extends Modal {
 				row.createSpan({ cls: "editorialist-autoschedule__duration", text: `${rangeText(entry.lowMinutes ?? "?", entry.highMinutes ?? "?")} min` });
 			}
 		}
-		const apply = this.button(preview, "Use this plan", () => { apply.disabled = true; void this.apply(draft).catch((error: unknown) => { new Notice(error instanceof Error ? error.message : "Could not apply schedule."); this.invalidate(); }); });
+		footer.querySelector(".editorialist-autoschedule__apply")?.remove();
+		footer.querySelector(".editorialist-autoschedule__generate")?.removeClass("mod-cta");
+		const apply = this.button(footer, "Use this plan", () => { apply.disabled = true; void this.apply(draft).catch((error: unknown) => { new Notice(error instanceof Error ? error.message : "Could not apply schedule."); this.invalidate(); }); });
+		apply.addClass("editorialist-autoschedule__apply");
 		apply.addClass("mod-cta"); apply.disabled = this.warnings.length > 0 || draft.generated.length === 0;
 		preview.scrollIntoView({ block: "start", behavior: "smooth" });
 	}

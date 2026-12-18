@@ -373,8 +373,7 @@ export class RevisionPlanPanel extends ItemView {
 		// Background refreshes re-render; keep the author's place.
 		const scrollTop = container.scrollTop;
 		container.empty();
-		const workspace = !this.author && this.plan.project ? [{ title: "Open engagement in workspace", icon: "layout-dashboard", action: () => { void this.plugin.openEditorialProjectWorkspace().catch((reason: unknown) => new Notice(reason instanceof Error ? reason.message : "Could not open the workspace.")); } }] : [];
-		renderPanelHeader(container, this.plugin, this.getViewType(), this.getDisplayText(), this.author ? "Across your vault" : undefined, this.author ? { label: "Add goal", action: () => this.authorPanel().edit(), disabled: this.busy || !this.loaded } : undefined, workspace);
+		renderPanelHeader(container, this.plugin, this.getViewType(), this.getDisplayText(), this.author ? "Across your vault" : undefined, this.author ? { label: "Add goal", action: () => this.authorPanel().edit(), disabled: this.busy || !this.loaded } : undefined);
 		const root = container.createDiv({ cls: "editorialist-plan__body" });
 		if (this.author) {
 			this.renderAuthor(root);
@@ -404,13 +403,13 @@ export class RevisionPlanPanel extends ItemView {
 		setIcon(refresh.createSpan(), "refresh-cw");
 		for (const warning of this.warnings) root.createEl("p", { cls: "editorialist-plan__warning", text: warning });
 		if (!this.book || !this.loaded) return;
+		if (this.view === "days") this.renderBookDays(root);
+		this.renderSessions(root);
+		this.renderBacklog(root);
 		if (!this.plan.project) this.projectPanel().renderOverview(root);
-		this.renderBookDays(root);
 		this.renderProgress(root);
 		this.renderSummary(root);
 		this.renderCapacity(root);
-		this.renderSessions(root);
-		this.renderBacklog(root);
 		this.restoreSections(root);
 		container.scrollTop = scrollTop;
 		this.revealDay(root);

@@ -391,9 +391,12 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		}
 
 		const headerDetails = this.plugin.getReviewPanelHeaderDetails();
+		const scene = session.notePath.split("/").pop()?.replace(/\.md$/i, "");
+		if (scene) header.createDiv({ cls: "editorialist-panel__scene", text: scene });
+		const reviewers = new Set([...session.suggestions, ...(session.memos ?? [])].map((item) => item.contributor?.displayName).filter(Boolean));
 		header.createDiv({
 			cls: "editorialist-panel__summary",
-			text: headerDetails.summary,
+			text: [...reviewers, headerDetails.summary].filter(Boolean).join(" · "),
 		});
 
 		const memos = session.memos ?? [];

@@ -168,6 +168,7 @@ export class EditorialismPanel extends ItemView {
 
 	private renderHeader(parent: HTMLElement): void {
 		renderPanelHeader(parent, this.plugin, EDITORIALISM_PANEL_VIEW_TYPE, "Editorialisms");
+		if (this.activeEditorialism) return;
 		const manage = parent.createEl("button", { text: "Editorial deliveries", cls: "editorialist-editorialism-panel__deliveries", attr: { type: "button" } });
 		manage.addEventListener("click", () => this.plugin.openEditorialDeliveries());
 	}
@@ -336,8 +337,6 @@ export class EditorialismPanel extends ItemView {
 			void this.app.workspace.openLinkText(editorialism.filePath, editorialism.filePath, false);
 		});
 
-		this.renderTiming(detail, editorialism);
-		this.renderActivation(detail, editorialism);
 		const subtitle = detail.createDiv({ cls: "editorialist-editorialism-panel__detail-subtitle" });
 		const totals = this.computeTotals(editorialism);
 		subtitle.createSpan({
@@ -382,9 +381,6 @@ export class EditorialismPanel extends ItemView {
 		this.editMatrix.mount(detail.createDiv({ cls: "editorialist-matrix-slot" }), {
 			subset: { title: "Directives", keep: (scene, dot) => dot.source === "editorialism" && scene.notePath === editorialism.filePath },
 		});
-		this.renderEstimateCard(detail, editorialism);
-		this.renderHandoffCard(detail, editorialism);
-
 		const sceneContext = this.plugin.getSceneRelevanceContext();
 		this.lastRelevanceSceneNumber = sceneContext?.sceneNumber ?? null;
 
@@ -402,6 +398,10 @@ export class EditorialismPanel extends ItemView {
 				this.renderItem(sectionEl, editorialism, item, sceneContext);
 			}
 		}
+		this.renderTiming(detail, editorialism);
+		this.renderActivation(detail, editorialism);
+		this.renderEstimateCard(detail, editorialism);
+		this.renderHandoffCard(detail, editorialism);
 	}
 
 	private async askQuestion(editorialism: Editorialism, item: EditorialismItem): Promise<void> {

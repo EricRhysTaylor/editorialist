@@ -164,6 +164,7 @@ export class TodayPanel extends ItemView {
 		if (engagements.length || this.plans.some(({ plan }) => plan.entries.length || plan.targets?.length)) this.renderWeek(hero);
 		// One unreadable source can warn for several books; say it once.
 		for (const warning of new Set([...this.notices, ...this.plans.flatMap((plan) => plan.warnings)])) root.createEl("p", { cls: "editorialist-plan__warning", text: warning });
+		if (now) this.renderNow(root, now);
 		// An editor engagement under way is the biggest thing on the calendar,
 		// so its track stays in view every day until the questions are done.
 		if (engagements.length) {
@@ -171,7 +172,6 @@ export class TodayPanel extends ItemView {
 			const list = root.createDiv({ cls: "editorialist-today__list" });
 			for (const engagement of engagements) this.renderEngagement(list, engagement);
 		}
-		if (now) this.renderNow(root, now);
 		if (rest.length) {
 			root.createEl("h3", { cls: "editorialist-today__heading", text: "Up next" });
 			const list = root.createDiv({ cls: "editorialist-today__list" });
@@ -200,6 +200,8 @@ export class TodayPanel extends ItemView {
 		const edits = root.createDiv({ cls: "editorialist-today__edits is-empty" });
 		edits.createEl("h3", { cls: "editorialist-today__heading", text: this.bookLabel ? `Edits in ${this.bookLabel}` : "Edits" });
 		this.editMatrix.mount(edits.createDiv({ cls: "editorialist-matrix-slot" }), { drawn: (filled) => edits.toggleClass("is-empty", !filled) });
+		// Surface the book's open edits before an empty calendar.
+		if (!now && !this.goals.length) root.prepend(edits);
 		container.scrollTop = scrollTop;
 	}
 

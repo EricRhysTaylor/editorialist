@@ -1,4 +1,5 @@
-import { Setting, type App } from "obsidian";
+import { buildDialog } from "../primitives/Dialog";
+import { Setting, type App, type ButtonComponent } from "obsidian";
 import { PromiseModal } from "./PromiseModal";
 
 // Collects an author query — the question an author wants Editorialist to
@@ -13,19 +14,23 @@ export class AuthorQueryModal extends PromiseModal<string> {
 	}
 
 	protected renderContent(): void {
-		this.titleEl.setText("Insert author query");
+		const { body, footer } = buildDialog(this, "Insert author query", "small");
 
-		this.contentEl.createEl("p", {
+		body.createEl("p", {
 			cls: "editorialist-author-query__hint",
 			text: "Adds a `%%query:…%%` note to the scene, hidden in reading view. Your next reviewer answers it. It stays in exports unless you strip author queries.",
 		});
 
-		new Setting(this.contentEl).setName("Question").addTextArea((textArea) => {
+		let insert: ButtonComponent;
+		const field = new Setting(body);
+		field.settingEl.addClass("editorialist-dialog__text-field");
+		field.setName("Question").addTextArea((textArea) => {
 			textArea
 				.setPlaceholder("E.g. Is this beat too abrupt after the reveal?")
 				.setValue(this.value)
 				.onChange((value) => {
 					this.value = value;
+					insert.setDisabled(!value.trim());
 				});
 			textArea.inputEl.rows = 3;
 			textArea.inputEl.addClass("editorialist-author-query__input");
@@ -38,16 +43,13 @@ export class AuthorQueryModal extends PromiseModal<string> {
 			});
 		});
 
-		new Setting(this.contentEl)
+		new Setting(footer)
 			.addButton((button) => button.setButtonText("Cancel").onClick(() => this.finish(null)))
-			.addButton((button) =>
-				button
-					.setButtonText("Insert")
-					.setCta()
-					.onClick(() => this.submit()),
-			);
+			.addButton((button) => {
+				insert = button.setButtonText("Insert").setCta().setDisabled(!this.value.trim()).onClick(() => this.submit());
+			});
 
-		this.contentEl.querySelector<HTMLTextAreaElement>(".editorialist-author-query__input")?.focus();
+		body.querySelector<HTMLTextAreaElement>(".editorialist-author-query__input")?.focus();
 	}
 
 	private submit(): void {

@@ -1,3 +1,4 @@
+import { buildDialog } from "./primitives/Dialog";
 import {
 	extractEditorialismFileFromText,
 	removeEditorialismFromText,
@@ -266,14 +267,15 @@ export class EditorialistModal extends Modal {
 	}
 
 	private render(): void {
-		this.contentEl.empty();
-		const shell = this.contentEl.createDiv({ cls: "editorialist-control-modal__content" });
-		this.renderHeader(shell);
-
+		const { body: shell, footer } = buildDialog(this, "Revision notes", "large", this.options.activeNoteLabel ?? "");
+		shell.addClass("editorialist-control-modal__content");
+		if (this.showManualPaste && this.activeWordImport()) {
+			shell.createDiv({ cls: "editorialist-control-modal__description", text: "Check what comes in from the Word file, then start the review." });
+		}
 		// A paste or Word file being checked takes the launcher over until it is
 		// imported or set aside.
 		if (this.showManualPaste && this.manualText.trim()) {
-			this.renderManualPaste(shell);
+			this.renderManualPaste(shell, footer);
 		} else if (this.clipboardState === "checking") {
 			this.renderMessageCard(shell, "Checking your clipboard…", "Looking for revision notes from your AI.");
 		} else if (this.shouldOfferAuthoredImport()) {
@@ -284,7 +286,7 @@ export class EditorialistModal extends Modal {
 			shell.createDiv({ cls: "editorialist-control-modal__route-label", text: "Or work with an AI" });
 			this.renderSendStep(shell);
 			this.renderBringBackStep(shell);
-			if (this.showManualPaste) this.renderManualPaste(shell);
+			if (this.showManualPaste) this.renderManualPaste(shell, footer);
 		}
 
 		const batchToPreview = this.getPreviewBatch();
@@ -292,26 +294,6 @@ export class EditorialistModal extends Modal {
 			// The manual section already carries its own import button above.
 			this.renderAssignments(shell, batchToPreview, !this.showManualPaste);
 		}
-	}
-
-	private renderHeader(parent: HTMLElement): void {
-		const header = parent.createDiv({ cls: "editorialist-control-modal__header" });
-		const icon = header.createSpan({ cls: "editorialist-control-modal__icon" });
-		setIcon(icon, "file-text");
-		icon.addClass(`editorialist-control-modal__icon--${this.getHeaderIconTone()}`);
-
-		const text = header.createDiv({ cls: "editorialist-control-modal__header-text" });
-		text.createDiv({
-			cls: "editorialist-control-modal__title",
-			text: "Revision notes",
-		});
-		const previewingWord = this.showManualPaste && this.activeWordImport();
-		text.createDiv({
-			cls: "editorialist-control-modal__description",
-			text: previewingWord
-				? "Check what comes in from the Word file, then start the review."
-				: "Bring in your editor's Word file directly, or send your scenes to an AI and bring its notes back.",
-		});
 	}
 
 	// A review already under way in this scene comes before starting another.
@@ -644,7 +626,7 @@ export class EditorialistModal extends Modal {
 		});
 	}
 
-	private renderManualPaste(parent: HTMLElement): void {
+	private renderManualPaste(parent: HTMLElement, footer: HTMLElement): void {
 		const section = parent.createDiv({ cls: "editorialist-control-modal__manual" });
 		if (this.manualText.trim()) this.renderBackToSteps(section);
 		const word = this.activeWordImport();
@@ -766,7 +748,7 @@ export class EditorialistModal extends Modal {
 			);
 		}
 
-		buildModalFooter(section, {
+		buildModalFooter(footer, {
 			className: "editorialist-control-modal__actions",
 			buttons,
 		});
@@ -1396,10 +1378,6 @@ export class EditorialistModal extends Modal {
 	// ambiguous note falls through to the normal resume/empty handling.
 	private shouldOfferAuthoredImport(): boolean {
 		return this.options.detectFileWrittenReviewBlocks && this.options.currentNoteReviewBlockState === "unimported";
-	}
-
-	private getHeaderIconTone(): DetectionTone {
-		return this.clipboardState === "ready" ? "success" : "muted";
 	}
 
 	private getContinueItems(): DetectionItem[] {
