@@ -38,7 +38,7 @@ function authorPage(): { root: HTMLElement; panel: RevisionPlanPanel; plugin: { 
 	const app = { vault: { getAbstractFileByPath: () => null } };
 	const candidates = [{ kind: "preparation", path: AUTHOR_PLAN_SCOPE, locator: "other", title: "Revise outline", detail: "", complete: false }];
 	const panel = Object.assign(Object.create(RevisionPlanPanel.prototype) as object, {
-		author: true, plugin, app, plan: author, candidates, warnings: [], loaded: true, busy: false, stale: false, view: "queue", section: "overview",
+		author: true, plugin, app, plan: author, candidates, warnings: [], loaded: true, busy: false, stale: false, section: "overview",
 		sectionOpen: new Map(), goalWords: { g: 15480 }, search: "", sourceFilter: "all", deliveryFilter: "all", backlogLimit: 12, focusDay: null, revealPending: false, pendingGoal: null,
 		vault: { plans: [{ scope: JSON.stringify(["folder", "Book 2"]), plan: book, candidates: [], warnings: [], folder: "Book 2", label: "Book 2" }, { scope: AUTHOR_PLAN_SCOPE, plan: author, candidates, warnings: [], folder: null, label: null }], notices: [], activeLabel: "Book 2" },
 	}) as unknown as RevisionPlanPanel;
@@ -48,6 +48,24 @@ function authorPage(): { root: HTMLElement; panel: RevisionPlanPanel; plugin: { 
 }
 
 describe("an engagement's schedule", () => {
+	it("shows one list until a day is selected and returns to all sessions without rescheduling", () => {
+		const { panel, root } = authorPage();
+		const render = () => {
+			root.empty();
+			Reflect.apply(Reflect.get(panel, "renderSessions") as (parent: HTMLElement) => void, panel, [root]);
+		};
+		Object.assign(panel, { render });
+		render();
+		expect(root.querySelectorAll(".editorialist-plan__entry")).toHaveLength(2);
+		expect(root.querySelector("[data-plan-day]")).toBeNull();
+		Reflect.apply(Reflect.get(panel, "openDay") as (day: string) => void, panel, [shift(3)]);
+		expect(root.querySelectorAll(".editorialist-plan__entry")).toHaveLength(1);
+		expect(root.querySelector("[data-plan-day]")?.getAttribute("data-plan-day")).toBe(shift(3));
+		root.querySelector<HTMLButtonElement>(".editorialist-plan__clear-day")!.click();
+		expect(root.querySelectorAll(".editorialist-plan__entry")).toHaveLength(2);
+		expect(root.querySelector("[data-plan-day]")).toBeNull();
+	});
+
 	it("keeps book work out of the queue until requested and combines type and delivery filters", () => {
 		const { panel, root } = authorPage();
 		root.empty();
@@ -84,9 +102,9 @@ describe("an engagement's schedule", () => {
 		] };
 		const plugin = { getEditorialDeliveries: () => [], getReviewerProfiles: () => [] };
 		const panel = Object.assign(Object.create(RevisionPlanPanel.prototype) as object, {
-			author: false, plugin, plan, candidates: [], book: "b", busy: false, stale: false, view: "queue", sectionOpen: new Map(), focusDay: null, revealPending: false,
+			author: false, plugin, plan, candidates: [], book: "b", busy: false, stale: false, sectionOpen: new Map(), focusDay: null, revealPending: false,
 			render: vi.fn(),
-		}) as { render: ReturnType<typeof vi.fn>; view: string; focusDay: string | null };
+		}) as { render: ReturnType<typeof vi.fn>; focusDay: string | null };
 		const root = document.body.appendChild(document.createElement("div"));
 		Reflect.apply(Reflect.get(panel, "renderBookDays") as (root: HTMLElement) => void, panel, [root]);
 		expect(root.querySelector(`[data-day="${shift(3)}"]`)?.classList.contains("is-full")).toBe(true);
@@ -94,7 +112,6 @@ describe("an engagement's schedule", () => {
 		expect(root.querySelector(".editorialist-author__panel-foot span")?.textContent).toBe("1 session planned");
 		expect(root.querySelector(".editorialist-author__panel-foot button")?.textContent).toBe("Fill my days");
 		root.querySelector<HTMLButtonElement>(`[data-day="${shift(3)}"]`)!.click();
-		expect(panel.view).toBe("days");
 		expect(panel.focusDay).toBe(shift(3));
 		expect(panel.render).toHaveBeenCalled();
 	});

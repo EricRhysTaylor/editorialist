@@ -1,15 +1,12 @@
 import { buildDialog } from "./primitives/Dialog";
-import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
-import { TextComponent, setIcon, type App } from "obsidian";
+import { setIcon, type App } from "obsidian";
 import { PromiseModal } from "./modals/PromiseModal";
-import { buildModalFooter, type ModalFooter } from "./primitives/ModalFooter";
-import { formatReviewerTypeLabel } from "../core/ContributorIdentity";
-import { renderContributorBrandMark, type ContributorBrand } from "../core/ContributorBrandMarks";
+import { buildModalFooter } from "./primitives/ModalFooter";
+import { formatReviewerTypeLabel, reviewerTypeToKind } from "../core/ContributorIdentity";
+import { renderContributorBrandMark, resolveContributorAvatarKind } from "../core/ContributorBrandMarks";
 import {
 	CONTRIBUTOR_ROLE_DEFINITIONS,
 	CONTRIBUTOR_STRENGTH_DEFINITIONS,
-	type ContributorRoleDefinition,
-	type ContributorStrengthDefinition,
 } from "../core/ContributorStrengths";
 import type {
 	ContributorAvatarOverride,
@@ -31,325 +28,97 @@ export interface ContributorStrengthsModalResult {
 	avatar: ContributorAvatarOverride | null;
 }
 
-interface AvatarChoiceDefinition {
-	value: ContributorAvatarOverride | null;
-	label: string;
-	icon?: string;
-	brand?: ContributorBrand;
-}
-
-const AVATAR_CHOICE_DEFINITIONS: AvatarChoiceDefinition[] = [
-	{ value: null, label: "Auto", icon: "sparkles" },
-	{ value: "person", label: "Person", icon: "user-round" },
-	{ value: "generic-ai", label: "AI chip", icon: "cpu" },
-	{ value: "openai", label: "OpenAI", brand: "openai" },
-	{ value: "anthropic", label: "Anthropic", brand: "anthropic" },
-	{ value: "gemini", label: "Gemini", brand: "gemini" },
-	{ value: "grok", label: "Grok", brand: "grok" },
+const avatars: [ContributorAvatarOverride | null, string][] = [
+	[null, "Automatic"], ["person", "Person"], ["generic-ai", "AI chip"],
+	["openai", "OpenAI"], ["anthropic", "Anthropic"], ["gemini", "Gemini"], ["grok", "Grok"],
 ];
 
-/** A selectable tile: a button holding an (empty) icon slot and its label. */
-function createChoiceTile(parent: HTMLElement, label: string): { tile: HTMLButtonElement; icon: HTMLElement } {
-	const tile = parent.createEl("button", {
-		cls: "editorialist-contributor-modal__tile",
-		attr: { type: "button" },
-	});
-	const icon = tile.createSpan({ cls: "editorialist-contributor-modal__tile-icon" });
-	tile.createSpan({
-		cls: "editorialist-contributor-modal__tile-label",
-		text: label,
-	});
-	return { tile, icon };
-}
-
 class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalResult> {
-	private displayName: string;
-	private identityNameEl: HTMLElement | null = null;
-	private identityRoleEl: HTMLSpanElement | null = null;
-	private identitySeparatorEl: HTMLSpanElement | null = null;
-	private identityUseIconsEl: HTMLElement | null = null;
-	private nameInput: TextComponent | null = null;
-	private nameEditorEl: HTMLElement | null = null;
-	private nameTriggerEl: HTMLElement | null = null;
-	private selectedStrengths = new Set<ContributorStrength>();
-	private selectedRole: ReviewerType | null;
-	private selectedAvatar: ContributorAvatarOverride | null;
-	private footer: ModalFooter | null = null;
-
-	constructor(
-		app: App,
-		private readonly options: ContributorStrengthsModalOptions,
-	) {
+	constructor(app: App, private readonly options: ContributorStrengthsModalOptions) {
 		super(app);
-		this.displayName = options.profile.displayName;
-		this.selectedRole = options.profile.reviewerType;
-		this.selectedAvatar = options.profile.avatar ?? null;
 	}
 
 	protected renderContent(): void {
-		this.contentEl.addClass("editorialist-contributor-modal");
-
-		const { body, footer } = buildDialog(this, "Edit contributor", "medium");
-
-		const identity = body.createDiv({
-			cls: "editorialist-contributor-modal__identity",
+		const { profile } = this.options;
+		const { body, footer } = buildDialog(this, "Edit contributor", "small");
+		const form = body.createDiv({ cls: "editorialist-profile" });
+		const field = (label: string) => {
+			const row = form.createEl("label", { cls: "editorialist-profile__row" });
+			row.createSpan({ text: label });
+			return row;
+		};
+		const name = field("Display name").createEl("input", {
+			type: "text", value: profile.displayName, attr: { placeholder: "Contributor name", required: "" },
 		});
-		// Read-only live preview of the identity. The single editable field is the
-		// rename control below — keeping this a plain span avoids the old
-		// duplicate-input confusion where both the header name and the field below
-		// opened the same editor.
-		this.identityNameEl = identity.createSpan({
-			cls: "editorialist-contributor-modal__identity-name",
-		});
-		this.identitySeparatorEl = identity.createSpan({
-			cls: "editorialist-contributor-modal__identity-separator",
-			text: " \u00b7 ",
-		});
-		this.identityRoleEl = identity.createSpan({
-			cls: "editorialist-contributor-modal__identity-role",
-		});
-		this.identityUseIconsEl = identity.createDiv({
-			cls: "editorialist-contributor-modal__identity-icons",
-		});
-
-		const nameSection = body.createDiv({ cls: "editorialist-contributor-modal__row" });
-		nameSection.createDiv({
-			cls: "editorialist-contributor-modal__field-label",
-			text: "Display label",
-		});
-		this.nameTriggerEl = nameSection.createEl("button", {
-			cls: "editorialist-contributor-modal__rename-link",
-			attr: {
-				type: "button",
-			},
-		});
-		setAccessibleLabel(this.nameTriggerEl, "Edit display label");
-		this.nameTriggerEl.createSpan({
-			cls: "editorialist-contributor-modal__rename-link-text",
-			text: this.displayName,
-		});
-		this.nameEditorEl = nameSection.createDiv({
-			cls: "editorialist-contributor-modal__rename-editor is-collapsed",
-		});
-		this.nameInput = new TextComponent(this.nameEditorEl);
-		this.nameInput.inputEl.addClass("editorialist-contributor-modal__input");
-		this.nameInput.inputEl.addClass("editorialist-contributor-modal__input--rename");
-		this.nameInput.setPlaceholder("Enter contributor name");
-		this.nameInput.setValue(this.displayName);
-		this.nameInput.onChange((value) => {
-			this.displayName = value;
-			this.syncIdentityPreview();
-			this.footer?.syncDisabled();
-		});
-		this.nameTriggerEl.addEventListener("click", () => this.openRenameEditor());
-		this.nameInput.inputEl.addEventListener("blur", () => this.closeRenameEditor());
-		this.nameInput.inputEl.addEventListener("keydown", (event) => {
-			if (event.key === "Enter") {
-				event.preventDefault();
-				this.closeRenameEditor();
-			}
-			if (event.key === "Escape") {
-				event.preventDefault();
-				this.closeRenameEditor();
-			}
-		});
-
-		const roleSection = body.createDiv({ cls: "editorialist-contributor-modal__section" });
-		roleSection.createDiv({
-			cls: "editorialist-contributor-modal__label",
-			text: "How do you use this contributor?",
-		});
-		this.selectedRole = this.options.profile.reviewerType;
-		const roleGrid = roleSection.createDiv({ cls: "editorialist-contributor-modal__tile-grid" });
-		const roleSyncCallbacks: Array<() => void> = [];
-		for (const definition of CONTRIBUTOR_ROLE_DEFINITIONS) {
-			roleSyncCallbacks.push(this.createRoleTile(roleGrid, definition, roleSyncCallbacks));
+		const role = field("Role").createEl("select", { cls: "dropdown" });
+		// Keep roles imported from other tools even when absent from the six presets.
+		const roles = CONTRIBUTOR_ROLE_DEFINITIONS.map(({ value, label }) => ({ value, label }));
+		if (!roles.some(({ value }) => value === profile.reviewerType)) {
+			roles.unshift({ value: profile.reviewerType, label: formatReviewerTypeLabel(profile.reviewerType) });
 		}
-
-		const avatarSection = body.createDiv({ cls: "editorialist-contributor-modal__section" });
-		avatarSection.createDiv({
-			cls: "editorialist-contributor-modal__label",
-			text: "Avatar",
-		});
-		const avatarGrid = avatarSection.createDiv({ cls: "editorialist-contributor-modal__tile-grid" });
-		const avatarSyncCallbacks: Array<() => void> = [];
-		for (const definition of AVATAR_CHOICE_DEFINITIONS) {
-			avatarSyncCallbacks.push(this.createAvatarTile(avatarGrid, definition, avatarSyncCallbacks));
+		for (const { value, label } of roles) role.createEl("option", { value, text: label });
+		role.value = profile.reviewerType;
+		const avatarRow = field("Avatar").createSpan({ cls: "editorialist-profile__avatar" });
+		const mark = avatarRow.createSpan({ attr: { "aria-hidden": "true" } });
+		const avatar = avatarRow.createEl("select", { cls: "dropdown" });
+		for (const [value, text] of avatars) avatar.createEl("option", { text, value: value ?? "" });
+		avatar.value = profile.avatar ?? "";
+		const selected = new Set<ContributorStrength>(profile.strengths);
+		const strengths = form.createEl("details");
+		const summary = strengths.createEl("summary");
+		summary.createSpan({ text: "Strengths" });
+		const status = summary.createSpan({ cls: "editorialist-profile__status" });
+		const choices = strengths.createDiv({ cls: "editorialist-profile__choices" });
+		const updateSummary = () => {
+			status.setText(CONTRIBUTOR_STRENGTH_DEFINITIONS.filter((item) => selected.has(item.value))
+				.map((item) => item.label).join(", ") || "Optional");
+		};
+		for (const { label, value } of CONTRIBUTOR_STRENGTH_DEFINITIONS) {
+			const choice = choices.createEl("label");
+			const check = choice.createEl("input", { type: "checkbox" });
+			check.checked = selected.has(value);
+			choice.createSpan({ text: label });
+			check.addEventListener("change", () => {
+				if (check.checked) selected.add(value);
+				else selected.delete(value);
+				updateSummary();
+			});
 		}
+		updateSummary();
 
-		const detailSection = body.createDiv({ cls: "editorialist-contributor-modal__section" });
-		const detailToggle = detailSection.createEl("button", {
-			cls: "editorialist-contributor-modal__detail-toggle",
-			attr: { type: "button" },
+		const draft = (): ContributorStrengthsModalResult => ({
+			displayName: name.value.trim(),
+			reviewerType: roles.find(({ value }) => value === role.value)?.value ?? profile.reviewerType,
+			avatar: avatars.find(([value]) => value === avatar.value)?.[0] ?? null,
+			strengths: [...selected],
 		});
-		const detailChevron = detailToggle.createSpan({ cls: "editorialist-contributor-modal__detail-chevron" });
-		setIcon(detailChevron, "chevron-right");
-		detailToggle.createSpan({ text: "More detail (optional)" });
-
-		this.selectedStrengths = new Set(this.options.profile.strengths ?? []);
-		const detailContent = detailSection.createDiv({
-			cls: "editorialist-contributor-modal__detail-content is-collapsed",
-		});
-		const strengthGrid = detailContent.createDiv({ cls: "editorialist-contributor-modal__tile-grid" });
-		for (const definition of CONTRIBUTOR_STRENGTH_DEFINITIONS) {
-			this.createStrengthTile(strengthGrid, definition);
-		}
-
-		let detailOpen = false;
-		detailToggle.addEventListener("click", () => {
-			detailOpen = !detailOpen;
-			detailContent.toggleClass("is-collapsed", !detailOpen);
-			detailToggle.toggleClass("is-open", detailOpen);
-		});
-
-		this.footer = buildModalFooter(footer, {
+		const valid = () => Boolean(name.value.trim() && role.value);
+		const save = () => { if (valid()) this.finish(draft()); };
+		const actions = buildModalFooter(footer, {
 			className: "editorialist-contributor-modal__actions",
 			buttons: [
-				{
-					text: "Cancel",
-					onClick: () => this.finish(null),
-				},
-				{
-					text: "Save",
-					cta: true,
-					enableWhen: () => this.displayName.trim().length > 0 && Boolean(this.selectedRole),
-					onClick: () => {
-						if (!this.selectedRole) {
-							return;
-						}
-						this.finish({
-							displayName: this.displayName.trim(),
-							strengths: [...this.selectedStrengths],
-							reviewerType: this.selectedRole,
-							avatar: this.selectedAvatar,
-						});
-					},
-				},
+				{ text: "Cancel", onClick: () => this.finish(null) },
+				{ text: "Save", cta: true, enableWhen: valid, onClick: save },
 			],
 		});
-		this.syncIdentityPreview();
-		this.footer.syncDisabled();
-	}
-
-	private createRoleTile(
-		parent: HTMLElement,
-		definition: ContributorRoleDefinition,
-		allSyncCallbacks: Array<() => void>,
-	): () => void {
-		const { tile, icon } = createChoiceTile(parent, definition.label);
-		setIcon(icon, definition.icon);
-
-		const syncState = () => {
-			tile.toggleClass("is-selected", this.selectedRole === definition.value);
+		const sync = () => {
+			const result = draft();
+			const kind = resolveContributorAvatarKind({
+				...profile, displayName: result.displayName, kind: reviewerTypeToKind(result.reviewerType),
+				avatar: result.avatar ?? undefined,
+			});
+			mark.empty();
+			if (kind === "person" || kind === "generic-ai") setIcon(mark, kind === "person" ? "user-round" : "cpu");
+			else renderContributorBrandMark(mark, kind);
+			actions.syncDisabled();
 		};
-		syncState();
-
-		tile.addEventListener("click", () => {
-			this.selectedRole = this.selectedRole === definition.value ? null : definition.value;
-			this.syncIdentityPreview();
-			for (const sync of allSyncCallbacks) {
-				sync();
-			}
-			this.footer?.syncDisabled();
+		name.addEventListener("input", sync);
+		name.addEventListener("keydown", (event) => {
+			if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); save(); }
 		});
-
-		return syncState;
-	}
-
-	private createAvatarTile(
-		parent: HTMLElement,
-		definition: AvatarChoiceDefinition,
-		allSyncCallbacks: Array<() => void>,
-	): () => void {
-		const { tile, icon } = createChoiceTile(parent, definition.label);
-		if (definition.brand) {
-			renderContributorBrandMark(icon, definition.brand);
-		} else if (definition.icon) {
-			setIcon(icon, definition.icon);
-		}
-
-		const syncState = () => {
-			tile.toggleClass("is-selected", this.selectedAvatar === definition.value);
-		};
-		syncState();
-
-		tile.addEventListener("click", () => {
-			this.selectedAvatar = definition.value;
-			for (const sync of allSyncCallbacks) {
-				sync();
-			}
-		});
-
-		return syncState;
-	}
-
-	private createStrengthTile(parent: HTMLElement, definition: ContributorStrengthDefinition): void {
-		const { tile, icon } = createChoiceTile(parent, definition.label);
-		setIcon(icon, definition.icon);
-
-		const syncState = () => {
-			tile.toggleClass("is-selected", this.selectedStrengths.has(definition.value));
-		};
-		syncState();
-
-		tile.addEventListener("click", () => {
-			if (this.selectedStrengths.has(definition.value)) {
-				this.selectedStrengths.delete(definition.value);
-			} else {
-				this.selectedStrengths.add(definition.value);
-			}
-			this.syncIdentityPreview();
-			syncState();
-		});
-	}
-
-	private syncIdentityPreview(): void {
-		const fallbackName = this.options.profile.displayName;
-		const displayName = this.displayName.trim() || fallbackName;
-		this.identityNameEl?.setText(displayName);
-		this.nameTriggerEl?.setText(displayName);
-
-		const hasRole = Boolean(this.selectedRole);
-		if (this.identitySeparatorEl) {
-			this.identitySeparatorEl.toggleClass("is-hidden", !hasRole);
-		}
-		this.identityRoleEl?.setText(hasRole && this.selectedRole ? formatReviewerTypeLabel(this.selectedRole) : "");
-		if (this.identityUseIconsEl) {
-			this.identityUseIconsEl.empty();
-			const selectedDefinitions: Array<{ icon: string; label: string }> = [];
-			const roleDefinition = CONTRIBUTOR_ROLE_DEFINITIONS.find((definition) => definition.value === this.selectedRole);
-			if (roleDefinition) {
-				selectedDefinitions.push({ icon: roleDefinition.icon, label: roleDefinition.label });
-			}
-			for (const strength of this.selectedStrengths) {
-				const definition = CONTRIBUTOR_STRENGTH_DEFINITIONS.find((item) => item.value === strength);
-				if (!definition) {
-					continue;
-				}
-				selectedDefinitions.push({ icon: definition.icon, label: definition.label });
-			}
-			for (const definition of selectedDefinitions) {
-				const iconEl = this.identityUseIconsEl.createSpan({
-					cls: "editorialist-contributor-modal__identity-icon",
-				});
-				setIcon(iconEl, definition.icon);
-				setHoverLabel(iconEl, definition.label);
-			}
-		}
-	}
-
-	private openRenameEditor(): void {
-		this.nameTriggerEl?.addClass("is-collapsed");
-		this.nameEditorEl?.removeClass("is-collapsed");
-		window.setTimeout(() => {
-			this.nameInput?.inputEl.focus();
-			this.nameInput?.inputEl.select();
-		}, 0);
-	}
-
-	private closeRenameEditor(): void {
-		this.nameEditorEl?.addClass("is-collapsed");
-		this.nameTriggerEl?.removeClass("is-collapsed");
+		role.addEventListener("change", sync);
+		avatar.addEventListener("change", sync);
+		sync();
 	}
 }
 

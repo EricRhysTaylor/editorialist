@@ -54,8 +54,7 @@ const iconButton = (parent: HTMLElement, icon: string, label: string, action?: (
 	setIcon(el, icon); setHoverLabel(el, label); if (action) el.addEventListener("click", action); return el;
 };
 // One collapsible section shape for milestones, tasks, and materials: icon,
-// full-strength title, count, and a large chevron. Open by default; the
-// panel remembers sections the author collapses.
+// title, count and chevron. Empty sections and activity logs start closed.
 function section(root: HTMLElement, key: string, icon: string, title: string, count: number, open = true): HTMLElement {
 	const details = root.createEl("details", { cls: "editorialist-project__section", attr: { "data-plan-section": key, ...(open ? { open: "" } : {}) } });
 	const summary = details.createEl("summary", { cls: "editorialist-project__section-summary" });
@@ -155,8 +154,8 @@ export class EditorialProjectPanel {
 	renderOverview(root: HTMLElement): void {
 		const project = this.host.plan.project;
 		if (!project) {
-			const empty = root.createDiv({ cls: "editorialist-project__hero" }); empty.createEl("h2", { text: "Plan your editor engagement." });
-			empty.createEl("p", { text: "Keep agreed dates, personal tasks and a history of your work with an editor." });
+			const empty = root.createDiv({ cls: "editorialist-project__hero" }); empty.createEl("h2", { text: "Work with an editor" });
+			empty.createEl("p", { text: "Track what to send, when it’s due and when to expect feedback." });
 			button(empty, "Create engagement", () => this.setup()).addClass("mod-cta"); return;
 		}
 		const hero = root.createDiv({ cls: "editorialist-project__hero" }), editor = projectEditor(project, this.host.getReviewers());
@@ -182,10 +181,12 @@ export class EditorialProjectPanel {
 		const ready = candidateDeadline(this.host.plan, { due: project.submissionDate, path: project.id })!;
 		const cushion = this.host.plan.cushionDays;
 		renderCushionBar(hero, ready, today);
-		hero.createEl("p", { cls: "editorialist-project__hint", text: ready.aim < ready.due && ready.aim >= today ? `Agreed start date · aim to have everything ready by ${dayLabel(ready.aim)}, ${cushion} ${cushion === 1 ? "day" : "days"} early.` : "Agreed start date · prepare and exchange files directly through your collaboration." });
+		if (ready.aim < ready.due && ready.aim >= today) {
+			hero.createEl("p", { cls: "editorialist-project__hint", text: `Aim to finish by ${dayLabel(ready.aim)}, ${cushion} ${cushion === 1 ? "day" : "days"} early.` });
+		}
 		// The track carries the return and question dates; the note says only
 		// what moves them, and which feedback came back.
-		if (project.expectedReturn && !returned) hero.createEl("p", { cls: "editorialist-project__hint", text: `Return not yet recorded. Your ${project.questionsDays} days for questions start from the actual return.` });
+		if (project.expectedReturn && !returned) hero.createEl("p", { cls: "editorialist-project__hint", text: `You have ${project.questionsDays} ${project.questionsDays === 1 ? "day" : "days"} for questions after the editor returns the manuscript.` });
 		if (returned) hero.createEl("p", { cls: "editorialist-project__hint", text: `Returned ${dayLabel(returned)} · questions due ${dayLabel(shiftDate(returned, project.questionsDays))}.` });
 		if (project.deliveryId) hero.createEl("p", { cls: "editorialist-project__hint", text: `Feedback: ${this.host.deliveries.find((item) => item.id === project.deliveryId)?.title ?? "Linked feedback unavailable"}` });
 		// Two actions: the engagement's own details, and the editor's site.
@@ -197,7 +198,7 @@ export class EditorialProjectPanel {
 		// Each thing appears once, with its one status: a document and its tasks
 		// and sends together, the rest of the tasks, then the shared dates.
 		// Counted like the other sections: what is still open, here documents not yet sent.
-		this.renderDocuments(section(root, "materials", "files", "Documents", project.materials.filter((item) => !documentSends(project, item.id).length).length));
+		this.renderDocuments(section(root, "materials", "files", "Documents", project.materials.filter((item) => !documentSends(project, item.id).length).length, project.materials.length > 0));
 		this.renderOtherTasks(root); this.renderMilestones(root);
 	}
 	// The engagement notes: the conversation that set the engagement up, pasted
@@ -286,7 +287,7 @@ export class EditorialProjectPanel {
 			const material = task?.materialId ? project.materials.find((item) => item.id === task.materialId) : undefined;
 			if (material) this.wordLimit(card, material);
 		} else {
-			card.createDiv({ cls: "editorialist-project__next-empty", text: "Your work queue is empty. Add tasks or auto-plan from the Schedule tab." });
+			card.createDiv({ cls: "editorialist-project__next-empty", text: "Open the schedule to add work from this book." });
 		}
 		if (milestone) {
 			const deadline = candidateDeadline(this.host.plan, { due: milestone.day, path: project.id, ownTarget: true })!;
@@ -431,7 +432,7 @@ export class EditorialProjectPanel {
 		const project = this.host.plan.project!;
 		const documents = new Set(project.materials.map((item) => item.id));
 		const tasks = project.tasks.filter((item) => !item.materialId || !documents.has(item.materialId));
-		const body = section(root, "tasks", "list-checks", documents.size ? "Other tasks" : "Tasks", tasks.filter((item) => !item.done).length);
+		const body = section(root, "tasks", "list-checks", documents.size ? "Other tasks" : "Tasks", tasks.filter((item) => !item.done).length, tasks.length > 0);
 		if (!tasks.length) body.createEl("p", { cls: "editorialist-project__hint", text: documents.size ? "Work that isn't for one document, such as uploading files or a call with your editor." : "Add personal work you want to schedule." });
 		for (const task of tasks) this.renderTask(body, project, task, false);
 		const actions = body.createDiv({ cls: "editorialist-project__actions" });
@@ -689,7 +690,7 @@ export class EditorialProjectPanel {
 		const project = this.host.plan.project!;
 		const today = localDate(new Date());
 		const milestones = [...project.milestones].sort((a, b) => a.day.localeCompare(b.day)).map((milestone) => ({ milestone, ...milestoneState(project, milestone, today) }));
-		const body = section(root, "milestones", "flag", "Milestones", milestones.filter((item) => !item.done).length);
+		const body = section(root, "milestones", "flag", "Milestones", milestones.filter((item) => !item.done).length, milestones.length > 0);
 		if (!milestones.length) body.createEl("p", { cls: "editorialist-project__hint", text: "Dates you share with your editor. Make a task or document due on a milestone, and it reads done once they are finished or sent." });
 		for (const { milestone, done, open, total } of milestones) {
 			const deadline = candidateDeadline(this.host.plan, { due: milestone.day, path: project.id, ownTarget: true })!;
@@ -765,7 +766,7 @@ export class EditorialProjectPanel {
 	renderHistory(root: HTMLElement): void {
 		const project = this.host.plan.project; if (!project) { this.renderOverview(root); return; }
 		const records = [...project.records].reverse().sort((a, b) => b.day.localeCompare(a.day));
-		const activity = section(root, "activity", "inbox", "Activity records", records.length);
+		const activity = section(root, "activity", "inbox", "Activity records", records.length, false);
 		if (!records.length) activity.createEl("p", { cls: "editorialist-project__hint", text: "Record what you sent, what you received, or a conversation with your editor." });
 		const kinds = { sent: { icon: "send", label: "Sent" }, received: { icon: "inbox", label: "Received" }, note: { icon: "message-square", label: "Note" } } as const;
 		for (const record of records) {
@@ -807,7 +808,7 @@ export class EditorialProjectPanel {
 			}
 		}
 
-		const history = section(root, "history", "history", "Engagement history", project.history.length);
+		const history = section(root, "history", "history", "Engagement history", project.history.length, false);
 		if (!project.history.length) history.createEl("p", { cls: "editorialist-project__hint", text: "No engagement activity recorded yet." });
 		for (const event of [...project.history].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))) {
 			const row = history.createDiv({ cls: "editorialist-project__row editorialist-project__event" });

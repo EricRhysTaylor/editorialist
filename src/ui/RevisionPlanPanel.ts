@@ -38,8 +38,8 @@ export class RevisionPlanPanel extends ItemView {
 	private wordCounts: Record<string, number> = {};
 	private goalWords: Record<string, number | null> = {};
 	private warnings: string[] = [];
-	private view: "queue" | "days" = "queue";
-	private section: "overview" | "schedule" | "history" = "overview";
+	private calendarOpen = false;
+	private section: "overview" | "schedule" = "overview";
 	// Each section's last open/closed state as the author left it, kept across
 	// re-renders and tab switches; a section never toggled keeps its default.
 	private readonly sectionOpen = new Map<string, boolean>();
@@ -97,7 +97,7 @@ export class RevisionPlanPanel extends ItemView {
 		const book = this.book;
 		return new EditorialProjectPanel({ app: this.app, plan: this.plan, busy: this.busy || this.stale, service: this.projectService(), deliveries: this.plugin.getEditorialDeliveries(), saveDelivery: async (delivery) => { await this.plugin.saveEditorialDelivery(delivery); }, getReviewers: () => this.plugin.getReviewerProfiles(), manageEditor: async (id, editor) => { await this.plugin.contributors.openContributorManagementFlow(id, editor); },
 			save: async (expected, next) => { if (!book || book !== this.scopeKey()) throw new Error("The active book changed. Reopen the project before saving."); await this.plugin.applyScheduledPlan(book, expected, next); },
-			openSchedule: () => { this.section = "schedule"; this.render(); }, openSource: (path) => this.openEngagementFile(path),
+			openSchedule: () => this.focusSection("schedule"), openSource: (path) => this.openEngagementFile(path),
 			nextInQueue: () => this.queueHead(),
 			wordCounts: this.wordCounts,
 		});
@@ -120,14 +120,21 @@ export class RevisionPlanPanel extends ItemView {
 	/** Shows a section, and in the author planner opens a goal's editor once the goals have loaded. */
 	focusSection(section: "overview" | "schedule", goalId: string | null = null, day: string | null = null): void {
 		this.section = section;
+		this.focusDay = day;
+		this.calendarOpen = Boolean(day);
+		this.contentEl.scrollTop = 0;
 		this.pendingGoal = goalId;
 		if (this.author && (section === "schedule" || day)) { this.openDay(day); return; }
 		this.render();
 	}
 	/** Opens the author planner's sessions, by day at `day` when one is given. */
 	private openDay(day: string | null): void {
-		this.sectionOpen.set("author-sessions", true);
-		if (day) { this.view = "days"; this.focusDay = day; }
+		if (this.author) {
+			this.sectionOpen.set("author-sessions", true);
+			const fold = this.contentEl?.querySelector<HTMLDetailsElement>('[data-plan-section="author-sessions"]');
+			if (fold) fold.open = true;
+		}
+		this.focusDay = day;
 		this.revealPending = true;
 		this.render();
 	}
@@ -135,7 +142,7 @@ export class RevisionPlanPanel extends ItemView {
 		if (!this.revealPending || !this.loaded) return;
 		this.revealPending = false;
 		const target = this.focusDay ? root.querySelector<HTMLElement>(`[data-plan-day="${this.focusDay}"]`) : root.querySelector<HTMLElement>("[data-plan-section='author-sessions']");
-		target?.scrollIntoView({ block: "start", behavior: "smooth" });
+		target?.scrollIntoView({ block: this.author ? "start" : "nearest", behavior: "smooth" });
 	}
 	/**
 	 * The author planner on one page: what lies ahead as a lane per goal and
@@ -195,7 +202,6 @@ export class RevisionPlanPanel extends ItemView {
 		sessionsHead.createSpan({ cls: "editorialist-author__fold-title", text: "Sessions" });
 		sessionsHead.createSpan({ cls: "editorialist-author__fold-value", text: open ? `${open} open` : "None yet" });
 		const sessionsBody = sessionsFold.createDiv({ cls: "editorialist-author__fold-body" });
-		this.renderViewTabs(sessionsBody);
 		this.renderSessions(sessionsBody);
 		if (!open) sessionsBody.createEl("p", { cls: "editorialist-plan__hint", text: "Fill my days schedules sessions for your goals and for what's due to your editor. You can also add them one at a time from Capacity & work." });
 
@@ -299,6 +305,13 @@ export class RevisionPlanPanel extends ItemView {
 			const revisionWork = this.author ? null : await this.plugin.collectRevisionWork();
 			const work = revisionWork ?? this.plugin.collectAuthorWork();
 			if (book !== this.scopeKey()) { this.stale = true; return; }
+			if (this.book && this.book !== book) {
+				this.focusDay = null;
+				this.calendarOpen = false;
+				this.section = "overview";
+				this.search = "";
+				this.sourceFilter = this.deliveryFilter = "all";
+			}
 			this.book = book;
 			this.candidates = work.candidates;
 			this.warnings = work.warnings;
@@ -383,30 +396,46 @@ export class RevisionPlanPanel extends ItemView {
 			return;
 		}
 
-		if (this.plan.project) {
-			const navigation = root.createDiv({ cls: "editorialist-project__tabs" });
-			for (const [value, label] of [["overview", "Overview"], ["schedule", "Schedule"], ["history", "History"]] as const) { const tab = this.button(navigation, label, () => { this.section = value; this.render(); }); tab.setAttribute("aria-pressed", String(this.section === value)); }
-			if (this.section !== "schedule") {
-				for (const warning of this.warnings) root.createEl("p", { cls: "editorialist-plan__warning", text: warning });
-				const project = this.projectPanel();
-				if (this.section === "overview") project.renderOverview(root); else project.renderHistory(root);
-				this.restoreSections(root);
-				if (this.busy) for (const control of Array.from(root.querySelectorAll<HTMLButtonElement>("button"))) control.disabled = true;
-				container.scrollTop = scrollTop; return;
-			}
+		if (this.plan.project && this.section === "overview") {
+			for (const warning of this.warnings) root.createEl("p", { cls: "editorialist-plan__warning", text: warning });
+			const project = this.projectPanel();
+			project.renderOverview(root);
+			project.renderHistory(root);
+			this.restoreSections(root);
+			if (this.busy) for (const control of Array.from(root.querySelectorAll<HTMLButtonElement>("button"))) control.disabled = true;
+			container.scrollTop = scrollTop;
+			return;
 		}
 		if (this.book && this.loaded && !this.plan.project) this.projectPanel().renderOverview(root);
 		const toolbar = root.createDiv({ cls: "editorialist-plan__toolbar" });
-		this.renderViewTabs(toolbar);
+		if (this.plan.project) {
+			const back = this.button(toolbar, "Engagement", () => this.focusSection("overview"));
+			const arrow = back.createSpan();
+			setIcon(arrow, "arrow-left");
+			back.prepend(arrow);
+			back.addClass("editorialist-plan__back");
+		} else {
+			toolbar.createEl("strong", { text: "Schedule" });
+		}
+		const calendar = this.button(toolbar, "", () => {
+			this.calendarOpen = !this.calendarOpen;
+			if (!this.calendarOpen) this.focusDay = null;
+			this.render();
+			this.contentEl.querySelector<HTMLButtonElement>(".editorialist-plan__calendar-toggle")?.focus({ preventScroll: true });
+		});
+		calendar.addClass("editorialist-plan__icon-button", "editorialist-plan__calendar-toggle");
+		calendar.setAttribute("aria-expanded", String(this.calendarOpen));
+		setHoverLabel(calendar, this.calendarOpen ? "Hide calendar" : "Show calendar");
+		setIcon(calendar.createSpan(), "calendar-days");
 		const refresh = this.button(toolbar, "", () => { void this.refresh(); });
 		refresh.addClass("editorialist-plan__icon-button");
 		setHoverLabel(refresh, "Re-read manuscript notes and feedback to update available work and progress.");
 		setIcon(refresh.createSpan(), "refresh-cw");
 		for (const warning of this.warnings) root.createEl("p", { cls: "editorialist-plan__warning", text: warning });
 		if (!this.book || !this.loaded) return;
-		if (this.view === "days") this.renderBookDays(root);
+		if (this.calendarOpen) this.renderBookDays(root);
 		this.renderSessions(root);
-		this.renderBacklog(root);
+		if (!this.focusDay) this.renderBacklog(root);
 		if (this.plan.entries.length) this.renderSummary(root);
 		this.renderProgress(root);
 		this.renderCapacity(root);
@@ -457,47 +486,41 @@ export class RevisionPlanPanel extends ItemView {
 		const thisWeek = weeks.find((week) => week.some((day) => day.today));
 		if (thisWeek) renderWeekLoad(calendar, thisWeek, { bar: false });
 		renderDayGrid(calendar, weeks, { hint, fluid: true, load: true, open: (day) => this.openDay(day.day) });
+		for (const cell of Array.from(calendar.querySelectorAll<HTMLButtonElement>("button[data-day]"))) {
+			const day = cell.dataset.day;
+			if (!day) continue;
+			cell.setAttribute("aria-pressed", String(this.focusDay === day));
+			this.dropTarget(cell, (id) => { void this.edit(id, (entry) => { entry.day = day; }); });
+		}
 		return calendar;
 	}
-	private renderViewTabs(parent: HTMLElement): void {
-		const tabs = parent.createDiv({ cls: "editorialist-plan__tabs" });
-		for (const [value, label, icon] of [["queue", "Queue", "list-ordered"], ["days", "Days", "calendar-days"]] as const) {
-			const tab = this.button(tabs, label, () => { this.view = value; this.render(); });
-			tab.setAttribute("aria-pressed", String(this.view === value));
-			setIcon(tab.createSpan(), icon);
-		}
-	}
-	/** The plan's sessions, as a queue in the author's order or by day, then the finished ones. */
+	/** A single priority list. Picking a calendar date narrows it to that day's sessions. */
 	private renderSessions(root: HTMLElement): void {
 		const open = this.plan.entries.filter((entry) => !isPlanEntryComplete(entry, this.candidates, this.doneKeys()));
-		if (open.length) {
+		const day = this.focusDay;
+		const visible = day ? open.filter((entry) => entry.day === day) : open;
+		if (day || visible.length) {
 			const heading = root.createDiv({ cls: "editorialist-plan__section-heading" });
-			heading.createEl("h3", { text: this.view === "queue" ? "Your work queue" : "Your schedule" });
-			heading.createSpan({ text: `${open.length} ${open.length === 1 ? "task" : "tasks"}` });
-		}
-		if (this.view === "queue") {
-			if (!this.author && !this.plan.entries.length) {
-				root.createEl("p", { cls: "editorialist-plan__hint", text: "Your queue is empty. Choose work from this book to schedule it here." });
-			}
-			if (open.length) root.createEl("p", { cls: "editorialist-plan__hint", text: "Drag to prioritize · scheduling options on each task" });
-			for (const entry of open) this.renderEntry(root, entry);
-		} else {
-			const dates = [...new Set([...this.weekDays(), ...(this.focusDay ? [this.focusDay] : []), ...open.map((entry) => entry.day).filter((day): day is string => day !== null)])].sort();
-			for (const day of [...dates, null]) {
-				const group = root.createDiv({ cls: "editorialist-plan__day" });
-				group.setAttribute("data-plan-day", day ?? "unscheduled");
-				group.createEl("h4", { text: day ? `${new Date(day + "T12:00:00").toLocaleDateString(undefined, { weekday: "long" })} · ${planDayLabel(day)}` : "Unscheduled" });
-				if (day) {
-					const load = open.filter((entry) => entry.day === day);
-					const upper = load.reduce((sum, entry) => sum + (entry.highMinutes ?? 0), 0);
-					const unknown = load.filter((entry) => entry.lowMinutes === null || entry.highMinutes === null).length;
-					group.createEl("p", { cls: "editorialist-plan__hint", text: `${duration(upper)} estimated / ${duration(this.plan.capacity[new Date(day + "T12:00:00").getDay()] ?? 0)} capacity${unknown ? ` · ${unknown} unestimated` : ""}` });
-				}
-				this.dropTarget(group, (id) => { void this.change((plan) => { const entry = plan.entries.find((item) => item.id === id); if (entry) entry.day = day; }); });
-				for (const entry of open.filter((item) => item.day === day)) this.renderEntry(group, entry);
+			if (day) heading.dataset.planDay = day;
+			heading.createEl("h3", { text: day ? planDayLabel(day) : this.author ? "Planned sessions" : "Work plan" });
+			if (day) {
+				const clear = this.button(heading, "Show all", () => {
+					this.focusDay = null;
+					this.render();
+				});
+				clear.addClass("editorialist-plan__clear-day");
+				const upper = visible.reduce((sum, entry) => sum + (entry.highMinutes ?? 0), 0);
+				const unknown = visible.filter((entry) => entry.highMinutes === null || entry.lowMinutes === null).length;
+				const capacity = this.plan.capacity[new Date(day + "T12:00:00").getDay()] ?? 0;
+				root.createEl("p", { cls: "editorialist-plan__hint", text: !visible.length ? "No open sessions on this day."
+					: unknown === visible.length ? `${visible.length} ${visible.length === 1 ? "session" : "sessions"} · ${duration(capacity)} available`
+					: `${duration(upper)} estimated · ${duration(capacity)} available${unknown ? ` · ${unknown} unestimated` : ""}` });
+			} else {
+				heading.createSpan({ text: String(visible.length) });
 			}
 		}
-		const completed = this.plan.entries.filter((entry) => isPlanEntryComplete(entry, this.candidates, this.doneKeys()));
+		for (const entry of visible) this.renderEntry(root, entry);
+		const completed = this.plan.entries.filter((entry) => (!day || entry.day === day) && isPlanEntryComplete(entry, this.candidates, this.doneKeys()));
 		if (completed.length) {
 			const details = root.createEl("details", { attr: { "data-plan-section": "completed" } });
 			details.createEl("summary", { text: completed.length === 1 ? "1 finished session or resolved source" : `${completed.length} finished sessions or resolved sources` });
@@ -509,9 +532,6 @@ export class RevisionPlanPanel extends ItemView {
 			const open = item.dataset.planSection ? this.sectionOpen.get(item.dataset.planSection) : undefined;
 			if (open !== undefined) item.open = open;
 		}
-	}
-	private weekDays(): string[] {
-		return Array.from({ length: 7 }, (_, index) => { const day = new Date(); day.setDate(day.getDate() + index); return localDate(day); });
 	}
 	// What has actually moved, across the whole book — planned or not, in
 	// order or not. The queue below only knows what was added to it; this is
@@ -577,18 +597,23 @@ export class RevisionPlanPanel extends ItemView {
 	private renderSummary(root: HTMLElement): void {
 		const forecast = forecastPlan(this.plan, this.candidates);
 		const open = this.plan.entries.filter((entry) => !isPlanEntryComplete(entry, this.candidates, this.doneKeys()));
+		// With one task and no deadline its own date and estimate already tell the story.
+		// Always surface conflicts, even when there is no separate forecast to show.
+		if (this.plan.entries.length === 1 && open.length && !this.plan.deadline
+			&& !forecast.unlinkedCount && !forecast.afterDeadlineCount && !forecast.inCushionCount
+			&& !forecast.overloadedDays.length && !forecast.dependencyWarnings.length
+			&& !open.some((entry) => entry.day && entry.day < localDate(new Date()))) return;
 		const summary = root.createDiv({ cls: "editorialist-plan__summary" });
 		const label = summary.createDiv({ cls: "editorialist-plan__summary-label" });
 		setIcon(label.createSpan(), "calendar-check");
 		label.createSpan({ text: this.plan.deadline ? `Working toward ${planDayLabel(this.plan.deadline)}` : "Your revision plan" });
-		const metric = summary.createDiv({ cls: "editorialist-plan__hero-metric" });
-		metric.createSpan({ text: !open.length ? "All planned work finished" : forecast.unknownCount === open.filter((item) => item.required).length && forecast.unknownCount > 0 ? "Time to be estimated" : rangeText(duration(forecast.lowMinutes), duration(forecast.highMinutes)) });
-		summary.createDiv({ cls: "editorialist-plan__hint", text: forecast.unknownCount ? "Known estimate · Some required work is unestimated" : "Estimated time for required work" });
-		if (this.available().length) this.renderAutoPlanButton(summary, false);
-		const stats = summary.createDiv({ cls: "editorialist-plan__stats" });
-		for (const [value, text] of [[open.length, "To do"], [forecast.unknownCount, "Unestimated"], [forecast.unscheduledCount, "Unscheduled"]] as const) {
-			const stat = stats.createDiv(); stat.createEl("strong", { text: String(value) }); stat.createSpan({ text });
-		}
+		const estimated = open.some((entry) => entry.required && entry.lowMinutes !== null && entry.highMinutes !== null);
+		const totals = [
+			!open.length ? "All planned work finished" : estimated ? rangeText(duration(forecast.lowMinutes), duration(forecast.highMinutes)) + " estimated" : "",
+			forecast.unknownCount ? `${forecast.unknownCount} without estimates` : "",
+			forecast.unscheduledCount ? `${forecast.unscheduledCount} unscheduled` : "",
+		].filter(Boolean);
+		if (totals.length) summary.createEl("p", { text: totals.join(" · ") });
 		const resolved = this.plan.entries.length - open.length;
 		const progress = summary.createEl("progress", { cls: "editorialist-plan__progress", attr: { max: String(this.plan.entries.length), value: String(resolved) } });
 		setAccessibleLabel(progress, `${resolved} of ${this.plan.entries.length} planning tasks finished`);
@@ -616,13 +641,12 @@ export class RevisionPlanPanel extends ItemView {
 	// batch, directive, and pending edit in at once, estimated and spread over
 	// the working days to the deadline, so the plan reflects the whole book
 	// instead of the one or two items added by hand.
-	private renderAutoPlanButton(parent: HTMLElement, primary: boolean): void {
+	private renderAutoPlanButton(parent: HTMLElement): void {
 		const count = this.available().length;
 		const button = this.button(parent, "", () => this.plugin.openDeliveryScheduler(null), !count || this.stale);
-		button.addClass("editorialist-plan__autoplan");
-		if (primary) button.addClass("mod-cta");
+		button.addClass("editorialist-plan__autoplan", "mod-cta");
 		setIcon(button.createSpan(), "calendar-range");
-		button.createSpan({ text: primary ? `Auto-plan all ${count} open ${count === 1 ? "item" : "items"}` : `Auto-plan ${count} more open ${count === 1 ? "item" : "items"}${this.plan.deadline ? ` by ${planDayLabel(this.plan.deadline)}` : ""}` });
+		button.createSpan({ text: `Auto-plan all ${count} open ${count === 1 ? "item" : "items"}` });
 	}
 	private renderCapacity(root: HTMLElement): void {
 		const details = root.createEl("details", { cls: "editorialist-plan__capacity", attr: { "data-plan-section": "capacity" } });
@@ -659,7 +683,7 @@ export class RevisionPlanPanel extends ItemView {
 		setIcon(grip, "grip-vertical");
 		grip.addEventListener("dragstart", (event) => { this.dragging = entry.id; row.addClass("is-dragging"); event.dataTransfer?.setData("text/plain", entry.id); });
 		grip.addEventListener("dragend", () => { this.dragging = null; row.removeClass("is-dragging"); });
-		if (this.view === "queue") this.dropTarget(row, (id) => { void this.change((plan) => { plan.entries = movePlanEntry(plan.entries, id, entry.id); }); });
+		this.dropTarget(row, (id) => { void this.change((plan) => { plan.entries = movePlanEntry(plan.entries, id, entry.id); }); });
 		const finish = layout.createEl("button", { attr: { type: "button" } });
 		finish.disabled = this.busy;
 		bindCompletionMenu(finish, entry.done, (done) => this.edit(entry.id, (item) => { item.done = done; }));
@@ -784,7 +808,7 @@ export class RevisionPlanPanel extends ItemView {
 		const search = searchWrap.createEl("input", { type: "search", value: this.search, attr: { placeholder: "Find a scene or instruction…" } });
 		setAccessibleLabel(search, "Find available work");
 		const filters = details.createDiv({ cls: "editorialist-plan__filters" });
-		const deliveryFilter = (this.author ? details : filters).createEl("select", { cls: "dropdown" });
+		const deliveryFilter = filters.createEl("select", { cls: "dropdown" });
 		setAccessibleLabel(deliveryFilter, "Filter available work by delivery");
 		deliveryFilter.createEl("option", { value: "all", text: "All deliveries" });
 		for (const delivery of this.plugin.getEditorialDeliveries()) deliveryFilter.createEl("option", { value: delivery.id, text: delivery.title });
@@ -820,31 +844,29 @@ export class RevisionPlanPanel extends ItemView {
 				}, this.stale);
 				addAll.addClass("editorialist-plan__add-all");
 			}
-			if (!this.author && !this.plan.entries.length && shown.length && shown.length === available.length) {
-				this.renderAutoPlanButton(list, true);
+			if (!this.author && shown.length && shown.length === available.length) {
+				this.renderAutoPlanButton(list);
 			}
-			if (!available.length) list.createEl("p", { cls: "editorialist-plan__empty-copy", text: "No more work to add from this book." });
+			if (!available.length) list.createEl("p", { cls: "editorialist-plan__empty-copy", text: this.author ? "No more work to add." : "No more work to add from this book." });
 			else if (!shown.length) list.createEl("p", { cls: "editorialist-plan__empty-copy", text: "No available work matches this filter." });
 		};
-		const types = { all: this.author ? "All" : "All types", pending: this.author ? "Notes" : "Pending edits", batch: "Line edits", directive: "Editorialisms", preparation: this.author ? "Goals" : "Engagement tasks", response: "Responses" };
-		if (this.author) {
-			for (const [value, label] of Object.entries(types)) {
-				const button = this.button(filters, label, () => { this.sourceFilter = value; this.backlogLimit = 12; for (const item of Array.from(filters.querySelectorAll("button"))) item.setAttribute("aria-pressed", String(item === button)); render(); });
-				button.setAttribute("aria-pressed", String(this.sourceFilter === value));
-			}
-		} else {
-			const type = filters.createEl("select", { cls: "dropdown" });
-			setAccessibleLabel(type, "Filter available work by type");
-			for (const [value, label] of Object.entries(types)) {
-				if (value === "all" || available.some((item) => item.kind === value)) type.createEl("option", { value, text: label });
-			}
-			filters.prepend(type);
-			type.value = this.sourceFilter;
-			if (!type.value) type.value = this.sourceFilter = "all";
-			if (!deliveryFilter.value) deliveryFilter.value = this.deliveryFilter = "all";
-			deliveryFilter.hidden = deliveryFilter.options.length === 1;
-			type.addEventListener("change", () => { this.sourceFilter = type.value; this.backlogLimit = 12; render(); });
+		const types = { all: "All types", pending: "Pending edits", batch: "Line edits", directive: "Editorialisms", preparation: this.author ? "Goals" : "Engagement tasks", response: "Responses" };
+		const type = filters.createEl("select", { cls: "dropdown" });
+		setAccessibleLabel(type, "Filter available work by type");
+		for (const [value, label] of Object.entries(types)) {
+			if (value === "all" || available.some((item) => item.kind === value)) type.createEl("option", { value, text: label });
 		}
+		filters.prepend(type);
+		type.value = this.sourceFilter;
+		if (!type.value) type.value = this.sourceFilter = "all";
+		if (!deliveryFilter.value) deliveryFilter.value = this.deliveryFilter = "all";
+		type.hidden = type.options.length <= 2;
+		deliveryFilter.hidden = !available.some((item) => item.deliveryId) || deliveryFilter.options.length === 1;
+		if (type.hidden) type.value = this.sourceFilter = "all";
+		if (deliveryFilter.hidden) deliveryFilter.value = this.deliveryFilter = "all";
+		filters.hidden = type.hidden && deliveryFilter.hidden;
+		searchWrap.hidden = !available.length && !this.search;
+		type.addEventListener("change", () => { this.sourceFilter = type.value; this.backlogLimit = 12; render(); });
 		deliveryFilter.addEventListener("change", () => { this.deliveryFilter = deliveryFilter.value; this.backlogLimit = 12; render(); });
 		search.addEventListener("input", () => { this.search = search.value; this.backlogLimit = 12; render(); });
 		render();
