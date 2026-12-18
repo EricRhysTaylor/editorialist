@@ -1,8 +1,9 @@
-import { FuzzySuggestModal, Modal, Notice, Setting, TFolder, type App } from "obsidian";
+import { FuzzySuggestModal, Modal, Notice, setIcon, Setting, TFolder, type App } from "obsidian";
 import { createManuscriptTarget, normalizeManuscriptTarget, resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
 import { bookChoiceLabel, bookChoiceNote, type RadialBookChoice } from "../core/RadialBookChoices";
 import { isSceneNoteForScope } from "../core/VaultScope";
-import { buildManuscriptModalShell } from "./primitives/ManuscriptModalShell";
+import { EDITORIALIST_ICON_ID } from "./EditorialistLogoIcon";
+import { setAccessibleLabel } from "./primitives/AccessibleLabel";
 import type EditorialistPlugin from "../main";
 
 export class FolderPicker extends FuzzySuggestModal<TFolder> {
@@ -49,10 +50,16 @@ export class ManuscriptTargetModal extends Modal {
 		return setting;
 	}
 
-	private render(): void {
+	private render(focus?: "source" | "book" | "folder" | "exclusions"): void {
 		const { contentEl } = this;
-		contentEl.addClass("editorialist-target");
-		this.panel = buildManuscriptModalShell(this, "Manuscript target", "Choose the writing to review. This selection stays in place when you open other notes.");
+		this.modalEl.addClass("editorialist-target-dialog");
+		contentEl.empty();
+		this.setTitle("Manuscript target");
+		const bar = contentEl.createDiv({ cls: "editorialist-target-dialog__bar" });
+		setIcon(bar.createSpan({ cls: "editorialist-panel__brand", attr: { "aria-hidden": "true" } }), EDITORIALIST_ICON_ID);
+		bar.append(this.titleEl);
+		const context = bar.createSpan({ cls: "editorialist-target-dialog__context" });
+		this.panel = contentEl.createDiv({ cls: "editorialist-target-dialog__body" });
 		// Only for a folder that is gone, or a folder target's own name: a book
 		// Radial Timeline tracks keeps its folder and title there.
 		const associations = this.plugin.getManuscriptAssociations();
@@ -64,61 +71,76 @@ export class ManuscriptTargetModal extends Modal {
 		// folder target's manuscript is a rare chore, so it sits with the folder
 		// settings below and the dialog opens on the choice of what to review.
 		if (missing) reconnect();
-		this.setting().setName("Review").addDropdown((dropdown) => {
+		this.setting().setName("Review").setDesc("Opening other notes keeps this target.").addDropdown((dropdown) => {
+			dropdown.selectEl.dataset.field = "source";
+			setAccessibleLabel(dropdown.selectEl, "Review");
 			dropdown.addOptions({ none: "Choose a target…", radial: "Follow Radial Timeline", folder: "A folder", note: "Current note", vault: "Entire vault" }).setValue(this.target.kind).onChange((kind) => {
 				if (this.target.kind === "folder") this.folderPath = this.target.path;
 				const path = kind === "note" ? this.notePath : kind === "folder" ? this.folderPath : "";
 				this.target = createManuscriptTarget(kind as ManuscriptTarget["kind"], path);
-				this.render();
+				this.render("source");
 			});
 		});
 		if (this.target.kind === "radial" && this.books.length) {
 			const chosen = this.chosenBook();
 			const book = this.setting().setName("Book").setDesc(chosen ? bookChoiceNote(chosen, this.books) : "Choose a book from Radial Timeline.");
-			book.settingEl.addClass("editorialist-reconnect__field");
 			book.addDropdown((dropdown) => {
-				dropdown.selectEl.addClass("editorialist-reconnect__input");
+				dropdown.selectEl.dataset.field = "book";
+				setAccessibleLabel(dropdown.selectEl, "Book");
 				if (!chosen) dropdown.addOption("", "Choose a book…");
 				for (const choice of this.books) dropdown.addOption(choice.id, bookChoiceLabel(choice));
-				dropdown.setValue(this.bookId).onChange((id) => { this.bookId = id; this.render(); });
+				dropdown.setValue(this.bookId).onChange((id) => { this.bookId = id; this.render("book"); });
 			});
 		}
 		if (this.target.kind === "folder") {
-			this.setting().setName("Folder").setDesc(this.target.path || "Choose the folder containing your manuscript.").addButton((button) => button.setButtonText("Choose folder…").onClick(() => {
-				new FolderPicker(this.app, (folder) => { this.target.path = folder.path; this.render(); }).open();
-			}));
-			this.setting().setName("Include subfolders").addToggle((toggle) => toggle.setValue(this.target.includeSubfolders).onChange((value) => { this.target.includeSubfolders = value; void updatePreview(); }));
+			this.setting().setName("Folder").setDesc(this.target.path || "Choose the folder containing your manuscript.").addButton((button) => {
+				button.buttonEl.dataset.field = "folder";
+				button.setButtonText("Choose folder…").onClick(() => {
+					new FolderPicker(this.app, (folder) => { this.target.path = folder.path; this.render("folder"); }).open();
+				});
+			});
+			this.setting().setName("Include subfolders").addToggle((toggle) => {
+				setAccessibleLabel(toggle.toggleEl, "Include subfolders");
+				toggle.setValue(this.target.includeSubfolders).onChange((value) => { this.target.includeSubfolders = value; void updatePreview(); });
+			});
 			if (!missing && associations.length) reconnect();
 		}
 		if (this.target.kind === "note") {
 			this.setting().setName("Pinned note").setDesc(this.target.path || "Open a Markdown note before choosing this target.").addButton((button) => button.setButtonText("Use current note").setDisabled(!this.notePath || this.notePath === this.target.path).onClick(() => {
 				this.target.path = this.notePath;
-				this.render();
+				this.render("source");
 			}));
 		}
 		if (["folder", "radial", "vault"].includes(this.target.kind)) {
-			const exclusions = this.setting().setName("Exclude folders").setDesc("Vault-relative paths, one per line. Cut archives are always excluded.");
-			exclusions.settingEl.addClass("editorialist-target__exclusions");
-			exclusions.addTextArea((input) => input.setPlaceholder("Book/research").setValue(this.target.excludedFolders.join("\n")).onChange((value) => {
-				this.target.excludedFolders = value.split("\n");
+			this.setting().setName("Exclude folders").setDesc("One path per line. Cut archives stay excluded.").addButton((button) => {
+				button.setButtonText("Add excluded folder…").onClick(() => {
+					new FolderPicker(this.app, (folder) => { this.target.excludedFolders.push(folder.path); this.render("exclusions"); }).open();
+				});
+			});
+			const paths = this.panel.createEl("textarea", { attr: { placeholder: "Book/research", rows: "2", "data-field": "exclusions" } });
+			setAccessibleLabel(paths, "Exclude folders");
+			paths.value = this.target.excludedFolders.join("\n");
+			paths.addEventListener("input", () => {
+				this.target.excludedFolders = paths.value.split("\n");
 				void updatePreview();
-			}));
-			this.panel.createEl("button", { text: "Add excluded folder…", attr: { type: "button" } }).addEventListener("click", () => {
-				new FolderPicker(this.app, (folder) => { this.target.excludedFolders.push(folder.path); this.render(); }).open();
 			});
 		}
-		const preview = this.panel.createDiv({ cls: "editorialist-target__preview", attr: { "aria-live": "polite" } });
-		const actions = contentEl.createDiv({ cls: "editorialist-target__actions" });
+		const actions = contentEl.createDiv({ cls: "editorialist-target-dialog__footer" });
+		const preview = actions.createDiv({ cls: "editorialist-target-dialog__status", attr: { role: "status", "aria-live": "polite" } });
 		const cancel = actions.createEl("button", { text: "Cancel", attr: { type: "button" } });
 		cancel.addEventListener("click", () => this.close());
 		const save = actions.createEl("button", { cls: "mod-cta", text: "Use target", attr: { type: "button" } });
 		const updatePreview = async (): Promise<void> => {
 			const run = ++this.previewRun;
+			save.disabled = true;
 			const scope = await resolveManuscriptTarget(this.app, normalizeManuscriptTarget(this.target), "", this.chosenBook());
 			if (run !== this.previewRun) return;
 			if (this.target.kind === "folder" && !scope.unavailableReason) scope.label = this.plugin.getManuscriptAssociations().find((folder) => folder.path === this.target.path)?.name ?? scope.label;
 			const files = this.app.vault.getMarkdownFiles().filter((file) => isSceneNoteForScope(this.app, file, scope, this.plugin.getCutFolderOverride()));
-			preview.setText(scope.unavailableReason ?? `${scope.label} · ${files.length} eligible note${files.length === 1 ? "" : "s"}`);
+			context.setText(scope.label ?? "");
+			const needsFolder = this.target.kind === "folder" && !this.target.path;
+			preview.toggleClass("is-error", Boolean(scope.unavailableReason) && this.target.kind !== "none" && !needsFolder);
+			preview.setText(needsFolder ? "Choose a folder to continue." : scope.unavailableReason ?? `${files.length} eligible note${files.length === 1 ? "" : "s"}`);
 			save.disabled = Boolean(scope.unavailableReason) || this.saving;
 		};
 		save.addEventListener("click", () => {
@@ -134,6 +156,7 @@ export class ManuscriptTargetModal extends Modal {
 				if (contentEl.isConnected) this.render();
 			});
 		});
+		if (focus) contentEl.querySelector<HTMLElement>(`[data-field="${focus}"]`)?.focus();
 		void updatePreview();
 	}
 }

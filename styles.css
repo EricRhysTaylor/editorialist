@@ -11388,7 +11388,159 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 	min-width: 0;
 }
 
-/* Manuscript dialogs share RT's inset glass shell without depending on RT CSS. */
+/* Manuscript target uses the Instrument Panel geometry even when Radial Timeline is off. */
+.editorialist-target-dialog[class~="modal"] {
+	display: flex;
+	flex-direction: column;
+	width: min(580px, 92vw);
+	max-height: 88vh;
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-l);
+}
+
+.editorialist-target-dialog > [class~="modal-header"] {
+	display: none;
+}
+
+.editorialist-target-dialog > :is([class~="modal-header-button"], [class~="modal-close-button"]) {
+	top: 24px;
+	right: 10px;
+	transform: translateY(-50%);
+}
+
+.editorialist-target-dialog > [class~="modal-content"] {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+	margin: 0;
+	padding: 0;
+}
+
+.editorialist-target-dialog__bar,
+.editorialist-target-dialog__footer {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	min-height: 48px;
+	padding: 8px 20px;
+}
+
+.editorialist-target-dialog__bar {
+	padding-right: 48px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.editorialist-target-dialog__bar [class~="modal-title"] {
+	flex: none;
+	margin: 0;
+	padding: 0;
+	font-size: 16px;
+	font-weight: var(--font-semibold);
+}
+
+.editorialist-target-dialog__context {
+	margin-left: auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font: 500 var(--font-ui-smaller) var(--font-monospace);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--text-muted);
+}
+
+.editorialist-target-dialog__body {
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 16px 20px;
+}
+
+.editorialist-target-dialog__body .editorialist-target__setting {
+	flex-wrap: nowrap;
+	align-items: center;
+	padding: 16px 0;
+}
+
+.editorialist-target-dialog__body .editorialist-target__setting:first-child {
+	padding-top: 0;
+}
+
+.editorialist-target-dialog__body .editorialist-target__setting:last-child {
+	padding-bottom: 0;
+}
+
+.editorialist-target-dialog__body [class~="setting-item-info"] {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.editorialist-target-dialog__body .editorialist-target__control {
+	flex: 0 0 208px;
+	min-width: 0;
+	max-width: 52%;
+}
+
+.editorialist-target-dialog__body select:not(.is-measuring) {
+	width: 100%;
+	min-width: 0;
+	max-width: 100%;
+	text-overflow: ellipsis;
+}
+
+.editorialist-target-dialog__body textarea {
+	display: block;
+	width: 100%;
+	margin: 0;
+	resize: vertical;
+}
+
+.editorialist-target-dialog__footer {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	border-top: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+}
+
+.editorialist-target-dialog__status {
+	flex: 1 1 140px;
+	overflow-wrap: anywhere;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.editorialist-target-dialog__status.is-error {
+	color: var(--text-error);
+}
+
+@media (width <= 520px) {
+	.editorialist-target-dialog__body .editorialist-target__setting {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.editorialist-target-dialog__body .editorialist-target__control {
+		flex: auto;
+		max-width: 100%;
+		justify-content: flex-start;
+	}
+
+	.editorialist-target-dialog__bar {
+		flex-wrap: wrap;
+	}
+
+	.editorialist-target-dialog__context:not(:empty) {
+		width: 100%;
+	}
+}
+
+/* Reconnect keeps its existing inset shell. */
 .editorialist-manuscript-modal[class~="modal"] {
 	width: min(640px, 92vw);
 	max-height: 90vh;
@@ -11484,15 +11636,6 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 
 .editorialist-manuscript-modal .editorialist-reconnect__input {
 	flex: 1 1 100%;
-}
-
-.editorialist-target__exclusions {
-	flex-direction: column;
-	align-items: stretch;
-}
-
-.editorialist-target__exclusions .editorialist-target__control {
-	width: 100%;
 }
 
 .editorialist-manuscript-modal .editorialist-target__actions {
