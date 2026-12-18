@@ -17,9 +17,12 @@ import {
 } from "../core/ReviewTemplate";
 import {
 	decideClipboardImport,
+	assessImportReadiness,
 	describeAssignmentsImport,
+	describeImportReadiness,
 	hasAnySceneMatch,
 	hasImportReadyGroup,
+	importButtonLabel,
 } from "../core/review/ClipboardImportDecision";
 import {
 	convertWordTrackedChanges,
@@ -163,6 +166,7 @@ export class EditorialistModal extends Modal {
 	}
 
 	onClose(): void {
+		this.manualValidationToken++;
 		if (this.manualValidationTimer !== null) {
 			window.clearTimeout(this.manualValidationTimer);
 			this.manualValidationTimer = null;
@@ -270,7 +274,7 @@ export class EditorialistModal extends Modal {
 		const { body: shell, footer } = buildDialog(this, "Revision notes", "large", this.options.activeNoteLabel ?? "");
 		shell.addClass("editorialist-control-modal__content");
 		if (this.showManualPaste && this.activeWordImport()) {
-			shell.createDiv({ cls: "editorialist-control-modal__description", text: "Check what comes in from the Word file, then start the review." });
+			shell.createDiv({ cls: "editorialist-control-modal__description", text: "Check the tracked changes and comments before starting your review." });
 		}
 		// A paste or Word file being checked takes the launcher over until it is
 		// imported or set aside.
@@ -595,7 +599,7 @@ export class EditorialistModal extends Modal {
 		if (!conversion.hasSceneIds) {
 			const callout = parent.createDiv({ cls: "editorialist-control-modal__word-callout" });
 			setIcon(callout.createSpan({ cls: "editorialist-control-modal__word-callout-icon" }), "info");
-			callout.createDiv({ text: "This file has no scene IDs, so each change is placed by finding its sentence in your book. Export with Radial Timeline's Editor round to keep them." });
+			callout.createDiv({ text: "This file has no scene IDs. Editorialist looks for each passage in your book. If it cannot find a destination, it suggests the open note." });
 		}
 		if (layout.length > 0) {
 			const details = parent.createEl("details", { cls: "editorialist-control-modal__word-notes" });
@@ -611,6 +615,7 @@ export class EditorialistModal extends Modal {
 		setIcon(back.createSpan({ cls: "editorialist-control-modal__button-icon" }), "arrow-left");
 		back.createSpan({ text: "Back" });
 		back.addEventListener("click", () => {
+			this.manualValidationToken++;
 			if (this.manualValidationTimer !== null) {
 				window.clearTimeout(this.manualValidationTimer);
 				this.manualValidationTimer = null;
@@ -650,6 +655,7 @@ export class EditorialistModal extends Modal {
 			textArea.onChange((value) => {
 				this.manualText = value;
 				this.manualBatch = null;
+				this.showAssignments = false;
 				this.scheduleManualValidation();
 			});
 		}
@@ -692,38 +698,48 @@ export class EditorialistModal extends Modal {
 			});
 		}
 
-		const buttons = [
-			this.makeActionButtonSpec({
-				text: importLabel,
-				cta: true,
-				disabled: importDisabled,
-				icon: this.manualValidationState === "error" ? "alert-triangle" : "download",
-				onClick: async () => {
-					const batch = await this.ensureManualBatch();
-					if (!batch) {
-						return;
-					}
-
-					if (await this.importManualBatch(batch)) await this.finishBatchImport();
-				},
-			}),
-			this.makeActionButtonSpec({
-				text: "Preview destinations",
-				disabled: !hasText || this.manualValidationState === "pending",
-				icon: "navigation",
-				subtle: true,
-				onClick: async () => {
-					const batch = await this.ensureManualBatch();
-					if (!batch) {
-						return;
-					}
-
-					this.manualBatch = batch;
+		// When none of the text was found, looking at the destinations is the
+		// next step, so that button leads and the import steps back.
+		const displayedBatch = this.manualBatch;
+		const previewFirst = displayedBatch !== null && assessImportReadiness(displayedBatch).state === "unverified";
+		const importButton = this.makeActionButtonSpec({
+			text: importLabel,
+			cta: !previewFirst,
+			subtle: previewFirst,
+			disabled: importDisabled,
+			icon: this.manualValidationState === "error" ? "alert-triangle" : "download",
+			onClick: async () => {
+				// The previous footer can still be visible during the paste debounce.
+				if (!displayedBatch || displayedBatch !== this.manualBatch) return;
+				const batch = await this.ensureManualBatch();
+				if (!batch || this.collectProposedCorrections(batch).length) return;
+				// The manuscript may have changed since the warning was drawn.
+				if (assessImportReadiness(batch).state === "unverified" &&
+					(!previewFirst || batch.contentHash !== displayedBatch.contentHash ||
+						batch.groups.some((group, i) => group.filePath !== displayedBatch.groups[i]?.filePath) ||
+						batch.groups.length !== displayedBatch.groups.length)) {
 					this.showAssignments = true;
-					this.render();
-				},
-			}),
-		];
+					return;
+				}
+
+				if (await this.importManualBatch(batch)) await this.finishBatchImport();
+			},
+		});
+		const previewButton = this.makeActionButtonSpec({
+			text: this.showAssignments ? "Hide destinations" : "Preview destinations",
+			disabled: !hasText || this.manualValidationState === "pending",
+			icon: "navigation",
+			cta: previewFirst && !this.showAssignments,
+			subtle: !previewFirst || this.showAssignments,
+			onClick: async () => {
+				if (this.showAssignments) {
+					this.showAssignments = false;
+					return;
+				}
+				if (await this.ensureManualBatch()) this.showAssignments = true;
+			},
+		});
+		const buttons = previewFirst ? [previewButton, importButton] : [importButton, previewButton];
 
 		if (onlyEditorialism) buttons.splice(0, buttons.length);
 		if (hasEditorialism) {
@@ -761,19 +777,26 @@ export class EditorialistModal extends Modal {
 			case "error":
 				return "Can't import — see issues above";
 			default:
-				return "Import and start review";
+				return this.manualBatch ? importButtonLabel(this.manualBatch) : "Import and start review";
 		}
 	}
 
+	// Green only when the suggestions were found in the manuscript. A batch can
+	// have a note to go to and still match none of its text.
 	private renderManualValidationOk(parent: HTMLElement, batch: ReviewImportBatch): void {
-		const banner = parent.createDiv({ cls: "editorialist-control-modal__validation-ok" });
-		const icon = banner.createSpan({ cls: "editorialist-control-modal__validation-ok-icon" });
-		setIcon(icon, "check-circle-2");
 		const matched = batch.summary.totalMatchedScenes;
-		const sceneNoun = matched === 1 ? "scene" : "scenes";
+		const readiness = describeImportReadiness(
+			batch,
+			this.describeBatchEntries(batch),
+			`${matched} matched ${matched === 1 ? "scene" : "scenes"}`,
+		);
+		const tone = readiness.ok ? "ok" : "warn";
+		const banner = parent.createDiv({ cls: `editorialist-control-modal__validation-${tone}` });
+		const icon = banner.createSpan({ cls: `editorialist-control-modal__validation-${tone}-icon` });
+		setIcon(icon, readiness.ok ? "check-circle-2" : "alert-triangle");
 		banner.createSpan({
-			cls: "editorialist-control-modal__validation-ok-text",
-			text: `${this.describeBatchEntries(batch)} ready · ${matched} matched ${sceneNoun}`,
+			cls: `editorialist-control-modal__validation-${tone}-text`,
+			text: readiness.text,
 		});
 		this.renderUnroutedMemoWarning(parent, batch);
 	}
@@ -899,11 +922,13 @@ export class EditorialistModal extends Modal {
 		const destinationPlural = this.getDestinationNounPlural(batch);
 		const summary = parent.createDiv({ cls: "editorialist-control-modal__summary" });
 		if (batch.targetSnapshot) summary.createDiv({ text: batch.targetSnapshot.unavailableReason ?? `Manuscript: ${batch.targetSnapshot.label ?? "Entire vault (legacy)"} · ${batch.targetSnapshot.paths.length} eligible notes` });
+		const { totalMatchedScenes, totalUnresolvedScenes, totalMismatches } = batch.summary;
+		const destinations = [countLabel(totalMatchedScenes, "destination") || "No destinations", this.describeBatchEntries(batch)];
+		if (totalUnresolvedScenes) destinations.push(`${totalUnresolvedScenes} unresolved ${destinationPlural}`);
+		if (totalMismatches) destinations.push(countLabel(totalMismatches, "conflicting destination"));
+		summary.createDiv({ text: destinations.join(" • ") });
 		summary.createDiv({
-			text: `${batch.summary.totalMatchedScenes} matched ${destinationPlural} • ${this.describeBatchEntries(batch)} • ${batch.summary.totalUnresolvedScenes} unresolved ${destinationPlural} • ${batch.summary.totalMismatches} mismatches`,
-		});
-		summary.createDiv({
-			text: `${batch.summary.totalResolvedScenes} ready • ${batch.summary.totalExactMatches} exact • ${batch.summary.totalAdvisoryOnly} advisory • ${batch.summary.totalUnresolvedMatches} need attention`,
+			text: `${batch.summary.totalExactMatches} exact • ${batch.summary.totalAdvisoryOnly} advisory • ${batch.summary.totalUnresolvedMatches} need attention`,
 		});
 		if (batch.unroutedMemos.length > 0) {
 			summary.createDiv({
@@ -1036,7 +1061,7 @@ export class EditorialistModal extends Modal {
 			return `${group.exactInferredCount} exact match${group.exactInferredCount === 1 ? "" : "es"}`;
 		}
 		const memoSuffix = group.memos.length > 0 ? ` • ${group.memos.length} memo${group.memos.length === 1 ? "" : "s"}` : "";
-		return `${group.suggestions.length} formatted revision notes • ${group.exactCount} exact • ${group.advisoryCount} advisory • ${group.mismatchCount} mismatched • ${group.unresolvedCount} unresolved${memoSuffix}`;
+		return `${group.suggestions.length} formatted revision notes • ${group.exactCount} exact • ${group.advisoryCount} advisory • ${group.mismatchCount ? `${countLabel(group.mismatchCount, "conflicting destination")} • ` : ""}${group.unresolvedCount} unresolved${memoSuffix}`;
 	}
 
 	private renderDetectionGrid(parent: HTMLElement, items: readonly DetectionItem[]): void {
@@ -1120,6 +1145,7 @@ export class EditorialistModal extends Modal {
 	}
 
 	private async ensureManualBatch(): Promise<ReviewImportBatch | null> {
+		const token = this.manualValidationToken;
 		const rawText = this.manualText.trim();
 		if (!rawText) {
 			return null;
@@ -1140,6 +1166,7 @@ export class EditorialistModal extends Modal {
 			return null;
 		}
 
+		if (token !== this.manualValidationToken) return null;
 		const diagnostic = this.diagnoseManualBatch(batch);
 		if (diagnostic) {
 			this.setManualImportError(diagnostic);
@@ -1156,6 +1183,8 @@ export class EditorialistModal extends Modal {
 	// import button update reactively as the user pastes/edits — they don't have
 	// to click a button to find out the paste is rejected.
 	private scheduleManualValidation(): void {
+		// Invalidate an earlier inspection before the new timer starts.
+		this.manualValidationToken++;
 		if (this.manualValidationTimer !== null) {
 			window.clearTimeout(this.manualValidationTimer);
 		}
@@ -1471,8 +1500,15 @@ export class EditorialistModal extends Modal {
 			}];
 		}
 
-		const readyGroups = this.hasImportReadyGroup(activeBatch);
+		// A batch that has a note to go to and none of whose text is there is not
+		// ready, whether it named scenes or fell to the open note: the card says
+		// so and opens the preview, as decideClipboardImport does.
+		const readiness = assessImportReadiness(activeBatch);
+		const nothingMatched = this.hasImportReadyGroup(activeBatch) && readiness.state === "unverified";
+		const readyForNote = localNoteBatch && !nothingMatched;
+		const readyGroups = this.hasImportReadyGroup(activeBatch) && !nothingMatched;
 		const hasSceneMatches = this.hasAnySceneMatch(activeBatch);
+		const unmatchedSuffix = readiness.state === "partial" ? ` · ${readiness.unmatched} did not match` : "";
 		return [{
 			actionHint: readyGroups
 				? "→ Import and start review"
@@ -1480,20 +1516,22 @@ export class EditorialistModal extends Modal {
 					? "→ Review matches"
 					: "→ No valid destination",
 			disabled: localNoteBatch ? false : !readyGroups && !hasSceneMatches,
-			emphasized: localNoteBatch || readyGroups,
-			icon: localNoteBatch ? "file-text" : readyGroups ? "map-pinned" : "triangle-alert",
+			emphasized: readyForNote || readyGroups,
+			icon: readyForNote ? "file-text" : readyGroups ? "map-pinned" : "triangle-alert",
 			id: "active-book",
 			label,
-			description: localNoteBatch
-				? "AI reply found, ready for this note"
-				: readyGroups
-					? `AI reply found · ${this.formatReadyScenesDescription(activeBatch)}${this.formatUnroutedMemoSuffix(activeBatch)}`
-					: hasSceneMatches
-						? "AI reply found, but only ambiguous or unresolved scene matches"
-						: activeBatch.unroutedMemos.length > 0
-							? "AI reply found, but its SceneIds match no scene in the active book"
-							: "AI reply found, but no matching scene text",
-			tone: localNoteBatch || readyGroups ? "success" : "danger",
+			description: nothingMatched
+				? `AI reply found, but none of its text matches ${localNoteBatch ? "this note" : "your manuscript"}`
+				: localNoteBatch
+					? `AI reply found, ready for this note${unmatchedSuffix}`
+					: readyGroups
+						? `AI reply found · ${this.formatReadyScenesDescription(activeBatch)}${unmatchedSuffix}${this.formatUnroutedMemoSuffix(activeBatch)}`
+						: hasSceneMatches
+							? "AI reply found, but only ambiguous or unresolved scene matches"
+							: activeBatch.unroutedMemos.length > 0
+								? "AI reply found, but its SceneIds match no scene in the active book"
+								: "AI reply found, but no matching scene text",
+			tone: readyForNote || readyGroups ? "success" : "danger",
 		}];
 	}
 
