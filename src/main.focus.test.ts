@@ -1,6 +1,7 @@
 import { MarkdownView } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import EditorialistPlugin from "./main";
+import { PendingEditsPanel } from "./ui/PendingEditsPanel";
 import { ReviewPanel } from "./ui/ReviewPanel";
 
 vi.mock("obsidian", async (importOriginal) => ({
@@ -56,4 +57,30 @@ describe("moving focus between leaves", () => {
 		expect(stub.resyncSessionForActiveNote).not.toHaveBeenCalled();
 		expect(stub.syncActiveEditorDecorations).not.toHaveBeenCalled();
 	});
+});
+
+it("refreshes Pending edits on a Radial Timeline book change while leaving the pinned target alone", () => {
+	const refresh = vi.fn();
+	const view = Object.assign(Object.create(PendingEditsPanel.prototype) as PendingEditsPanel, { refresh });
+	const activeBookId = vi.fn().mockReturnValueOnce("A").mockReturnValue("B");
+	const stub = {
+		app: { workspace: { getLeavesOfType: () => [{ view }] } },
+		radialBookGoals: { activeBookId },
+		getManuscriptTarget: () => ({ kind: "note" }),
+		followManuscriptScope: vi.fn(),
+		refreshPendingEditsPanels: Reflect.get(EditorialistPlugin.prototype, "refreshPendingEditsPanels") as () => void,
+		registerInterval: vi.fn(),
+	};
+	const setInterval = vi.fn();
+	vi.stubGlobal("window", { setInterval });
+	try {
+		(Reflect.get(EditorialistPlugin.prototype, "watchRadialBook") as () => void).call(stub);
+		const tick = setInterval.mock.calls[0]![0] as () => void;
+		tick();
+		tick();
+		expect(refresh).toHaveBeenCalledOnce();
+		expect(stub.followManuscriptScope).not.toHaveBeenCalled();
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });

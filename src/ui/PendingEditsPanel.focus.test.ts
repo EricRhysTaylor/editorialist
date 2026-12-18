@@ -29,12 +29,14 @@ function summaryOf(scenes: Array<{ scenePath: string; title: string; count: numb
 	};
 }
 
-function mount() {
+function mount(target: { kind: string; label: string } = { kind: "radial", label: "Book" }) {
 	let summary = summaryOf([{ scenePath: "Book/7 Jane Falls Ill.md", title: "7 Jane Falls Ill", count: 2 }]);
 	const leafChange: Array<(leaf: unknown) => void> = [];
 	const pendingEdits = {
 		refreshPendingEditsSummary: vi.fn(async () => {}),
 		getPendingEditsSummary: () => summary,
+		// The queue is always read from Radial Timeline's active book.
+		getSourceBookTitle: () => "Book",
 		getUnavailableReason: () => null,
 		startPendingEditsReview: vi.fn(async () => {}),
 		startPendingEditsReviewForScene: vi.fn(async () => {}),
@@ -48,7 +50,12 @@ function mount() {
 			},
 		},
 	};
-	const plugin = { pendingEdits, getActiveBookScopeInfo: () => ({ label: "Book" }), getManuscriptFiles: () => [] };
+	const plugin = {
+		pendingEdits,
+		getActiveBookScopeInfo: () => ({ label: target.label, target }),
+		getManuscriptTarget: () => target,
+		getManuscriptFiles: () => [],
+	};
 	const leaf = { app };
 	// SAFE: the panel reaches the plugin and app only through the members stubbed above.
 	const panel = new PendingEditsPanel(leaf as never, plugin as unknown as EditorialistPlugin);
@@ -110,5 +117,24 @@ describe("the pending edits panel taking focus", () => {
 
 		expect(button?.isConnected).toBe(false);
 		expect(panel.contentEl.querySelectorAll(".editorialist-pending-panel__row")).toHaveLength(2);
+	});
+});
+
+// With Welcome.md pinned as the target, the header read "Welcome · 1 note"
+// above a scene of the Radial Timeline book the queue was really read from.
+describe("the pending edits panel naming its book", () => {
+	const bookLine = (panel: PendingEditsPanel): string | undefined => panel.contentEl.querySelector(".editorialist-panel__book")?.textContent;
+
+	it("names the Radial Timeline book when the manuscript target is a pinned note", async () => {
+		const { panel } = mount({ kind: "note", label: "Welcome" });
+		await panel.onOpen();
+		expect(bookLine(panel)).toBe("Book · Radial Timeline");
+		expect(panel.contentEl.querySelector(".editorialist-panel__target")).toBeNull();
+	});
+
+	it("keeps the target button when the target follows Radial Timeline", async () => {
+		const { panel } = mount();
+		await panel.onOpen();
+		expect(panel.contentEl.querySelector(".editorialist-panel__target")?.textContent).toBe("Book · 0 notes");
 	});
 });

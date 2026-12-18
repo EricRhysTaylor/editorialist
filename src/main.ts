@@ -1641,8 +1641,13 @@ export default class EditorialistPlugin extends Plugin {
 		this.radialBookFollowed = this.radialBookGoals.activeBookId();
 		this.registerInterval(window.setInterval(() => {
 			const id = this.radialBookGoals.activeBookId();
-			if (id === this.radialBookFollowed || this.getManuscriptTarget()?.kind !== "radial") return;
+			if (id === this.radialBookFollowed) return;
 			this.radialBookFollowed = id;
+			if (this.getManuscriptTarget()?.kind !== "radial") {
+				// Pending edits follows the active book even when the manuscript stays pinned.
+				this.refreshPendingEditsPanels();
+				return;
+			}
 			void this.followManuscriptScope().catch((error: unknown) => console.error("Editorialist: could not follow the Radial Timeline book", error));
 		}, 1500));
 	}
@@ -1663,7 +1668,14 @@ export default class EditorialistPlugin extends Plugin {
 		this.syncActiveEditorDecorations();
 		this.refreshReviewPanel();
 		this.refreshEditorialismPanel();
+		this.refreshPendingEditsPanels();
 		await this.refreshPlanViews();
+	}
+
+	private refreshPendingEditsPanels(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(PENDING_EDITS_PANEL_VIEW_TYPE)) {
+			if (leaf.view instanceof PendingEditsPanel) void leaf.view.refresh();
+		}
 	}
 
 	getBookFolderOverride(): string {
