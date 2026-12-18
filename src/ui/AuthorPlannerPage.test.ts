@@ -48,6 +48,33 @@ function authorPage(): { root: HTMLElement; panel: RevisionPlanPanel; plugin: { 
 }
 
 describe("an engagement's schedule", () => {
+	it("keeps book work out of the queue until requested and combines type and delivery filters", () => {
+		const { panel, root } = authorPage();
+		root.empty();
+		const candidates = [
+			{ kind: "pending", path: "s", locator: "a", title: "Scene note", detail: "", complete: false },
+			{ kind: "response", path: "s", locator: "b", title: "Reply to Morgan", detail: "", complete: false, deliveryId: "m" },
+			{ kind: "response", path: "s", locator: "c", title: "Reply to Lee", detail: "", complete: false, deliveryId: "l" },
+		];
+		Object.assign(panel, { author: false, plan: emptyRevisionPlan(), candidates,
+			plugin: { getEditorialDeliveries: () => [{ id: "m", title: "Morgan" }, { id: "l", title: "Lee" }] } });
+		const draw = () => Reflect.apply(Reflect.get(panel, "renderBacklog") as (host: HTMLElement) => void, panel, [root]);
+		draw();
+		const work = root.querySelector<HTMLDetailsElement>('[data-plan-section="book-work"]')!;
+		expect(work.open).toBe(false);
+		expect(work.querySelector("summary")?.textContent).toContain("Add work from this book");
+		work.open = true;
+		const [type, delivery] = Array.from(work.querySelectorAll("select"));
+		expect(Array.from(type!.options, (option) => option.value)).toEqual(["all", "pending", "response"]);
+		type!.value = "response";
+		type!.dispatchEvent(new Event("change"));
+		expect(work.querySelectorAll("[data-work-kind]")).toHaveLength(2);
+		delivery!.value = "m";
+		delivery!.dispatchEvent(new Event("change"));
+		expect(work.querySelectorAll("[data-work-kind]")).toHaveLength(1);
+		expect(work.querySelector("[data-work-kind]")?.textContent).toContain("Reply to Morgan");
+	});
+
 	it("draws the book's days as squares, its editor's start ringed, and opens a day in its sessions", () => {
 		const project = createEditorialProject("Morgan Lee", shift(16), () => "p");
 		project.expectedReturn = shift(58);

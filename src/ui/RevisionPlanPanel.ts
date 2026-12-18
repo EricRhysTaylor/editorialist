@@ -395,6 +395,7 @@ export class RevisionPlanPanel extends ItemView {
 				container.scrollTop = scrollTop; return;
 			}
 		}
+		if (this.book && this.loaded && !this.plan.project) this.projectPanel().renderOverview(root);
 		const toolbar = root.createDiv({ cls: "editorialist-plan__toolbar" });
 		this.renderViewTabs(toolbar);
 		const refresh = this.button(toolbar, "", () => { void this.refresh(); });
@@ -406,9 +407,8 @@ export class RevisionPlanPanel extends ItemView {
 		if (this.view === "days") this.renderBookDays(root);
 		this.renderSessions(root);
 		this.renderBacklog(root);
-		if (!this.plan.project) this.projectPanel().renderOverview(root);
+		if (this.plan.entries.length) this.renderSummary(root);
 		this.renderProgress(root);
-		this.renderSummary(root);
 		this.renderCapacity(root);
 		this.restoreSections(root);
 		container.scrollTop = scrollTop;
@@ -476,6 +476,9 @@ export class RevisionPlanPanel extends ItemView {
 			heading.createSpan({ text: `${open.length} ${open.length === 1 ? "task" : "tasks"}` });
 		}
 		if (this.view === "queue") {
+			if (!this.author && !this.plan.entries.length) {
+				root.createEl("p", { cls: "editorialist-plan__hint", text: "Your queue is empty. Choose work from this book to schedule it here." });
+			}
 			if (open.length) root.createEl("p", { cls: "editorialist-plan__hint", text: "Drag to prioritize · scheduling options on each task" });
 			for (const entry of open) this.renderEntry(root, entry);
 		} else {
@@ -520,7 +523,11 @@ export class RevisionPlanPanel extends ItemView {
 		const summary = summarizePlanProgress(progress, today, this.plan.deadline);
 		const total = summary.done + summary.remaining;
 		if (!total) return;
-		const card = root.createDiv({ cls: "editorialist-plan__momentum" });
+		const progressSection = root.createEl("details", { cls: "editorialist-plan__book-progress", attr: { "data-plan-section": "book-progress" } });
+		const heading = progressSection.createEl("summary");
+		heading.createSpan({ text: "Book progress" });
+		heading.createSpan({ cls: "editorialist-plan__capacity-value", text: `${summary.done} of ${total} done` });
+		const card = progressSection.createDiv({ cls: "editorialist-plan__momentum" });
 		const label = card.createDiv({ cls: "editorialist-plan__summary-label" });
 		setIcon(label.createSpan(), "trending-up");
 		label.createSpan({ text: "Progress across the book" });
@@ -574,18 +581,6 @@ export class RevisionPlanPanel extends ItemView {
 		const label = summary.createDiv({ cls: "editorialist-plan__summary-label" });
 		setIcon(label.createSpan(), "calendar-check");
 		label.createSpan({ text: this.plan.deadline ? `Working toward ${planDayLabel(this.plan.deadline)}` : "Your revision plan" });
-		if (!this.plan.entries.length) {
-			summary.createEl("h2", { text: "Choose what comes next." });
-			summary.createEl("p", { text: this.plan.project ? "Bring engagement tasks, scene notes, review batches and directives into one working queue." : "Bring scene notes, review batches, and directives into one working queue." });
-			const choose = this.button(summary, "Choose work", () => {
-				const backlog = root.querySelector<HTMLDetailsElement>(".editorialist-plan__backlog");
-				if (backlog) { backlog.open = true; backlog.scrollIntoView({ block: "start", behavior: "smooth" }); backlog.querySelector<HTMLInputElement>("input")?.focus(); }
-			});
-			choose.addClass("editorialist-plan__choose");
-			setIcon(choose.createSpan(), "arrow-down");
-			if (this.available().length) this.renderAutoPlanButton(summary, true);
-			return;
-		}
 		const metric = summary.createDiv({ cls: "editorialist-plan__hero-metric" });
 		metric.createSpan({ text: !open.length ? "All planned work finished" : forecast.unknownCount === open.filter((item) => item.required).length && forecast.unknownCount > 0 ? "Time to be estimated" : rangeText(duration(forecast.lowMinutes), duration(forecast.highMinutes)) });
 		summary.createDiv({ cls: "editorialist-plan__hint", text: forecast.unknownCount ? "Known estimate · Some required work is unestimated" : "Estimated time for required work" });
@@ -779,17 +774,17 @@ export class RevisionPlanPanel extends ItemView {
 		return this.candidates.filter((candidate) => !candidate.inactive && !candidate.complete && !planned.has(sourceKey(candidate)) && resolvePlanSource(candidate, this.candidates).state === "ready");
 	}
 	private renderBacklog(root: HTMLElement): void {
-		const details = root.createEl("details", { cls: "editorialist-plan__backlog", attr: { open: "" } });
+		const details = root.createEl("details", { cls: "editorialist-plan__backlog", attr: this.author ? { open: "" } : { "data-plan-section": "book-work" } });
 		const available = this.available();
 		const heading = details.createEl("summary");
-		heading.createSpan({ text: "Available work" });
+		heading.createSpan({ text: this.author ? "Available work" : "Add work from this book" });
 		heading.createSpan({ cls: "editorialist-plan__count", text: String(available.length) });
 		const searchWrap = details.createDiv({ cls: "editorialist-plan__search" });
 		setIcon(searchWrap.createSpan(), "search");
 		const search = searchWrap.createEl("input", { type: "search", value: this.search, attr: { placeholder: "Find a scene or instruction…" } });
 		setAccessibleLabel(search, "Find available work");
 		const filters = details.createDiv({ cls: "editorialist-plan__filters" });
-		const deliveryFilter = details.createEl("select", { cls: "dropdown" });
+		const deliveryFilter = (this.author ? details : filters).createEl("select", { cls: "dropdown" });
 		setAccessibleLabel(deliveryFilter, "Filter available work by delivery");
 		deliveryFilter.createEl("option", { value: "all", text: "All deliveries" });
 		for (const delivery of this.plugin.getEditorialDeliveries()) deliveryFilter.createEl("option", { value: delivery.id, text: delivery.title });
@@ -825,11 +820,30 @@ export class RevisionPlanPanel extends ItemView {
 				}, this.stale);
 				addAll.addClass("editorialist-plan__add-all");
 			}
-			if (!shown.length) list.createEl("p", { cls: "editorialist-plan__empty-copy", text: "No available work matches this filter." });
+			if (!this.author && !this.plan.entries.length && shown.length && shown.length === available.length) {
+				this.renderAutoPlanButton(list, true);
+			}
+			if (!available.length) list.createEl("p", { cls: "editorialist-plan__empty-copy", text: "No more work to add from this book." });
+			else if (!shown.length) list.createEl("p", { cls: "editorialist-plan__empty-copy", text: "No available work matches this filter." });
 		};
-		for (const [value, label] of Object.entries({ all: "All", pending: "Notes", batch: "Line edits", directive: "Editorialisms", preparation: this.author ? "Goals" : "Engagement tasks", response: "Responses" })) {
-			const button = this.button(filters, label, () => { this.sourceFilter = value; this.backlogLimit = 12; for (const item of Array.from(filters.querySelectorAll("button"))) item.setAttribute("aria-pressed", String(item === button)); render(); });
-			button.setAttribute("aria-pressed", String(this.sourceFilter === value));
+		const types = { all: this.author ? "All" : "All types", pending: this.author ? "Notes" : "Pending edits", batch: "Line edits", directive: "Editorialisms", preparation: this.author ? "Goals" : "Engagement tasks", response: "Responses" };
+		if (this.author) {
+			for (const [value, label] of Object.entries(types)) {
+				const button = this.button(filters, label, () => { this.sourceFilter = value; this.backlogLimit = 12; for (const item of Array.from(filters.querySelectorAll("button"))) item.setAttribute("aria-pressed", String(item === button)); render(); });
+				button.setAttribute("aria-pressed", String(this.sourceFilter === value));
+			}
+		} else {
+			const type = filters.createEl("select", { cls: "dropdown" });
+			setAccessibleLabel(type, "Filter available work by type");
+			for (const [value, label] of Object.entries(types)) {
+				if (value === "all" || available.some((item) => item.kind === value)) type.createEl("option", { value, text: label });
+			}
+			filters.prepend(type);
+			type.value = this.sourceFilter;
+			if (!type.value) type.value = this.sourceFilter = "all";
+			if (!deliveryFilter.value) deliveryFilter.value = this.deliveryFilter = "all";
+			deliveryFilter.hidden = deliveryFilter.options.length === 1;
+			type.addEventListener("change", () => { this.sourceFilter = type.value; this.backlogLimit = 12; render(); });
 		}
 		deliveryFilter.addEventListener("change", () => { this.deliveryFilter = deliveryFilter.value; this.backlogLimit = 12; render(); });
 		search.addEventListener("input", () => { this.search = search.value; this.backlogLimit = 12; render(); });

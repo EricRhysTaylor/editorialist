@@ -324,7 +324,7 @@ export function createReviewToolbarElement(
 				void plugin.pendingEdits.selectNextPendingEditSegment();
 			},
 			!state.canNext,
-			true,
+			"next",
 			undefined,
 			true,
 		);
@@ -337,6 +337,7 @@ export function createReviewToolbarElement(
 				void plugin.pendingEdits.completeSelectedPendingEditSegment();
 			},
 			!state.canComplete,
+			"complete",
 		);
 		buildButton(
 			actions,
@@ -472,7 +473,7 @@ export function createReviewToolbarElement(
 			void plugin.reviewActions.acceptSelectedSuggestion();
 		},
 		!state.canApply,
-		true,
+		"apply",
 		[
 			{
 				kind: "bulk",
@@ -604,7 +605,7 @@ function bindLegendReveal(toolbar: HTMLElement, legend: HTMLElement): void {
 	trigger?.addEventListener("blur", scheduleClose);
 }
 
-// Inline asterisk that reveals the shortcut legend on hover or keyboard focus.
+// Keyboard icon that reveals the shortcut legend on hover or keyboard focus.
 // Visibility is driven by bindLegendReveal above, so this element is just an
 // unstyled, focusable icon — no button chrome.
 function buildLegendTrigger(parent: HTMLElement): void {
@@ -617,7 +618,7 @@ function buildLegendTrigger(parent: HTMLElement): void {
 	trigger.setAttribute("role", "button");
 	trigger.setAttribute("aria-expanded", "false");
 	markAsNonEditorSurface(trigger);
-	setIcon(trigger, "asterisk");
+	setIcon(trigger, "keyboard");
 	setAccessibleLabel(trigger, t("toolbar.shortcuts"));
 }
 
@@ -651,13 +652,14 @@ function buildFlatIconButton(
 	});
 }
 
-function buildButton(	parent: HTMLElement,
+function buildButton(
+	parent: HTMLElement,
 	tracker: ToolbarKeyTracker,
 	label: string,
 	icon: string,
 	onClick: () => void,
 	disabled = false,
-	isApply = false,
+	caption: "apply" | "next" | "complete" | false = false,
 	alternateActions?: Array<{
 		kind: "advance" | "bulk" | "open";
 		label: string;
@@ -670,7 +672,7 @@ function buildButton(	parent: HTMLElement,
 	const button = new ButtonComponent(parent);
 	button.setDisabled(disabled);
 	button.buttonEl.addClass("ert-btn", "ert-btn--flat", "editorialist-toolbar__button");
-	if (isApply) {
+	if (caption === "apply" || caption === "next") {
 		button.buttonEl.addClass("editorialist-toolbar__button--apply");
 	}
 	if (autoFocus && !disabled) {
@@ -683,6 +685,14 @@ function buildButton(	parent: HTMLElement,
 	markAsNonEditorSurface(button.buttonEl);
 	const iconEl = button.buttonEl.createSpan({ cls: "editorialist-toolbar__button-icon" });
 	markAsNonEditorSurface(iconEl);
+	const text = caption ? button.buttonEl.createSpan({ cls: "editorialist-toolbar__button-label" }) : null;
+	if (text) {
+		button.buttonEl.addClass("editorialist-toolbar__button--text");
+		markAsNonEditorSurface(text);
+		if (caption === "apply") button.buttonEl.addClass("editorialist-toolbar__button--decision");
+		if (caption === "next") text.setText(t("toolbar.nextShort"));
+		if (caption === "complete") text.setText(t("toolbar.completeShort"));
+	}
 	let unsubscribeShiftTracking: (() => void) | null = null;
 	let removalObserver: MutationObserver | null = null;
 	if (alternateActions && alternateActions.length > 0) {
@@ -702,8 +712,10 @@ function buildButton(	parent: HTMLElement,
 		const activeAlternateAction = getActiveAlternateAction(state);
 		const nextLabel = activeAlternateAction?.label ?? label;
 		const nextIcon = activeAlternateAction?.icon ?? icon;
-		// An icon alone: it says what it does on hover, and what a held
-		// modifier turns it into.
+		if (text && caption === "apply") {
+			text.setText(activeAlternateAction?.kind === "bulk" ? t("toolbar.applyAll")
+				: activeAlternateAction?.kind === "advance" ? t("toolbar.advanceShort") : t("toolbar.applyShort"));
+		}
 		setHoverLabel(button.buttonEl, nextLabel);
 		button.buttonEl.setAttribute("data-editorialist-modifier-mode", activeAlternateAction?.kind ?? "default");
 		setIcon(iconEl, nextIcon);

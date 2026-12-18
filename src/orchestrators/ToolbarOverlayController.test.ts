@@ -152,7 +152,9 @@ describe("ToolbarOverlayController", () => {
 		controller.sync(editorView, { mode: "review" } as ToolbarState, { start: 1, end: 5 });
 		rafCallbacks[0]?.();
 		const setProperty = vi.mocked(el!.style.setProperty);
-		expect(setProperty).not.toHaveBeenCalled();
+		// Size it for the editor (8 px inset per side), without writing a position.
+		expect(setProperty.mock.calls).toEqual([["--editorialist-toolbar-max-width", "84px"]]);
+		setProperty.mockClear();
 
 		passageTop = 120;
 		controller.scheduleReposition();

@@ -32,6 +32,8 @@
 
 /* === Toolbar / overlay =================================================== */
 .editorialist-toolbar-overlay {
+	width: max-content;
+	max-width: var(--editorialist-toolbar-max-width, calc(100vw - 16px));
 	position: fixed;
 	left: 0;
 	top: 0;
@@ -50,16 +52,15 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 0.55rem;
-	padding: 0.45rem 0.55rem;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 6px 8px;
 	margin: 0;
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 64%, transparent);
+	border: 1px solid var(--background-modifier-border-hover);
 	border-radius: var(--editorialist-radius-card);
-	background: color-mix(in srgb, var(--background-secondary) 50%, transparent);
-	backdrop-filter: blur(10px);
-	font-family: var(--font-monospace);
-	text-transform: uppercase;
-	letter-spacing: 0.06em;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+	font-family: var(--font-interface);
 	pointer-events: auto;
 }
 
@@ -80,20 +81,31 @@
 }
 
 .editorialist-toolbar--pending-edits {
-	flex-direction: column;
-	align-items: stretch;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
 	gap: var(--editorialist-space-sm);
 	padding: 0.55rem 0.7rem;
 	max-width: min(640px, calc(100vw - 3rem));
 }
 
 .editorialist-toolbar--pending-edits .editorialist-toolbar__leading {
-	align-self: flex-end;
+	grid-column: 2;
+	grid-row: 1;
 }
 
 .editorialist-toolbar--pending-edits .editorialist-toolbar__meta {
-	flex-wrap: wrap;
-	white-space: normal;
+	grid-column: 1;
+	grid-row: 1;
+}
+
+.editorialist-toolbar--pending-edits .editorialist-toolbar__meta .editorialist-toolbar__meta-segment--positive {
+	color: var(--text-normal);
+}
+
+.editorialist-toolbar--pending-edits .editorialist-toolbar__actions,
+.editorialist-toolbar__pending-brief,
+.editorialist-toolbar__pending-body {
+	grid-column: 1 / -1;
 }
 
 .editorialist-toolbar__pending-brief {
@@ -162,10 +174,8 @@
 	letter-spacing: normal;
 	white-space: pre-wrap;
 	word-break: break-word;
-	padding: 0.7rem 0.85rem;
-	border-radius: var(--editorialist-radius-sm);
-	background: color-mix(in srgb, var(--background-primary) 62%, transparent);
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 50%, transparent);
+	padding: 10px 0;
+	border-block: 1px solid var(--background-modifier-border);
 	max-height: 14rem;
 	overflow-y: auto;
 }
@@ -190,12 +200,13 @@
 	align-items: center;
 	gap: 0.3rem;
 	padding: 0 0.2rem 0 0.1rem;
-	font-family: var(--font-monospace);
-	font-size: 0.76rem;
-	font-weight: 600;
-	white-space: nowrap;
+	flex-wrap: wrap;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font-size: var(--font-ui-small);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
 	color: var(--text-muted);
-	opacity: 0.86;
 }
 
 .editorialist-toolbar__meta--centered {
@@ -252,8 +263,14 @@
 
 .editorialist-toolbar__actions {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.45rem;
+	gap: 4px;
+}
+
+.editorialist-toolbar__meta + .editorialist-toolbar__actions {
+	border-inline-start: 1px solid var(--background-modifier-border);
+	padding-inline-start: 8px;
 }
 
 .editorialist-toolbar__leading {
@@ -276,15 +293,15 @@
 	z-index: 1;
 	flex-direction: column;
 	gap: 0.3rem;
-	min-width: 100%;
-	padding: 0.45rem 0.55rem;
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 64%, transparent);
+	width: max-content;
+	max-width: 100%;
+	max-height: 40vh;
+	overflow: auto;
+	padding: 10px 14px;
+	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--editorialist-radius-card);
-	background: color-mix(in srgb, var(--background-secondary) 88%, var(--background-primary));
-	backdrop-filter: blur(10px);
-	text-transform: none;
-	letter-spacing: normal;
-	white-space: nowrap;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
 }
 
 /* Shown while the trigger or the legend itself is hovered/focused. The
@@ -301,8 +318,8 @@
 	justify-content: center;
 	width: 1.55rem;
 	height: 1.55rem;
-	color: color-mix(in srgb, var(--text-muted) 72%, transparent);
-	cursor: default;
+	color: var(--text-muted);
+	cursor: help;
 	transition: color 120ms ease;
 }
 
@@ -313,12 +330,13 @@
 }
 
 .editorialist-toolbar__legend-trigger svg {
-	width: 0.9rem;
-	height: 0.9rem;
+	width: 18px;
+	height: 18px;
 	stroke-width: 2px;
 }
 
 .editorialist-toolbar__legend-row {
+	padding-block: 2px;
 	display: flex;
 	align-items: center;
 	gap: var(--editorialist-space-sm);
@@ -342,6 +360,7 @@
 
 .editorialist-toolbar__legend-keys {
 	min-width: 6rem;
+	font-family: var(--font-monospace);
 	color: var(--text-muted);
 }
 
@@ -452,15 +471,18 @@
 	overflow: visible;
 }
 
-.editorialist-toolbar__button {
+.editorialist-toolbar button.editorialist-toolbar__button {
+	background: transparent;
+	border-color: transparent;
+	color: var(--text-muted);
 	appearance: none;
 	justify-content: center;
-	width: 2.1rem;
-	height: 2.1rem;
-	min-width: 2.1rem;
-	min-height: 2.1rem;
+	width: 30px;
+	height: 30px;
+	min-width: 30px;
+	min-height: 30px;
 	padding: 0;
-	border-radius: var(--editorialist-radius-card);
+	border-radius: var(--editorialist-radius-sm);
 	border-width: 1px;
 	border-style: solid;
 	box-shadow: none;
@@ -468,55 +490,49 @@
 	background-clip: padding-box;
 }
 
-.editorialist-toolbar__button:hover:not(:disabled),
-.editorialist-toolbar__button:focus-visible,
-.editorialist-toolbar__button:active:not(:disabled) {
+.editorialist-toolbar button.editorialist-toolbar__button:hover:not(:disabled),
+.editorialist-toolbar button.editorialist-toolbar__button:focus-visible {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
 	box-shadow: none;
-	transform: none;
 }
 
-.editorialist-toolbar__button--apply {
-	width: 2.3rem;
-	color: var(--color-green);
-	border-color: color-mix(in srgb, var(--color-green) 36%, var(--background-modifier-border));
-	background: color-mix(in srgb, var(--color-green) 14%, var(--background-secondary));
+.editorialist-toolbar button.editorialist-toolbar__button--apply {
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
 }
 
-.editorialist-toolbar__button--apply[data-editorialist-modifier-mode="advance"] {
-	color: var(--color-green);
-	border-color: color-mix(in srgb, var(--color-green) 36%, var(--background-modifier-border));
-	background: color-mix(in srgb, var(--color-green) 14%, var(--background-secondary));
+.editorialist-toolbar button.editorialist-toolbar__button--apply:hover:not(:disabled),
+.editorialist-toolbar button.editorialist-toolbar__button--apply:focus-visible {
+	color: var(--text-on-accent);
+	background: var(--interactive-accent-hover);
 }
 
-.editorialist-toolbar__button--apply[data-editorialist-modifier-mode="bulk"] {
+.editorialist-toolbar button.editorialist-toolbar__button--apply[data-editorialist-modifier-mode="bulk"] {
 	color: color-mix(in srgb, var(--color-red) 72%, var(--text-normal));
 	border-color: color-mix(in srgb, var(--color-red) 34%, var(--background-modifier-border));
 	background: color-mix(in srgb, var(--color-red) 12%, var(--background-secondary));
 }
 
 /* "Open cut file" modifier state on the Backup-to-cut-file button (Shift held).
-   Blue reads as navigate/open, distinct from apply's green and bulk's red. */
-.editorialist-toolbar__button[data-editorialist-modifier-mode="open"] {
+   Blue reads as navigate/open, distinct from the primary action and bulk's red. */
+.editorialist-toolbar button.editorialist-toolbar__button[data-editorialist-modifier-mode="open"] {
 	color: var(--color-blue);
 	border-color: color-mix(in srgb, var(--color-blue) 36%, var(--background-modifier-border));
 	background: color-mix(in srgb, var(--color-blue) 14%, var(--background-secondary));
 }
 
-.editorialist-toolbar__button--apply:hover:not(:disabled),
-.editorialist-toolbar__button--apply:focus-visible,
-.editorialist-toolbar__button--apply:active:not(:disabled) {
-	border-color: inherit;
-	box-shadow: none;
-	transform: none;
+.editorialist-toolbar button.editorialist-toolbar__button--text {
+	width: auto;
+	padding-inline: 10px;
+	font-size: var(--font-ui-small);
+	font-weight: 600;
+	gap: 6px;
 }
 
-.editorialist-toolbar__button--text {
-	width: auto;
-	min-width: 0;
-	height: 2rem;
-	padding: 0 0.7rem;
-	gap: 0.45rem;
-	border-radius: var(--editorialist-radius-pill);
+/* Keep Apply and its neighbors stationary while a modifier is held. */
+.editorialist-toolbar button.editorialist-toolbar__button--decision {
+	min-width: 7.75rem;
 }
 
 .editorialist-toolbar__button--secondary {
@@ -6579,17 +6595,7 @@ button.editorialist-panel__contributors-row:focus-visible {
 	align-items: stretch;
 	flex-direction: column;
 	gap: 0.2rem;
-	padding: 0.55rem var(--editorialist-space-md);
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 70%, transparent);
-	border-radius: var(--editorialist-radius-card);
-	background: color-mix(in srgb, var(--background-secondary) 75%, var(--background-primary) 25%);
 	cursor: pointer;
-	transition: border-color var(--editorialist-transition-base) ease, transform var(--editorialist-transition-base) ease;
-}
-
-.editorialist-pending-panel__row:hover {
-	border-color: var(--interactive-accent);
-	transform: translateY(-1px);
 }
 
 .editorialist-pending-panel__row-head {
@@ -6704,17 +6710,7 @@ button.editorialist-panel__contributors-row:focus-visible {
 	display: flex;
 	align-items: center;
 	gap: 0.65rem;
-	padding: 0.65rem var(--editorialist-space-md);
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 70%, transparent);
-	border-radius: var(--editorialist-radius-card);
-	background: color-mix(in srgb, var(--background-secondary) 75%, var(--background-primary) 25%);
 	cursor: pointer;
-	transition: border-color var(--editorialist-transition-base) ease, transform var(--editorialist-transition-base) ease;
-}
-
-.editorialist-editorialism-panel__list-row:hover {
-	border-color: var(--interactive-accent);
-	transform: translateY(-1px);
 }
 
 .editorialist-editorialism-panel__list-main {
@@ -7330,9 +7326,10 @@ button.editorialist-panel__contributors-row:focus-visible {
 	text-align: left;
 	white-space: normal;
 	box-shadow: none;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--editorialist-radius-card);
-	background: var(--background-primary);
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	padding: 10px 8px;
 }
 
 .editorialist-pending-panel__row:focus-visible,
@@ -7604,15 +7601,7 @@ button.editorialist-panel__contributors-row:focus-visible {
 	line-height: 1.6;
 }
 
-.editorialist-plan__summary .editorialist-plan__choose {
-	display: inline-flex;
-	align-items: center;
-	gap: 16px;
-	margin-top: 8px;
-	font-weight: 600;
-	height: 32px;
-}
-
+.editorialist-plan__backlog-list button.editorialist-plan__autoplan,
 .editorialist-plan__summary button.editorialist-plan__autoplan {
 	max-width: 100%;
 	min-width: 0;
@@ -7626,11 +7615,6 @@ button.editorialist-panel__contributors-row:focus-visible {
 	padding: 6px 10px;
 	margin-top: 12px;
 	font-weight: 600;
-}
-
-.editorialist-plan__summary .editorialist-plan__choose + button.editorialist-plan__autoplan {
-	margin-left: 8px;
-	max-width: calc(100% - 8px);
 }
 
 .editorialist-plan__backlog-list button.editorialist-plan__add-all {
@@ -7812,6 +7796,7 @@ button.editorialist-panel__contributors-row:focus-visible {
 	margin: 14px 0 20px;
 }
 
+.editorialist-plan__book-progress > summary,
 .editorialist-plan__capacity > summary {
 	display: flex;
 	align-items: center;
@@ -7821,11 +7806,13 @@ button.editorialist-panel__contributors-row:focus-visible {
 	cursor: pointer;
 }
 
+.editorialist-plan__book-progress > summary::after,
 .editorialist-plan__capacity > summary::after {
 	content: "+";
 	color: var(--text-muted);
 }
 
+.editorialist-plan__book-progress[open] > summary::after,
 .editorialist-plan__capacity[open] > summary::after {
 	content: "−";
 }
@@ -8158,6 +8145,43 @@ button.editorialist-panel__contributors-row:focus-visible {
 	font-size: 12px;
 	font-weight: 600;
 	margin: 10px 0 5px;
+}
+
+.editorialist-plan__book-progress {
+	margin-top: 16px;
+}
+
+.editorialist-plan__backlog[data-plan-section] {
+	margin-top: 12px;
+	padding: 12px 0;
+	border-block: 1px solid var(--background-modifier-border);
+}
+
+.editorialist-plan__backlog[data-plan-section] > summary {
+	cursor: pointer;
+	font-size: var(--font-ui-small);
+	margin: 0;
+}
+
+.editorialist-plan__backlog[data-plan-section] > summary::after {
+	content: "+";
+	margin-left: auto;
+	color: var(--text-muted);
+}
+
+.editorialist-plan__backlog[data-plan-section][open] > summary::after {
+	content: "−";
+}
+
+.editorialist-plan__backlog[data-plan-section] .editorialist-plan__search {
+	margin-top: 12px;
+}
+
+.editorialist-plan__filters select {
+	flex: 1 1 0;
+	min-width: 0;
+	text-overflow: ellipsis;
+	font-size: var(--font-ui-smaller);
 }
 
 .editorialist-plan__backlog {
@@ -12540,8 +12564,7 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 .editorialist-pending-panel .editorialist-pending-panel__summary,
 .editorialist-plan .editorialist-project__hero,
 .editorialist-plan .editorialist-plan__summary,
-.editorialist-editorialism-panel .editorialist-editorialism-panel__item,
-.editorialist-editorialism-panel .editorialist-editorialism-panel__list-row {
+.editorialist-editorialism-panel .editorialist-editorialism-panel__item {
 	background: none;
 	border: 0;
 	border-bottom: 1px solid var(--background-modifier-border);
@@ -12661,7 +12684,6 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 .editorialist-panel .editorialist-panel__directives,
 .editorialist-panel .editorialist-copyedits,
 .editorialist-plan .editorialist-author__panel,
-.editorialist-pending-panel .editorialist-pending-panel__row,
 .editorialist-editorialism-panel .editorialist-editorialism-panel__file {
 	background: transparent;
 	border: 0;
@@ -12677,9 +12699,8 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 	background: var(--background-modifier-hover);
 }
 
-.editorialist-editorialism-panel .editorialist-editorialism-panel__list-row {
-	margin-bottom: 0;
-	border: 0;
+.editorialist-pending-panel button.editorialist-pending-panel__row {
+	border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .editorialist-settings .editorialist-settings__contributors {
