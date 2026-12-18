@@ -1,6 +1,6 @@
 import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { ButtonComponent, Component, Notice, PluginSettingTab, SettingPage, requireApiVersion, setIcon, TFile, ToggleComponent, type App, type SettingDefinitionItem } from "obsidian";
-import { formatReviewerTypeLabel } from "../core/ContributorIdentity";
+import { contributorRoles, formatReviewerTypeLabel } from "../core/ContributorIdentity";
 import { sweepStatusLabel } from "../core/status/ReviewStatusModel";
 import {
 	renderContributorBrandMark,
@@ -1165,12 +1165,15 @@ export class EditorialistSettingTab extends PluginSettingTab {
 				cls: "editorialist-settings__contributor-title",
 				text: profile.displayName,
 			});
-			const roleLine = text.createDiv({ cls: "editorialist-settings__contributor-role-line" });
-			roleLine.createSpan({
-				cls: "editorialist-settings__contributor-role",
-				text: formatReviewerTypeLabel(profile.reviewerType),
-			});
-			this.renderContributorUseIcons(roleLine, profile);
+			const roles = contributorRoles(profile);
+			if (roles.length || profile.strengths?.length) {
+				const roleLine = text.createDiv({ cls: "editorialist-settings__contributor-role-line" });
+				if (roles.length) roleLine.createSpan({
+					cls: "editorialist-settings__contributor-role",
+					text: roles.map(formatReviewerTypeLabel).join(" · "),
+				});
+				this.renderContributorUseIcons(roleLine, profile);
+			}
 
 			card.createDiv({
 				cls: "editorialist-settings__contributor-stats",
@@ -1713,7 +1716,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			cls: "editorialist-settings__contributor-use-icons editorialist-settings__contributor-use-icons--inline",
 		});
 		const roleDefinition = CONTRIBUTOR_ROLE_DEFINITIONS.find((definition) => definition.value === profile.reviewerType);
-		if (roleDefinition) {
+		if (roleDefinition && contributorRoles(profile).length === 1) {
 			const roleIcon = icons.createSpan({
 				cls: "editorialist-settings__contributor-use-icon editorialist-settings__contributor-use-icon--inline",
 			});

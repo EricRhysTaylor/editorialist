@@ -28,6 +28,29 @@ describe("days gone by and this week's time", () => {
 	});
 });
 
+describe("the dated hours above the calendar", () => {
+	it("places the current week's seven bars before all weeks, including the past week", () => {
+		const root = mount();
+		const previous = week(9, { 0: { minutes: 120 } });
+		const current = week(16, { 3: { today: true, minutes: 60 } });
+		const grid = renderDayGrid(root, [previous, current], { hint: "", load: true, fluid: true, open: vi.fn() });
+		const summary = grid.querySelector(".editorialist-days__week-summary")!;
+		expect(grid.firstElementChild).toBe(summary);
+		expect(summary.querySelector(".editorialist-days__load-period")?.textContent).toMatch(/16.*22/);
+		expect(summary.textContent).toContain("1 of 14 h planned");
+		expect(grid.querySelectorAll(".editorialist-days__load-day")).toHaveLength(7);
+		const today = summary.querySelector<HTMLElement>(".is-today .editorialist-days__load-planned");
+		expect(today?.style.getPropertyValue("--editorialist-load")).toBe("50%");
+		expect(grid.querySelector(".editorialist-days__week.is-current")?.textContent).toBe("Nov 16");
+		expect(grid.querySelectorAll("button[data-day]")).toHaveLength(14);
+	});
+
+	it("omits the summary when the current week is outside the displayed range", () => {
+		const grid = renderDayGrid(mount(), [week(9)], { load: true, hint: "", open: vi.fn() });
+		expect(grid.querySelector(".editorialist-days__load")).toBeNull();
+	});
+});
+
 describe("days as squares", () => {
 	it("draws a row per week, a square per day, with only the keys it shows", () => {
 		const root = mount();

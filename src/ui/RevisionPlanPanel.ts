@@ -6,7 +6,7 @@ import { EDITORIALIST_ICON_ID } from "./EditorialistLogoIcon";
 import { deadlineLabel, kindIcons, kindLabels, pendingWorkTitle, planDayLabel } from "../core/planning/WorkPresentation";
 import { nextSession, type VaultPlans } from "../core/planning/TodayAgenda";
 import { runwayLanes, vaultDays, vaultEngagements } from "./VaultCalendar";
-import { renderDayGrid, renderWeekLoad } from "./primitives/DayGrid";
+import { renderDayGrid } from "./primitives/DayGrid";
 import { renderRunway } from "./primitives/Runway";
 import { ItemView, Notice, TFile, TFolder, setIcon, type TAbstractFile, type WorkspaceLeaf } from "obsidian";
 import type EditorialistPlugin from "../main";
@@ -483,8 +483,6 @@ export class RevisionPlanPanel extends ItemView {
 		const head = calendar.createDiv({ cls: "editorialist-author__panel-head" });
 		head.createSpan({ cls: "editorialist-project__eyebrow", text: "Your days" });
 		head.createSpan({ cls: "editorialist-author__panel-range", text: `${planDayLabel(weeks[0]![0]!.day)} – ${planDayLabel(weeks[weeks.length - 1]![6]!.day)}` });
-		const thisWeek = weeks.find((week) => week.some((day) => day.today));
-		if (thisWeek) renderWeekLoad(calendar, thisWeek, { bar: false });
 		renderDayGrid(calendar, weeks, { hint, fluid: true, load: true, open: (day) => this.openDay(day.day) });
 		for (const cell of Array.from(calendar.querySelectorAll<HTMLButtonElement>("button[data-day]"))) {
 			const day = cell.dataset.day;

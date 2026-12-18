@@ -60,6 +60,9 @@ export interface ContributorProfile {
 	id: string;
 	displayName: string;
 	kind: ContributorKind;
+	// Single-role fallback for review passes and legacy readers. An absent list
+	// means a legacy profile. An empty list is an explicit choice of no roles.
+	roles?: ReviewerType[];
 	reviewerType: ReviewerType;
 	aliases: string[];
 	strengths?: ContributorStrength[];

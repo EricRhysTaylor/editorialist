@@ -284,10 +284,20 @@ export function formatReviewerTypeLabel(reviewerType: ReviewerType): string {
 	}
 }
 
-// The role a pass was sent in, as its notes name it, so a developmental
-// editor's later copy edit reads as a copy edit. The contributor's profile
-// keeps one role for the person; a pass that names none, or one Editorialist
-// does not know, takes that.
+type ProfileRoles = Pick<ContributorProfile, "reviewerType" | "roles">;
+
+/** A cleared profile must not regain its legacy role on the next load. */
+export function contributorRoles(profile: ProfileRoles): ReviewerType[] {
+	return profile.roles ?? [profile.reviewerType];
+}
+
+export function normalizeProfileRoles(value: unknown): ReviewerType[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const known = new Set(Object.values(REVIEWER_TYPE_ALIASES));
+	return [...new Set(value.filter((role): role is ReviewerType => known.has(role)))];
+}
+
+// A pass keeps the role its notes name, even when its contributor has several.
 export function passReviewerType(contributor: Pick<ReviewContributor, "reviewerType" | "raw">): ReviewerType {
 	const named = contributor.raw.rawType ? REVIEWER_TYPE_ALIASES[normalizeContributorValue(contributor.raw.rawType)] : undefined;
 	return named ?? contributor.reviewerType;
@@ -295,10 +305,10 @@ export function passReviewerType(contributor: Pick<ReviewContributor, "reviewerT
 
 // "Morgan Lee · Copy editor". For a contributor on a pass, the pass's role.
 export function formatContributorIdentityLabel(
-	contributor: Pick<ContributorProfile, "displayName" | "reviewerType"> | Pick<ReviewContributor, "displayName" | "reviewerType" | "raw">,
+	contributor: Pick<ContributorProfile, "displayName" | "reviewerType" | "roles"> | Pick<ReviewContributor, "displayName" | "reviewerType" | "raw">,
 ): string {
-	const role = "raw" in contributor ? passReviewerType(contributor) : contributor.reviewerType;
-	return `${contributor.displayName} · ${formatReviewerTypeLabel(role)}`;
+	const roles = "raw" in contributor ? [passReviewerType(contributor)] : contributorRoles(contributor);
+	return [contributor.displayName, ...roles.map(formatReviewerTypeLabel)].join(" · ");
 }
 
 export function getLegacyContributorSignatureKind(

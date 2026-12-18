@@ -5202,8 +5202,7 @@ button.editorialist-panel__review-state-sort:focus-visible {
 	padding-top: 0;
 }
 
-.editorialist-profile__row + .editorialist-profile__row,
-.editorialist-profile details {
+.editorialist-profile > * + * {
 	border-top: 1px solid var(--background-modifier-border);
 }
 
@@ -5228,6 +5227,10 @@ button.editorialist-panel__review-state-sort:focus-visible {
 	flex-shrink: 0;
 }
 
+.editorialist-profile details:not(:last-child) {
+	padding-bottom: 12px;
+}
+
 .editorialist-profile summary {
 	grid-template-columns: minmax(92px, 30%) minmax(0, 1fr) auto;
 	padding-bottom: 0;
@@ -5241,6 +5244,11 @@ button.editorialist-panel__review-state-sort:focus-visible {
 
 .editorialist-profile details[open] summary::after {
 	content: "−";
+}
+
+.editorialist-profile__choices input {
+	flex-shrink: 0;
+	margin: 0;
 }
 
 .editorialist-profile__status {
@@ -7535,11 +7543,42 @@ button.editorialist-panel__contributors-row:focus-visible {
 	overflow: hidden;
 }
 
-/* In the days grid the segments sit just above this week's squares, closer to
-   the week they measure than to the one before. */
-.editorialist-days > .editorialist-days__load-day {
-	align-self: end;
-	margin-bottom: -3px;
+/* The dated hours share weekday columns and sit outside the rows of dates. */
+.editorialist-days .editorialist-days__week-summary {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	row-gap: 8px;
+	margin: 0 0 4px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.editorialist-days__week-summary .editorialist-days__load-text {
+	display: flex;
+	grid-column: 1 / -1;
+	justify-content: space-between;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 3px 8px;
+	font-variant-numeric: tabular-nums;
+}
+
+.editorialist-days__week-summary .editorialist-days__load-period,
+.editorialist-days .editorialist-days__week.is-current {
+	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.editorialist-days__week-summary .editorialist-days__load-bar {
+	grid-column: 2 / -1;
+	grid-template-columns: subgrid;
+	column-gap: normal;
+	height: 6px;
+}
+
+.editorialist-days__week-summary .editorialist-days__load-day {
+	height: 6px;
 }
 
 /* A day off has no hours to fill, so it is only a faint gap in the week. */

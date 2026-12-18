@@ -2,7 +2,7 @@ import { buildDialog } from "./primitives/Dialog";
 import { setIcon, type App } from "obsidian";
 import { PromiseModal } from "./modals/PromiseModal";
 import { buildModalFooter } from "./primitives/ModalFooter";
-import { formatReviewerTypeLabel, reviewerTypeToKind } from "../core/ContributorIdentity";
+import { contributorRoles, formatReviewerTypeLabel, reviewerTypeToKind } from "../core/ContributorIdentity";
 import { renderContributorBrandMark, resolveContributorAvatarKind } from "../core/ContributorBrandMarks";
 import {
 	CONTRIBUTOR_ROLE_DEFINITIONS,
@@ -23,6 +23,7 @@ export interface ContributorStrengthsModalResult {
 	displayName: string;
 	strengths: ContributorStrength[];
 	reviewerType: ReviewerType;
+	roles: ReviewerType[];
 	// null = "Auto": clear any stored override and derive the avatar from
 	// kind + provider/model brand detection.
 	avatar: ContributorAvatarOverride | null;
@@ -50,49 +51,53 @@ class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalRe
 		const name = field("Display name").createEl("input", {
 			type: "text", value: profile.displayName, attr: { placeholder: "Contributor name", required: "" },
 		});
-		const role = field("Role").createEl("select", { cls: "dropdown" });
-		// Keep roles imported from other tools even when absent from the six presets.
-		const roles = CONTRIBUTOR_ROLE_DEFINITIONS.map(({ value, label }) => ({ value, label }));
-		if (!roles.some(({ value }) => value === profile.reviewerType)) {
-			roles.unshift({ value: profile.reviewerType, label: formatReviewerTypeLabel(profile.reviewerType) });
+		const multiSelect = <T extends string>(title: string, options: readonly { value: T; label: string }[], initial: T[]) => {
+			const selected = new Set(initial);
+			const group = form.createEl("details", { attr: { "data-field": title.toLowerCase() } });
+			const summary = group.createEl("summary");
+			summary.createSpan({ text: title });
+			const status = summary.createSpan({ cls: "editorialist-profile__status" });
+			const choices = group.createDiv({ cls: "editorialist-profile__choices" });
+			const updateSummary = () => {
+				status.setText(options.filter((item) => selected.has(item.value)).map((item) => item.label).join(", ") || "Optional");
+			};
+			for (const { label, value } of options) {
+				const choice = choices.createEl("label");
+				const check = choice.createEl("input", { type: "checkbox", value });
+				check.checked = selected.has(value);
+				choice.createSpan({ text: label });
+				check.addEventListener("change", () => {
+					if (check.checked) selected.add(value);
+					else selected.delete(value);
+					updateSummary();
+				});
+			}
+			updateSummary();
+			return selected;
+		};
+		const initial = contributorRoles(profile);
+		const options = CONTRIBUTOR_ROLE_DEFINITIONS.map(({ value, label }) => ({ value, label }));
+		// Retain non-preset imported roles as selectable choices when editing.
+		for (const value of [...initial, profile.reviewerType]) {
+			if (!options.some((item) => item.value === value)) options.push({ value, label: formatReviewerTypeLabel(value) });
 		}
-		for (const { value, label } of roles) role.createEl("option", { value, text: label });
-		role.value = profile.reviewerType;
+		const roles = multiSelect("Roles", options, initial);
 		const avatarRow = field("Avatar").createSpan({ cls: "editorialist-profile__avatar" });
 		const mark = avatarRow.createSpan({ attr: { "aria-hidden": "true" } });
 		const avatar = avatarRow.createEl("select", { cls: "dropdown" });
 		for (const [value, text] of avatars) avatar.createEl("option", { text, value: value ?? "" });
 		avatar.value = profile.avatar ?? "";
-		const selected = new Set<ContributorStrength>(profile.strengths);
-		const strengths = form.createEl("details");
-		const summary = strengths.createEl("summary");
-		summary.createSpan({ text: "Strengths" });
-		const status = summary.createSpan({ cls: "editorialist-profile__status" });
-		const choices = strengths.createDiv({ cls: "editorialist-profile__choices" });
-		const updateSummary = () => {
-			status.setText(CONTRIBUTOR_STRENGTH_DEFINITIONS.filter((item) => selected.has(item.value))
-				.map((item) => item.label).join(", ") || "Optional");
-		};
-		for (const { label, value } of CONTRIBUTOR_STRENGTH_DEFINITIONS) {
-			const choice = choices.createEl("label");
-			const check = choice.createEl("input", { type: "checkbox" });
-			check.checked = selected.has(value);
-			choice.createSpan({ text: label });
-			check.addEventListener("change", () => {
-				if (check.checked) selected.add(value);
-				else selected.delete(value);
-				updateSummary();
-			});
-		}
-		updateSummary();
+		const strengths = multiSelect("Strengths", CONTRIBUTOR_STRENGTH_DEFINITIONS, profile.strengths ?? []);
 
 		const draft = (): ContributorStrengthsModalResult => ({
 			displayName: name.value.trim(),
-			reviewerType: roles.find(({ value }) => value === role.value)?.value ?? profile.reviewerType,
+			// Keep the existing pass fallback while it is selected or the list is blank.
+			reviewerType: roles.has(profile.reviewerType) ? profile.reviewerType : [...roles][0] ?? profile.reviewerType,
+			roles: options.map(({ value }) => value).filter((value) => roles.has(value)),
 			avatar: avatars.find(([value]) => value === avatar.value)?.[0] ?? null,
-			strengths: [...selected],
+			strengths: [...strengths],
 		});
-		const valid = () => Boolean(name.value.trim() && role.value);
+		const valid = () => Boolean(name.value.trim());
 		const save = () => { if (valid()) this.finish(draft()); };
 		const actions = buildModalFooter(footer, {
 			className: "editorialist-contributor-modal__actions",
@@ -116,8 +121,7 @@ class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalRe
 		name.addEventListener("keydown", (event) => {
 			if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); save(); }
 		});
-		role.addEventListener("change", sync);
-		avatar.addEventListener("change", sync);
+		form.addEventListener("change", sync);
 		sync();
 	}
 }

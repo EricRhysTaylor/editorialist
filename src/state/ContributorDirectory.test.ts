@@ -67,3 +67,28 @@ describe("ContributorDirectory.resolveContributor", () => {
 		expect(directory.getProfiles()).toHaveLength(0);
 	});
 });
+
+describe("contributor roles", () => {
+	it("distinguishes an older profile from an explicitly blank one after saving and reimporting", () => {
+		const directory = new ContributorDirectory();
+		const original = directory.createProfileFromParsedReviewer({ rawName: "Morgan Lee", rawType: "copy-editor" });
+		expect(formatContributorIdentityLabel(original)).toBe("Morgan Lee · Copy editor");
+		directory.updateProfile(original.id, { displayName: "Morgan Lee", reviewerType: "copy-editor", strengths: [], roles: [] });
+		directory.setProfiles(JSON.parse(JSON.stringify(directory.getProfiles())) as ReturnType<typeof directory.getProfiles>);
+		const pass = directory.resolveContributor({ rawName: "Morgan Lee", rawType: "line-editor" });
+		expect(formatContributorIdentityLabel(pass)).toBe("Morgan Lee · Line editor");
+		expect(formatContributorIdentityLabel(directory.getProfiles()[0]!)).toBe("Morgan Lee");
+		expect(directory.getProfiles()[0]?.roles).toEqual([]);
+	});
+
+	it("round-trips multiple roles, isolates snapshots and combines roles on merge", () => {
+		const directory = new ContributorDirectory();
+		const original = directory.createProfileFromParsedReviewer({ rawName: "Morgan Lee", rawType: "copy-editor" });
+		directory.updateProfile(original.id, { displayName: "Morgan Lee", reviewerType: "copy-editor", strengths: [], roles: ["line-editor", "copy-editor", "line-editor"] });
+		directory.setProfiles(directory.getProfiles());
+		directory.getProfiles()[0]?.roles?.pop();
+		expect(formatContributorIdentityLabel(directory.getProfiles()[0]!)).toBe("Morgan Lee · Line editor · Copy editor");
+		const other = directory.createProfileFromParsedReviewer({ rawName: "M. Lee", rawType: "beta-reader" });
+		expect(directory.mergeProfiles(other.id, original.id)?.roles).toEqual(["line-editor", "copy-editor", "beta-reader"]);
+	});
+});
