@@ -293,8 +293,8 @@ export function contributorRoles(profile: ProfileRoles): ReviewerType[] {
 
 export function normalizeProfileRoles(value: unknown): ReviewerType[] | undefined {
 	if (!Array.isArray(value)) return undefined;
-	const known = new Set(Object.values(REVIEWER_TYPE_ALIASES));
-	return [...new Set(value.filter((role): role is ReviewerType => known.has(role)))];
+	const known = new Set<unknown>(Object.values(REVIEWER_TYPE_ALIASES));
+	return [...new Set(value.filter((role: unknown): role is ReviewerType => known.has(role)))];
 }
 
 // A pass keeps the role its notes name, even when its contributor has several.
