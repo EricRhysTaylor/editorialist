@@ -4267,6 +4267,12 @@ button.editorialist-panel__review-state-sort:focus-visible {
 	box-shadow: var(--editorialist-settings-panel-shadow-subtle);
 }
 
+/* Drawn inside the tab: the tabs sit 4px apart, too close for a ring around one. */
+.editorialist-settings__tab:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+}
+
 .editorialist-settings__tab-icon {
 	display: flex;
 	align-items: center;

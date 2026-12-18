@@ -1,4 +1,5 @@
 import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
+import { enterTabListOnTab, renderTabList, tabElementId } from "./primitives/TabList";
 import { ButtonComponent, Component, Notice, PluginSettingTab, SettingPage, requireApiVersion, setIcon, TFile, ToggleComponent, type App, type SettingDefinitionItem } from "obsidian";
 import { contributorRoles, formatReviewerTypeLabel } from "../core/ContributorIdentity";
 import { sweepStatusLabel } from "../core/status/ReviewStatusModel";
@@ -28,6 +29,8 @@ export class EditorialistSettingTab extends PluginSettingTab {
 	private static readonly RADIAL_TIMELINE_REPOSITORY_URL = "https://github.com/EricRhysTaylor/Obsidian-Manuscript-Timeline";
 	private activeBookOnly = true;
 	private activeTab: SettingsTabId = "core";
+	// Set when a tab is chosen from the row, for the redraw that follows.
+	private focusActiveTab = false;
 	private dashboardEl: HTMLElement | null = null;
 
 	/** Search opens the same dashboard and controls, including on versions that support settings pages. */
@@ -153,14 +156,46 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		}
 
 		const shell = containerEl.createDiv({ cls: "editorialist-settings__shell" });
-		const tabBar = shell.createDiv({ cls: "editorialist-settings__tabs" });
-		this.createTab(tabBar, "core", "settings", "Core");
-		this.createTab(tabBar, "reviewer", "users", "Contributors");
-		this.createTab(tabBar, "configuration", "sliders-horizontal", "Configuration");
+		const tabIdPrefix = "editorialist-settings-tab";
+		const tabs = renderTabList<SettingsTabId>(shell, {
+			cls: "editorialist-settings__tabs",
+			tabCls: "editorialist-settings__tab",
+			idPrefix: tabIdPrefix,
+			tabs: [
+				{ id: "core", icon: "settings", label: "Core" },
+				{ id: "reviewer", icon: "users", label: "Contributors" },
+				{ id: "configuration", icon: "sliders-horizontal", label: "Configuration" },
+			],
+			active: this.activeTab,
+			onSelect: (id) => {
+				if (this.activeTab === id) {
+					return;
+				}
+				this.activeTab = id;
+				// The redraw replaces the tab that was pressed; put focus on its
+				// replacement so the keyboard stays in the row.
+				this.focusActiveTab = true;
+				void this.displayAsync(false);
+			},
+		});
+		if (this.focusActiveTab) {
+			this.focusActiveTab = false;
+			tabs.get(this.activeTab)?.focus();
+		}
+		// Obsidian's settings page keeps the Tab key to itself (see enterTabListOnTab).
+		// The listener lasts until the next draw or hide(), like the other events here.
+		const page = containerEl.closest<HTMLElement>(".vertical-tab-content-container");
+		if (page) {
+			this.contributorEvents.registerDomEvent(page, "keydown", enterTabListOnTab(page, () => tabs.get(this.activeTab)), { capture: true });
+		}
 
-		const coreContent = shell.createDiv({ cls: "editorialist-settings__tab-content" });
-		const reviewerContent = shell.createDiv({ cls: "editorialist-settings__tab-content" });
-		const configurationContent = shell.createDiv({ cls: "editorialist-settings__tab-content" });
+		const tabPanel = (id: SettingsTabId): HTMLElement => shell.createDiv({
+			cls: "editorialist-settings__tab-content",
+			attr: { role: "tabpanel", "aria-labelledby": tabElementId(tabIdPrefix, id) },
+		});
+		const coreContent = tabPanel("core");
+		const reviewerContent = tabPanel("reviewer");
+		const configurationContent = tabPanel("configuration");
 		coreContent.toggleClass("is-hidden", this.activeTab !== "core");
 		reviewerContent.toggleClass("is-hidden", this.activeTab !== "reviewer");
 		configurationContent.toggleClass("is-hidden", this.activeTab !== "configuration");
@@ -1479,27 +1514,6 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		const sceneLabel = sceneCount === 1 ? "scene" : "scenes";
 		const statusLabel = sweepStatusLabel(entry.status);
 		return `${dateLabel} · ${entry.totalSuggestions} edits · ${sceneCount} ${sceneLabel} · ${statusLabel}`;
-	}
-
-	private createTab(
-		parent: HTMLElement,
-		id: "core" | "reviewer" | "configuration",
-		icon: string,
-		label: string,
-	): void {
-		const tab = parent.createDiv({
-			cls: "editorialist-settings__tab" + (this.activeTab === id ? " is-active" : ""),
-		});
-		const iconEl = tab.createSpan({ cls: "editorialist-settings__tab-icon" });
-		setIcon(iconEl, icon);
-		tab.createSpan({ cls: "editorialist-settings__tab-label", text: label });
-		tab.addEventListener("click", () => {
-			if (this.activeTab === id) {
-				return;
-			}
-			this.activeTab = id;
-			void this.displayAsync(false);
-		});
 	}
 
 	private createSection(
