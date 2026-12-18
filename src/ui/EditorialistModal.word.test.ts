@@ -24,6 +24,45 @@ function preview(options: { skipped?: Partial<typeof NONE>; hasSceneIds?: boolea
 
 beforeEach(() => document.body.replaceChildren());
 
+describe("Revision notes import actions", () => {
+	it("checks the new paste before letting an earlier import button write it", async () => {
+		const batch = {
+			results: [], groups: [{ isReady: true, memos: [], suggestions: [] }], unroutedMemos: [],
+			summary: { totalSuggestions: 1, totalMemos: 0, totalMatchedScenes: 1, totalExactMatches: 1, totalUnresolvedMatches: 0 },
+		};
+		const unrelated = { ...batch, summary: { ...batch.summary, totalUnresolvedMatches: 1, totalExactMatches: 0 } };
+		const onImportBatch = vi.fn().mockResolvedValue(false);
+		const onInspectBatch = vi.fn().mockResolvedValue(unrelated);
+		const modal = new EditorialistModal({} as never, { onInspectBatch, onImportBatch } as never);
+		Object.assign(modal, {
+			clipboardState: "empty", showManualPaste: true, manualText: "Reviewer: Morgan",
+			manualBatch: batch, manualValidationState: "ok",
+		});
+		(Reflect.get(modal, "render") as () => void).call(modal);
+		const action = (text: string) => [...modal.modalEl.querySelectorAll("button")].find((b) => b.textContent === text);
+		const previous = action("Import and start review")!;
+		const input = modal.modalEl.querySelector("textarea")!;
+		input.value = "Reviewer: Another editor";
+		input.dispatchEvent(new Event("input"));
+		previous.click();
+		await vi.waitFor(() => expect(action("Import anyway")).toBeDefined());
+		expect(onImportBatch).not.toHaveBeenCalled();
+		expect(modal.modalEl.querySelector(".editorialist-control-modal__validation-ok")).toBeNull();
+		action("Preview destinations")!.click();
+		await vi.waitFor(() => expect(action("Hide destinations")).toBeDefined());
+		const summary = modal.modalEl.querySelector(".editorialist-control-modal__summary");
+		expect(summary?.textContent).toContain("1 destination");
+		expect(summary?.textContent).not.toContain("matched");
+		action("Hide destinations")!.click();
+		await vi.waitFor(() => expect(action("Preview destinations")).toBeDefined());
+		expect(modal.modalEl.querySelector(".editorialist-control-modal__summary")).toBeNull();
+		expect(onImportBatch).not.toHaveBeenCalled();
+		action("Import anyway")!.click();
+		await vi.waitFor(() => expect(onImportBatch).toHaveBeenCalledOnce());
+		modal.close();
+	});
+});
+
 describe("Word import preview", () => {
 	it.each([false, true])("keeps the Word file only if the batch was imported (%s)", async (imported) => {
 		const onImportBatch = vi.fn(async (_batch: ReviewImportBatch, _start: boolean, afterImport?: () => Promise<void>) => { if (imported) await afterImport?.(); return imported; });
@@ -69,7 +108,7 @@ describe("Word import preview", () => {
 	});
 	it("names the editor, shows the file, and counts only what came in", () => {
 		const el = preview();
-		expect(el.querySelector(".editorialist-control-modal__description")?.textContent).toBe("Check what comes in from the Word file, then start the review.");
+		expect(el.querySelector(".editorialist-control-modal__description")?.textContent).toBe("Check the tracked changes and comments before starting your review.");
 		expect(el.querySelector(".editorialist-control-modal__word-file")?.getAttribute("aria-label")).toBe("Word file: Chapters 1-12 edits.docx");
 		expect(el.querySelector(".editorialist-control-modal__section-title")?.textContent).toBe("Morgan Lee's tracked changes");
 		expect([...el.querySelectorAll(".editorialist-stat")].map((chip) => chip.textContent)).toEqual(["5edits", "1cut"]);

@@ -7,6 +7,7 @@ import { ContributorDirectory } from "../state/ContributorDirectory";
 import { createMockApp, type MockApp } from "../../tests/mocks/vault";
 import { extractReviewBlocks, removeImportedReviewBlocks } from "./ReviewBlockFormat";
 import { isLocalNoteBatch } from "../models/ReviewImport";
+import { assessImportReadiness } from "./review/ClipboardImportDecision";
 
 function createImportEngine(app: MockApp): ImportEngine {
 	const reviewers = new ContributorDirectory();
@@ -85,6 +86,38 @@ describe("ImportEngine — fallback to active note for descriptive targets", () 
 		expect(condense?.verificationStatus).toBe("none");
 		expect(cut?.routeStrategy).toBe("fallback_active_note");
 		expect(cut?.verificationStatus).toBe("none");
+	});
+
+	it("counts the two descriptive targets as unmatched, so the batch is not called ready", async () => {
+		const app = createMockApp([{ path: SCENE_PATH, body: SCENE_BODY, frontmatter: { Class: "Scene" } }]);
+		const batch = await createImportEngine(app).inspectBatch(PASTE, { activeNotePath: SCENE_PATH });
+
+		expect(batch.groups[0]!.isReady).toBe(true);
+		expect(assessImportReadiness(batch)).toEqual({ state: "partial", suggestions: 3, unmatched: 2 });
+	});
+
+	it("reports edits from another manuscript as unverified, though the open note takes them", async () => {
+		const app = createMockApp([{ path: SCENE_PATH, body: SCENE_BODY, frontmatter: { Class: "Scene" } }]);
+		const unrelated = `Reviewer: Synthetic Editor
+ReviewerType: copy-editor
+
+=== EDIT ===
+Original: The lighthouse keeper counted the ships twice.
+Revised: The lighthouse keeper counted the ships.
+Why: Trim.
+
+=== EDIT ===
+Original: Nobody in the harbor remembered the storm.
+Revised: No one in the harbor remembered the storm.
+Why: Tone.
+`;
+		const batch = await createImportEngine(app).inspectBatch(unrelated, { activeNotePath: SCENE_PATH });
+
+		// Both land on the open note by fallback, and the group reads as ready.
+		expect(batch.results.map((result) => result.routeStrategy)).toEqual(["fallback_active_note", "fallback_active_note"]);
+		expect(batch.groups[0]!.isReady).toBe(true);
+		// The readiness the dialog shows is read from the text match instead.
+		expect(assessImportReadiness(batch)).toEqual({ state: "unverified", suggestions: 2, unmatched: 2 });
 	});
 
 	it("writes ALL three suggestions into a single ready group in the embed block", async () => {

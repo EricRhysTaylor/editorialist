@@ -29,9 +29,36 @@ export function hasProposedCorrections(batch: ReviewImportBatch): boolean {
 	return batch.results.some((result) => Boolean(result.proposedCorrection));
 }
 
+// Whether the batch's suggestions were found in the manuscript text. A group
+// being ready only says every suggestion has a note to go to, and a suggestion
+// that matches nothing still gets one: the open note. Reading "ready" off the
+// groups told an author that seven suggestions from an unrelated Word file
+// were ready when none of their passages was in the book.
+export interface ImportReadiness {
+	// "ready": every suggestion was found, or is advisory and has no passage.
+	// "partial": some were not found; they come in for the author to place.
+	// "unverified": none was found, so nothing vouches for the destination.
+	state: "ready" | "partial" | "unverified";
+	suggestions: number;
+	// Suggestions whose passage is absent from the note, or there more than once.
+	unmatched: number;
+}
+
+export function assessImportReadiness(batch: ReviewImportBatch): ImportReadiness {
+	const suggestions = batch.summary.totalSuggestions;
+	const unmatched = batch.summary.totalUnresolvedMatches;
+	// Advice without a quoted passage cannot confirm the destination of other edits.
+	const state = unmatched === 0 ? "ready" : batch.summary.totalExactMatches > 0 ? "partial" : "unverified";
+	return { state, suggestions, unmatched };
+}
+
 export function decideClipboardImport(batch: ReviewImportBatch): ClipboardImportDecision {
+	// One click must not import a batch none of whose text is in the book. That
+	// holds for a reply that names no scene too: the open note takes it, and it
+	// may be the wrong note.
+	const unverified = assessImportReadiness(batch).state === "unverified";
 	if (isLocalNoteBatch(batch)) {
-		return "import_to_active_note";
+		return unverified && hasImportReadyGroup(batch) ? "preview" : "import_to_active_note";
 	}
 	if (!hasImportReadyGroup(batch)) {
 		return hasAnySceneMatch(batch) || batch.unroutedMemos.length > 0 ? "preview" : "no_destination";
@@ -42,7 +69,31 @@ export function decideClipboardImport(batch: ReviewImportBatch): ClipboardImport
 	if (batch.unroutedMemos.length > 0) {
 		return "preview";
 	}
-	return "import";
+	return unverified ? "preview" : "import";
+}
+
+/** The import button's words: plain when the text was found, "anyway" when none was. */
+export function importButtonLabel(batch: ReviewImportBatch): string {
+	return assessImportReadiness(batch).state === "unverified" ? "Import anyway" : "Import and start review";
+}
+
+/** The line above the import button, and whether it reads as good news. */
+export function describeImportReadiness(batch: ReviewImportBatch, entries: string, matchedScenes: string): { ok: boolean; text: string } {
+	const { state, suggestions, unmatched } = assessImportReadiness(batch);
+	if (state === "ready") {
+		return { ok: true, text: `${entries} ready · ${matchedScenes}` };
+	}
+	if (state === "unverified" && unmatched < suggestions) {
+		const count = unmatched === 1 ? "1 suggestion needs" : `${unmatched} suggestions need`;
+		return { ok: false, text: `No passage matched. ${count} attention. Check the destinations before importing.` };
+	}
+	if (state === "partial") {
+		return { ok: false, text: `${entries} · ${unmatched} did not match your manuscript. Check the destinations before importing.` };
+	}
+	return {
+		ok: false,
+		text: `${suggestions === 1 ? "The suggestion does not match" : `None of the ${suggestions} suggestions matches`} your manuscript. Check the destinations before importing.`,
+	};
 }
 
 export interface AssignmentsImportAction {
@@ -61,7 +112,7 @@ export function describeAssignmentsImport(batch: ReviewImportBatch): Assignments
 		batch.unroutedMemos.length > 0 || batch.results.some((result) => !result.resolvedPath);
 	return {
 		importable: hasImportReadyGroup(batch) && !hasProposedCorrections(batch),
-		label: partial ? "Import placed entries" : "Import and start review",
+		label: partial ? "Import placed entries" : importButtonLabel(batch),
 		partial,
 	};
 }

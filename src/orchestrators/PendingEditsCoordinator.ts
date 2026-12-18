@@ -93,6 +93,7 @@ export class PendingEditsCoordinator {
 	private pendingEditsSession: PendingEditsSession | null = null;
 	private pendingEditsSummary: PendingEditsSummary | null = null;
 	private unavailableReason: string | null = null;
+	private sourceBookTitle: string | null = null;
 	private pendingEditsSummaryInflight: Promise<void> | null = null;
 	private pendingEditsSummaryLastRefreshAt = 0;
 	private inquiryBriefResolver: InquiryBriefResolver | null = null;
@@ -129,6 +130,13 @@ export class PendingEditsCoordinator {
 		return this.pendingEditsSummary;
 	}
 
+	// The Radial Timeline book the summary was last read from. The queue always
+	// comes from that book, whatever the manuscript target is, so the panel
+	// names it when the two differ.
+	getSourceBookTitle(): string | null {
+		return this.sourceBookTitle;
+	}
+
 	hasPendingEditsForScene(scenePath: string): boolean {
 		return this.pendingEditsSummary?.scenePaths.has(scenePath) ?? false;
 	}
@@ -150,6 +158,7 @@ export class PendingEditsCoordinator {
 		const task = (async () => {
 			try {
 				const result = await collectPendingEdits(this.host.app);
+				this.sourceBookTitle = (result.ok ? result.session.bookTitle : result.bookTitle) ?? null;
 				if (!result.ok) {
 					this.unavailableReason = result.reason === "no_scenes_with_pending_edits" ? null : describeCollectFailure(result.reason);
 					this.pendingEditsSummary = null;

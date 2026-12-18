@@ -823,11 +823,9 @@ export default class EditorialistPlugin extends Plugin {
 			...this.app.workspace.getLeavesOfType(REVISION_PLAN_VIEW_TYPE),
 			...this.app.workspace.getLeavesOfType(AUTHOR_PLAN_VIEW_TYPE),
 		];
-		const [primary, ...duplicates] = existing;
-		for (const duplicate of duplicates) {
-			duplicate.detach();
-		}
-
+		// Prefer the existing dock even when an older workspace restored a tab.
+		const primary = existing.find((leaf) => leaf.getRoot() === this.app.workspace.rightSplit);
+		const duplicates = existing.filter((leaf) => leaf !== primary);
 		const leaf = primary ?? this.app.workspace.getRightLeaf(false);
 		if (!leaf) {
 			return null;
@@ -836,6 +834,7 @@ export default class EditorialistPlugin extends Plugin {
 			await leaf.setViewState({ type: viewType, active: false });
 		}
 		await this.app.workspace.revealLeaf(leaf);
+		for (const duplicate of duplicates) duplicate.detach();
 		return leaf;
 	}
 
@@ -980,8 +979,8 @@ export default class EditorialistPlugin extends Plugin {
 		await this.openEditorialistPanel(REVISION_PLAN_VIEW_TYPE);
 	}
 	async openEditorialProjectWorkspace(): Promise<void> {
-		const leaf = this.app.workspace.getLeaf("tab");
-		await leaf.setViewState({ type: REVISION_PLAN_VIEW_TYPE, active: true });
+		// Preserve existing command IDs and user hotkeys.
+		await this.openRevisionPlanPanel();
 	}
 
 	async openAuthorPlanner(): Promise<void> { await this.openEditorialistPanel(AUTHOR_PLAN_VIEW_TYPE); }
@@ -1642,8 +1641,13 @@ export default class EditorialistPlugin extends Plugin {
 		this.radialBookFollowed = this.radialBookGoals.activeBookId();
 		this.registerInterval(window.setInterval(() => {
 			const id = this.radialBookGoals.activeBookId();
-			if (id === this.radialBookFollowed || this.getManuscriptTarget()?.kind !== "radial") return;
+			if (id === this.radialBookFollowed) return;
 			this.radialBookFollowed = id;
+			if (this.getManuscriptTarget()?.kind !== "radial") {
+				// Pending edits follows the active book even when the manuscript stays pinned.
+				this.refreshPendingEditsPanels();
+				return;
+			}
 			void this.followManuscriptScope().catch((error: unknown) => console.error("Editorialist: could not follow the Radial Timeline book", error));
 		}, 1500));
 	}
@@ -1664,7 +1668,14 @@ export default class EditorialistPlugin extends Plugin {
 		this.syncActiveEditorDecorations();
 		this.refreshReviewPanel();
 		this.refreshEditorialismPanel();
+		this.refreshPendingEditsPanels();
 		await this.refreshPlanViews();
+	}
+
+	private refreshPendingEditsPanels(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(PENDING_EDITS_PANEL_VIEW_TYPE)) {
+			if (leaf.view instanceof PendingEditsPanel) void leaf.view.refresh();
+		}
 	}
 
 	getBookFolderOverride(): string {

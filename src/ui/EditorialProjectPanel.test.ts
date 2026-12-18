@@ -128,7 +128,7 @@ describe("Recording that a document was sent", () => {
 		root.querySelector<HTMLButtonElement>(".editorialist-project__send.is-unsent button")!.click();
 		const day = dialogField("Sent to Morgan Lee on");
 		const dialog = lastDialog();
-		expect(dialog.querySelector("h2")?.textContent).toBe("Record sending “Query letter”");
+		expect(dialog.querySelector(".editorialist-dialog__bar .modal-title")?.textContent).toBe("Record sending “Query letter”");
 		expect([...dialog.querySelectorAll("label")].map((item) => item.firstChild?.textContent)).toEqual(["Sent to Morgan Lee on", "File you sent"]);
 		expect(day.value).toBe(localDate(new Date()));
 		day.value = "2026-11-10";
@@ -191,7 +191,7 @@ describe("Recording that a document was sent", () => {
 		source.value = "Missing/Synopsis.md";
 		const form = source.closest("form")!;
 		form.dispatchEvent(new Event("submit", { cancelable: true }));
-		await vi.waitFor(() => expect(form.querySelector("[role='alert']")?.textContent).toContain("Choose an existing file"));
+		await vi.waitFor(() => expect(lastDialog().querySelector(".editorialist-dialog__footer [role='alert']")?.textContent).toContain("Choose an existing file"));
 		source.value = "";
 		form.dispatchEvent(new Event("submit", { cancelable: true }));
 		await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
@@ -202,7 +202,7 @@ describe("Recording that a document was sent", () => {
 	it("records a revised send beside the earlier one", async () => {
 		const { root, save } = engagement();
 		root.querySelector<HTMLButtonElement>(".editorialist-project__send-again button")!.click();
-		expect(lastDialog().querySelector("h2")?.textContent).toBe("Record another send of “Query letter”");
+		expect(lastDialog().querySelector(".editorialist-dialog__bar .modal-title")?.textContent).toBe("Record another send of “Query letter”");
 		const day = dialogField("Sent to Morgan Lee on");
 		day.value = "2026-11-10";
 		day.closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -215,7 +215,7 @@ describe("Recording that a document was sent", () => {
 		const { root, save } = engagement();
 		root.querySelector<HTMLButtonElement>(".editorialist-project__send .editorialist-project__row-actions button:last-child")!.click();
 		const dialog = lastDialog();
-		expect(dialog.querySelector("h2")?.textContent).toBe("Edit sending “Query letter”");
+		expect(dialog.querySelector(".editorialist-dialog__bar .modal-title")?.textContent).toBe("Edit sending “Query letter”");
 		expect(dialogField("Sent to Morgan Lee on").value).toBe("2026-11-09");
 		expect(dialog.querySelector(".editorialist-project__file-picked")?.textContent).toContain("Query letter.docx");
 		expect(dialog.querySelector(".editorialist-project__file-picked")?.textContent).toContain("copy kept");
@@ -228,7 +228,7 @@ describe("Recording that a document was sent", () => {
 	it("keeps a task's form to the task", () => {
 		const { root } = engagement();
 		root.querySelector<HTMLButtonElement>(".editorialist-project__document-tasks .editorialist-project__row-actions button")!.click();
-		expect(lastDialog().querySelector("h2")?.textContent).toBe("Edit engagement task");
+		expect(lastDialog().querySelector(".editorialist-dialog__bar .modal-title")?.textContent).toBe("Edit engagement task");
 		expect(lastDialog().textContent).not.toContain("Sent to");
 		expect(lastDialog().textContent).not.toContain("Working document");
 	});

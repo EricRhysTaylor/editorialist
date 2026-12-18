@@ -1,3 +1,4 @@
+import { buildDialog } from "./primitives/Dialog";
 import { DropdownComponent, TextComponent, type App } from "obsidian";
 import { formatContributorIdentityLabel } from "../core/ContributorIdentity";
 import type { ContributorProfile } from "../models/ContributorProfile";
@@ -45,8 +46,8 @@ class ContributorReassignmentModal extends PromiseModal<ContributorReassignmentR
 		this.contentEl.addClass("editorialist-contributor-modal");
 
 		const title = this.options.mode === "merge" ? "Merge with a duplicate name" : "Credit a file to someone else";
-		this.contentEl.createEl("h3", { text: title });
-		this.contentEl.createDiv({
+		const { body, footer } = buildDialog(this, title, "medium");
+		body.createDiv({
 			cls: "editorialist-contributor-modal__description",
 			text:
 				this.options.mode === "merge"
@@ -54,7 +55,7 @@ class ContributorReassignmentModal extends PromiseModal<ContributorReassignmentR
 					: "For a file of notes filed under the wrong person. Only the credit moves: the notes in your scenes and your decisions on them stay as they are.",
 		});
 
-		const currentRow = this.contentEl.createDiv({ cls: "editorialist-contributor-modal__row" });
+		const currentRow = body.createDiv({ cls: "editorialist-contributor-modal__row" });
 		currentRow.createDiv({
 			cls: "editorialist-contributor-modal__label",
 			text: this.options.mode === "merge" ? "Merge" : "Filed under",
@@ -64,7 +65,7 @@ class ContributorReassignmentModal extends PromiseModal<ContributorReassignmentR
 			text: formatContributorIdentityLabel(this.options.sourceProfile),
 		});
 
-		const targetRow = this.contentEl.createDiv({ cls: "editorialist-contributor-modal__row" });
+		const targetRow = body.createDiv({ cls: "editorialist-contributor-modal__row" });
 		targetRow.createDiv({
 			cls: "editorialist-contributor-modal__label",
 			text: this.options.mode === "merge" ? "Into" : "Came from",
@@ -91,7 +92,7 @@ class ContributorReassignmentModal extends PromiseModal<ContributorReassignmentR
 		this.syncDropdownWidth();
 
 		if (this.options.mode === "move") {
-			const createRow = this.contentEl.createDiv({ cls: "editorialist-contributor-modal__create" });
+			const createRow = body.createDiv({ cls: "editorialist-contributor-modal__create" });
 			createRow.createDiv({
 				cls: "editorialist-contributor-modal__label",
 				text: "New contributor name",
@@ -116,14 +117,18 @@ class ContributorReassignmentModal extends PromiseModal<ContributorReassignmentR
 
 		// The file being credited; a merge takes everything, which the description says.
 		if (this.options.mode === "move") {
-			const scopeRow = this.contentEl.createDiv({ cls: "editorialist-contributor-modal__scope" });
+			const scopeRow = body.createDiv({ cls: "editorialist-contributor-modal__scope" });
 			scopeRow.createDiv({ cls: "editorialist-contributor-modal__label", text: "File" });
 			scopeRow.createDiv({ cls: "editorialist-contributor-modal__value", text: this.options.passLabel ?? "One imported file" });
 		}
 
-		this.footer = buildModalFooter(this.contentEl, {
+		this.footer = buildModalFooter(footer, {
 			className: "editorialist-contributor-modal__actions",
 			buttons: [
+				{
+					text: "Cancel",
+					onClick: () => this.finish(null),
+				},
 				{
 					text: this.options.mode === "merge" ? "Merge" : "Credit file",
 					cta: true,
@@ -139,10 +144,6 @@ class ContributorReassignmentModal extends PromiseModal<ContributorReassignmentR
 
 						this.finish({ targetReviewerId: this.targetValue });
 					},
-				},
-				{
-					text: "Cancel",
-					onClick: () => this.finish(null),
 				},
 			],
 		});

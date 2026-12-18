@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewImportBatch } from "../../models/ReviewImport";
-import { decideClipboardImport, describeAssignmentsImport } from "./ClipboardImportDecision";
+import {
+	assessImportReadiness,
+	decideClipboardImport,
+	describeAssignmentsImport,
+	describeImportReadiness,
+	importButtonLabel,
+} from "./ClipboardImportDecision";
 
 // Minimal batch shapes: only the fields the decision reads.
 function batch(overrides: {
@@ -8,6 +14,9 @@ function batch(overrides: {
 	groups?: { isReady: boolean; memos?: { routing?: { sceneId?: string } }[] }[];
 	unroutedMemos?: { routing?: { sceneId?: string } }[];
 	matchedScenes?: number;
+	// Suggestions whose text was not found in the note they were given.
+	unmatched?: number;
+	advisory?: number;
 }): ReviewImportBatch {
 	return {
 		results: (overrides.results ?? []).map((result) => ({
@@ -20,6 +29,10 @@ function batch(overrides: {
 		summary: {
 			totalMatchedScenes: overrides.matchedScenes ?? (overrides.groups?.length ?? 0),
 			totalResolvedScenes: overrides.groups?.filter((group) => group.isReady).length ?? 0,
+			totalSuggestions: overrides.results?.length ?? 0,
+			totalUnresolvedMatches: overrides.unmatched ?? 0,
+			totalAdvisoryOnly: overrides.advisory ?? 0,
+			totalExactMatches: (overrides.results?.length ?? 0) - (overrides.unmatched ?? 0) - (overrides.advisory ?? 0),
 		},
 	} as unknown as ReviewImportBatch;
 }
@@ -82,5 +95,73 @@ describe("decideClipboardImport", () => {
 		});
 		expect(decideClipboardImport(clean)).toBe("import");
 		expect(describeAssignmentsImport(clean).label).toBe("Import and start review");
+	});
+});
+
+// Every suggestion gets a note to go to, the open one if nothing else, so a
+// group is "ready" even when none of its text is in the book. An unrelated
+// Word file read "7 suggestions ready · 1 matched scene" over "0 exact".
+describe("a batch whose text is not in the manuscript", () => {
+	const placed = (count: number) => Array.from({ length: count }, () => ({ routing: { sceneId: "scn_a" }, resolvedPath: "a.md" }));
+
+	it("is not called ready when none of its suggestions was found", () => {
+		const unrelated = batch({ results: placed(7), groups: [{ isReady: true }], unmatched: 7 });
+		expect(assessImportReadiness(unrelated)).toEqual({ state: "unverified", suggestions: 7, unmatched: 7 });
+		expect(describeImportReadiness(unrelated, "7 suggestions", "1 matched scene")).toEqual({
+			ok: false,
+			text: "None of the 7 suggestions matches your manuscript. Check the destinations before importing.",
+		});
+		expect(importButtonLabel(unrelated)).toBe("Import anyway");
+		expect(describeAssignmentsImport(unrelated).label).toBe("Import anyway");
+	});
+
+	it("opens the preview from the one-click card instead of importing", () => {
+		expect(decideClipboardImport(batch({ results: placed(7), groups: [{ isReady: true }], unmatched: 7 }))).toBe("preview");
+	});
+
+	// The usual case: a reply that names no scene falls to the open note, which
+	// may be the wrong note. One click wrote it in and called it ready.
+	it("opens the preview for a reply that names no scene, when none of it is in the open note", () => {
+		const unnamed = (count: number) => Array.from({ length: count }, () => ({ resolvedPath: "open.md" }));
+		expect(decideClipboardImport(batch({ results: unnamed(2), groups: [{ isReady: true }], unmatched: 2 }))).toBe("preview");
+		// Some of it is there: the open note is the right one.
+		expect(decideClipboardImport(batch({ results: unnamed(2), groups: [{ isReady: true }], unmatched: 1 }))).toBe("import_to_active_note");
+		// No note is open, so there is nothing to preview; the import says so itself.
+		expect(decideClipboardImport(batch({ results: [{}, {}], unmatched: 2 }))).toBe("import_to_active_note");
+	});
+
+	it("says how many did not match when only some were found, and still imports", () => {
+		const mixed = batch({ results: placed(3), groups: [{ isReady: true }], unmatched: 2 });
+		expect(assessImportReadiness(mixed).state).toBe("partial");
+		expect(describeImportReadiness(mixed, "3 suggestions", "1 matched scene")).toEqual({
+			ok: false,
+			text: "3 suggestions · 2 did not match your manuscript. Check the destinations before importing.",
+		});
+		expect(decideClipboardImport(mixed)).toBe("import");
+		expect(importButtonLabel(mixed)).toBe("Import and start review");
+	});
+
+	it("does not use advice without a passage as evidence that the other edits belong here", () => {
+		const mixed = batch({ results: placed(2), groups: [{ isReady: true }], unmatched: 1, advisory: 1 });
+		expect(decideClipboardImport(mixed)).toBe("preview");
+		expect(importButtonLabel(mixed)).toBe("Import anyway");
+		expect(describeImportReadiness(mixed, "2 suggestions", "1 matched scene").text).toContain("1 suggestion");
+		const advice = batch({ results: placed(1), groups: [{ isReady: true }], advisory: 1 });
+		expect(decideClipboardImport(advice)).toBe("import");
+	});
+
+	it("words a single unmatched suggestion in the singular", () => {
+		const one = batch({ results: placed(1), groups: [{ isReady: true }], unmatched: 1 });
+		expect(describeImportReadiness(one, "1 suggestion", "1 matched scene").text).toBe(
+			"The suggestion does not match your manuscript. Check the destinations before importing.",
+		);
+	});
+
+	it("keeps the green line when every suggestion was found", () => {
+		const clean = batch({ results: placed(2), groups: [{ isReady: true }] });
+		expect(describeImportReadiness(clean, "2 suggestions", "1 matched scene")).toEqual({
+			ok: true,
+			text: "2 suggestions ready · 1 matched scene",
+		});
 	});
 });

@@ -19,7 +19,7 @@ import { formatRelativeTime } from "../../core/RelativeTime";
 import type { ReviewSweepRegistryEntry } from "../../models/ReviewImport";
 import { setIcon } from "obsidian";
 import { renderContributorBrandMark, resolveContributorAvatarKind } from "../../core/ContributorBrandMarks";
-import { formatReviewerTypeLabel } from "../../core/ContributorIdentity";
+import { contributorRoles, formatReviewerTypeLabel } from "../../core/ContributorIdentity";
 import { isPathInFolderScope } from "../../core/VaultScope";
 import { sceneNumberFromName } from "../../core/SceneRelevance";
 import { isBatchReadyToClean } from "../../core/review/SweepCompletion";
@@ -703,11 +703,11 @@ export function renderContributorsBlock(plugin: EditorialistPlugin, parent: HTML
 		const main = row.createDiv({ cls: "editorialist-panel__contributors-main" });
 		main.createDiv({ cls: "editorialist-panel__contributors-name", text: profile.displayName });
 
-		const metaParts: string[] = [formatReviewerTypeLabel(profile.reviewerType)];
+		const metaParts = contributorRoles(profile).map(formatReviewerTypeLabel);
 		if (profile.kind === "ai" && profile.provider) {
 			metaParts.push(profile.provider);
 		}
-		main.createDiv({
+		if (metaParts.length) main.createDiv({
 			cls: "editorialist-panel__contributors-meta",
 			text: metaParts.join(" · "),
 		});

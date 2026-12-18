@@ -1,3 +1,4 @@
+import { buildDialog } from "./primitives/Dialog";
 import { Modal, Notice, TFile } from "obsidian";
 import type EditorialistPlugin from "../main";
 import { deliveryDate, type EditorialDelivery } from "../core/EditorialDeliveries";
@@ -19,15 +20,14 @@ export class EditorialDeliveriesModal extends Modal {
 		const folder = scope.sourceFolder?.replace(/\/$/, "");
 		const batches = this.plugin.getSweepRegistryEntries().filter((batch) => folder && (batch.activeBookSourceFolder ? batch.activeBookSourceFolder.replace(/\/$/, "") === folder : batch.importedNotePaths.some((path) => path.startsWith(folder + "/"))));
 		const deliveries = this.plugin.getEditorialDeliveries();
-		this.contentEl.empty();
-		this.contentEl.createEl("h2", { text: "Editorial deliveries" });
-		this.contentEl.createEl("p", { cls: "editorialist-deliveries__intro", text: "Track an editor’s handoff across batches and Editorialism files. Received dates and return deadlines are separate from your work schedule." });
-		if (!scope.sourceFolder) { this.contentEl.createEl("p", { text: "Select an active book first." }); return; }
+		const { body, footer } = buildDialog(this, "Editorial deliveries", "large", scope.label ?? "");
+		body.createEl("p", { cls: "editorialist-deliveries__intro", text: "Track an editor’s handoff across batches and Editorialism files. Received dates and return deadlines are separate from your work schedule." });
+		if (!scope.sourceFolder) { body.createEl("p", { text: "Select an active book first." }); return; }
 		if (!this.selected) {
-			this.button(this.contentEl, "New delivery", () => { this.selected = { id: crypto.randomUUID(), bookFolder: scope.sourceFolder!.replace(/\/$/, ""), title: "", reviewer: "", role: "", received: null, due: null, source: "", files: [], batchIds: [] }; void this.render(); }).addClass("mod-cta");
-			if (!deliveries.length) this.contentEl.createEl("p", { text: "No deliveries yet. Create one, then link the feedback you have imported." });
+			this.button(footer, "New delivery", () => { this.selected = { id: crypto.randomUUID(), bookFolder: scope.sourceFolder!.replace(/\/$/, ""), title: "", reviewer: "", role: "", received: null, due: null, source: "", files: [], batchIds: [] }; void this.render(); }).addClass("mod-cta");
+			if (!deliveries.length) body.createEl("p", { text: "No deliveries yet. Create one, then link the feedback you have imported." });
 			for (const delivery of deliveries) {
-				const card = this.contentEl.createDiv({ cls: "editorialist-deliveries__card" });
+				const card = body.createDiv({ cls: "editorialist-deliveries__card" });
 				card.createEl("h3", { text: delivery.title });
 				card.createEl("p", { text: `${delivery.reviewer || "Unattributed"}${delivery.role ? ` · ${delivery.role}` : ""}` });
 				card.createEl("p", { text: `Received ${deliveryDate(delivery.received)} · Due ${deliveryDate(delivery.due)}` });
@@ -53,8 +53,8 @@ export class EditorialDeliveriesModal extends Modal {
 			return;
 		}
 		const draft = this.selected;
-		this.button(this.contentEl, "Back to deliveries", () => { this.selected = undefined; void this.render(); });
-		const form = this.contentEl.createEl("form", { cls: "editorialist-deliveries__form" });
+		this.button(footer, "Back to deliveries", () => { this.selected = undefined; void this.render(); });
+		const form = body.createEl("form", { cls: "editorialist-deliveries__form" });
 		const fields = form.createDiv({ cls: "editorialist-deliveries__fields" });
 		const field = (label: string, type: string, value: string, change: (value: string) => void): HTMLInputElement => {
 			const wrap = fields.createEl("label", { text: label });
@@ -83,7 +83,8 @@ export class EditorialDeliveriesModal extends Modal {
 		form.createEl("p", { cls: "editorialist-deliveries__intro", text: "Batch progress counts suggestion decisions. Memos do not have completion decisions." });
 		for (const batch of batches) link(form, `${new Date(batch.importedAt).toLocaleString()} · ${batch.totalSuggestions} ${batch.totalSuggestions === 1 ? "suggestion" : "suggestions"} · ${batch.importedNotePaths.map((path) => path.split("/").pop()?.replace(/\.md$/i, "")).slice(0, 2).join(", ")}${batch.importedNotePaths.length > 2 ? "…" : ""}`, batch.batchId, "batchIds");
 		for (const id of draft.batchIds.filter((id) => !batches.some((batch) => batch.batchId === id))) link(form, `${id} · Unavailable`, id, "batchIds");
-		const save = form.createEl("button", { text: "Save delivery", cls: "mod-cta", attr: { type: "submit" } });
+		form.id = crypto.randomUUID();
+		const save = footer.createEl("button", { text: "Save delivery", cls: "mod-cta", attr: { type: "submit", form: form.id } });
 		form.addEventListener("submit", (event) => {
 			event.preventDefault();
 			if (save.disabled) return;

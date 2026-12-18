@@ -134,6 +134,11 @@ export class ToolbarOverlayController {
 
 	private measureHeight(): void {
 		const toolbar = this.el?.firstElementChild as HTMLElement | null;
+		// Constrain the overlay to the manuscript pane before measuring wrapped controls.
+		if (this.el && this.editorView) {
+			const width = this.editorView.scrollDOM.getBoundingClientRect().width;
+			this.el.style.setProperty("--editorialist-toolbar-max-width", Math.max(0, width - 16) + "px");
+		}
 		this.height = toolbar?.getBoundingClientRect().height ?? 0;
 	}
 

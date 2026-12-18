@@ -1,3 +1,4 @@
+import { buildDialog } from "./primitives/Dialog";
 import { Modal, Notice, setIcon } from "obsidian";
 import type EditorialistPlugin from "../main";
 import { AUTHOR_PLAN_SCOPE, wordProgress } from "../core/planning/AuthorPlan";
@@ -119,9 +120,8 @@ export class FillDaysModal extends Modal {
 		return null;
 	}
 	private render(): void {
-		const root = this.contentEl; root.empty();
+		const { body: root, footer: nav } = buildDialog(this, "Fill my days", "large", "Across your vault");
 		const steps = this.steps(), index = steps.indexOf(this.step);
-		root.createEl("h2", { text: "Fill my days" });
 		const trail = root.createEl("ol", { cls: "editorialist-fill__steps" });
 		steps.forEach((step, position) => {
 			const item = trail.createEl("li", { cls: position === index ? "is-current" : position < index ? "is-done" : "", attr: position === index ? { "aria-current": "step" } : {} });
@@ -141,7 +141,8 @@ export class FillDaysModal extends Modal {
 		else if (this.step === "work") this.renderWork(body);
 		else if (this.step === "balance") this.renderBalance(body);
 		else this.renderPreview(body);
-		const nav = root.createDiv({ cls: "editorialist-fill__nav" });
+		nav.addClass("editorialist-fill__nav");
+		this.button(nav, "Cancel", () => this.close());
 		if (index > 0) this.button(nav, "Back", () => { this.step = steps[index - 1]!; this.render(); });
 		if (this.step === "preview") {
 			const apply = this.button(nav, "Use this plan", () => { void this.apply(apply); });

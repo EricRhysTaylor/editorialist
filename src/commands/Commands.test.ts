@@ -27,7 +27,7 @@ describe("localized command registration preserves the command contract", () => 
 			["open-today", "Open today"],
 			["open-author-planner", "Open author planner"],
 			["open-revision-plan", "Open editor engagement"],
-			["open-editorial-project-workspace", "Open editorial project in workspace"],
+			["open-editorial-project-workspace", "Open editorial project in sidebar"],
 			["open-review-launcher", "Open review launcher"],
 			["open-review-panel", "Open line edits"],
 			["open-editorialism-panel", "Open editorialism panel"],

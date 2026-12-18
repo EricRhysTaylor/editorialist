@@ -424,4 +424,20 @@ describe("Pending edits availability", () => {
 		await coordinator.refreshPendingEditsSummary({ force: true });
 		expect(coordinator.getPendingEditsSummary()?.segmentCount).toBe(1);
 	});
+
+	// The panel names this book when the manuscript target is something else.
+	it("remembers which Radial Timeline book the queue was read from, empty or not", async () => {
+		const { host } = makeHost();
+		const coordinator = new PendingEditsCoordinator(host);
+		expect(coordinator.getSourceBookTitle()).toBeNull();
+		collectResult = { ok: true, session: session([inquirySegment("one")]) };
+		await coordinator.refreshPendingEditsSummary({ force: true });
+		expect(coordinator.getSourceBookTitle()).toBe("B");
+		collectResult = { ok: false, reason: "no_scenes_with_pending_edits", bookTitle: "Other Book" };
+		await coordinator.refreshPendingEditsSummary({ force: true });
+		expect(coordinator.getSourceBookTitle()).toBe("Other Book");
+		collectResult = { ok: false, reason: "radial_timeline_missing" };
+		await coordinator.refreshPendingEditsSummary({ force: true });
+		expect(coordinator.getSourceBookTitle()).toBeNull();
+	});
 });

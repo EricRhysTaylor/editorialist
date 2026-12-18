@@ -86,7 +86,7 @@ export class PendingEditsPanel extends ItemView {
 	private renderSignature(): string {
 		const summary = this.summary;
 		return JSON.stringify({
-			header: panelHeaderSignature(this.plugin),
+			header: panelHeaderSignature(this.plugin, this.sourceBookLabel()),
 			unavailable: this.plugin.pendingEdits.getUnavailableReason(),
 			summary: summary && {
 				segmentCount: summary.segmentCount,
@@ -117,7 +117,20 @@ export class PendingEditsPanel extends ItemView {
 	}
 
 	private renderHeader(parent: HTMLElement): void {
-		renderPanelHeader(parent, this.plugin, PENDING_EDITS_PANEL_VIEW_TYPE, "Pending edits");
+		renderPanelHeader(parent, this.plugin, PENDING_EDITS_PANEL_VIEW_TYPE, "Pending edits", this.sourceBookLabel());
+	}
+
+	// Pending edits are read from Radial Timeline's active book, whatever the
+	// manuscript target is. A target that follows Radial Timeline names that
+	// same book, so its button stays. Any other target (a pinned note, a folder)
+	// named itself above another book's edits; the header then names the book
+	// the list came from instead.
+	private sourceBookLabel(): string | undefined {
+		if (this.plugin.getManuscriptTarget()?.kind === "radial") {
+			return undefined;
+		}
+		const book = this.plugin.pendingEdits.getSourceBookTitle();
+		return book ? `${book} · Radial Timeline` : undefined;
 	}
 
 	private renderEmpty(parent: HTMLElement): void {
@@ -132,11 +145,7 @@ export class PendingEditsPanel extends ItemView {
 	private renderSummary(parent: HTMLElement, summary: PendingEditsSummary): void {
 		const card = parent.createDiv({ cls: "editorialist-pending-panel__summary" });
 		const metrics = card.createDiv({ cls: "editorialist-pending-panel__metrics" });
-		for (const [value, label] of [[summary.segmentCount, "Pending items"], [summary.sceneCount, "Scenes to revisit"]] as const) {
-			const metric = metrics.createDiv();
-			metric.createEl("strong", { text: String(value) });
-			metric.createSpan({ text: label });
-		}
+		metrics.setText(`${summary.segmentCount} pending ${summary.segmentCount === 1 ? "edit" : "edits"} · ${summary.sceneCount} ${summary.sceneCount === 1 ? "scene" : "scenes"}`);
 
 		const button = card.createEl("button", {
 			cls: "editorialist-pending-panel__review-all",

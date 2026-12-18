@@ -391,21 +391,15 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		}
 
 		const headerDetails = this.plugin.getReviewPanelHeaderDetails();
+		const scene = session.notePath.split("/").pop()?.replace(/\.md$/i, "");
+		if (scene) header.createDiv({ cls: "editorialist-panel__scene", text: scene });
+		const reviewers = new Set([...session.suggestions, ...(session.memos ?? [])].map((item) => item.contributor?.displayName).filter(Boolean));
 		header.createDiv({
 			cls: "editorialist-panel__summary",
-			text: headerDetails.summary,
+			text: [...reviewers, headerDetails.summary].filter(Boolean).join(" · "),
 		});
 
 		const memos = session.memos ?? [];
-		this.renderCommentsCard(memos);
-
-		// Structural directives for this scene, rendered before the branch checks
-		// below so they are present in every session state — mid-sweep, at the
-		// scene-complete handoff, and after completion. The handoff is the moment
-		// that matters most: the author is about to leave the scene.
-		this.ensureSceneDirectivesLoaded();
-		this.renderSceneDirectivesCard();
-
 		// Small direct edits are reviewed together as a ticked list rather than a
 		// card each. Rendered before the branch checks so Undo stays in reach at
 		// the scene-complete handoff that accepting them all leads to.
@@ -417,6 +411,15 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		const listedCopyEdits = copyEdits.length >= MIN_COPY_EDIT_LIST || acceptedTogether.length > 0 ? copyEdits : [];
 		this.renderCopyEditCard(session.notePath, listedCopyEdits, selectedSuggestionId);
 		const listedCopyEditIds = new Set([...listedCopyEdits.map((suggestion) => suggestion.id), ...acceptedTogether]);
+
+		this.renderCommentsCard(memos);
+
+		// Structural directives for this scene, rendered before the branch checks
+		// below so they are present in every session state — mid-sweep, at the
+		// scene-complete handoff, and after completion. The handoff is the moment
+		// that matters most: the author is about to leave the scene.
+		this.ensureSceneDirectivesLoaded();
+		this.renderSceneDirectivesCard();
 
 		if (branch === "session:no-suggestions") {
 			if (memos.length === 0) {
@@ -770,7 +773,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		header.createSpan({
 			cls: "editorialist-copyedits__title",
 			text: copyEdits.length > 0
-				? `${copyEdits.length} small change${copyEdits.length === 1 ? "" : "s"} in this scene`
+				? `${copyEdits.length} small change${copyEdits.length === 1 ? "" : "s"}`
 				: "Copy edits",
 		});
 
@@ -788,10 +791,6 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			return;
 		}
 
-		card.createDiv({
-			cls: "editorialist-copyedits__copy",
-			text: "Untick any you don't want, then accept the rest. Select a change to see it in the scene.",
-		});
 		const list = card.createDiv({ cls: "editorialist-copyedits__list" });
 		for (const suggestion of copyEdits) {
 			if (suggestion.operation !== "edit") continue;
@@ -811,7 +810,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			for (const part of diffExcerpt(wordDiff(suggestion.payload.original, suggestion.payload.revised))) {
 				text.createSpan({ cls: `editorialist-copyedits__part editorialist-copyedits__part--${part.kind}`, text: part.text });
 			}
-			setAccessibleLabel(text, "Show this change in the scene");
+			setHoverLabel(text, "Show this change in the scene");
 			this.bindImmediateAction(text, () => {
 				void this.plugin.reviewActions.selectSuggestion(suggestion.id);
 			});
@@ -946,7 +945,10 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			cls: `editorialist-panel__directives${this.sceneDirectivesCollapsed ? " is-collapsed" : ""}`,
 		});
 
-		const header = card.createDiv({ cls: "editorialist-panel__directives-header" });
+		const header = card.createEl("button", {
+			cls: "editorialist-panel__directives-header",
+			attr: { type: "button", "aria-expanded": String(!this.sceneDirectivesCollapsed) },
+		});
 		const titleIcon = header.createSpan({ cls: "editorialist-panel__directives-title-icon" });
 		setIcon(titleIcon, "compass");
 		header.createSpan({
@@ -958,20 +960,12 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			text: this.formatDirectivesSummary(),
 		});
 
-		const toggle = header.createEl("button", {
-			cls: "editorialist-panel__directives-toggle",
-			attr: {
-				type: "button",
-
-				"aria-expanded": this.sceneDirectivesCollapsed ? "false" : "true",
-			},
-		});
-		setHoverLabel(toggle, this.sceneDirectivesCollapsed ? "Show editorialisms" : "Hide editorialisms");
-		const toggleIcon = toggle.createSpan({ cls: "editorialist-panel__directives-toggle-icon" });
+		const toggleIcon = header.createSpan({ cls: "editorialist-panel__directives-toggle-icon" });
 		setIcon(toggleIcon, this.sceneDirectivesCollapsed ? "chevron-down" : "chevron-up");
-		this.bindImmediateAction(toggle, () => {
+		this.bindImmediateAction(header, () => {
 			this.sceneDirectivesCollapsed = !this.sceneDirectivesCollapsed;
 			this.render();
+			this.contentEl.querySelector<HTMLButtonElement>(".editorialist-panel__directives-header")?.focus({ preventScroll: true });
 		});
 
 		if (this.sceneDirectivesCollapsed) {
@@ -1413,7 +1407,10 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		const plainMemos = memos.filter((memo) => memo.kind !== "query");
 		const ordered = [...openQueries, ...closedQueries, ...plainMemos];
 
-		const header = card.createDiv({ cls: "editorialist-panel__comments-header" });
+		const header = card.createEl("button", {
+			cls: "editorialist-panel__comments-header",
+			attr: { type: "button", "aria-expanded": String(!this.commentsCollapsed) },
+		});
 		const titleIcon = header.createSpan({ cls: "editorialist-panel__comments-title-icon" });
 		setIcon(titleIcon, "message-square-text");
 		header.createSpan({
@@ -1425,20 +1422,12 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			text: this.formatCommentsSummary(queries.length, plainMemos.length),
 		});
 
-		const toggle = header.createEl("button", {
-			cls: "editorialist-panel__comments-toggle",
-			attr: {
-				type: "button",
-
-				"aria-expanded": this.commentsCollapsed ? "false" : "true",
-			},
-		});
-		setHoverLabel(toggle, this.commentsCollapsed ? "Show comments" : "Hide comments");
-		const toggleIcon = toggle.createSpan({ cls: "editorialist-panel__comments-toggle-icon" });
+		const toggleIcon = header.createSpan({ cls: "editorialist-panel__comments-toggle-icon" });
 		setIcon(toggleIcon, this.commentsCollapsed ? "chevron-down" : "chevron-up");
-		this.bindImmediateAction(toggle, () => {
+		this.bindImmediateAction(header, () => {
 			this.commentsCollapsed = !this.commentsCollapsed;
 			this.render();
+			this.contentEl.querySelector<HTMLButtonElement>(".editorialist-panel__comments-header")?.focus({ preventScroll: true });
 		});
 
 		if (this.commentsCollapsed) {

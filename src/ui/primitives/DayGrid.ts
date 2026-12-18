@@ -16,7 +16,7 @@ export interface DayGridOptions {
 	strip?: boolean;
 	/** The squares share the panel's width, as the week strip does, instead of a fixed size. */
 	fluid?: boolean;
-	/** Draw this week's time a day at a time, in a thin row right above this week's squares. */
+	/** Give the current week its own dated summary before the calendar. */
 	load?: boolean;
 }
 
@@ -109,14 +109,15 @@ export function renderDayGrid(parent: HTMLElement, weeks: readonly GridDay[][], 
 	}
 	const grid = parent.createDiv({ cls: `editorialist-days${options.fluid ? " editorialist-days--fluid" : ""}`, attr: { role: "group" } });
 	setDotCardName(grid, `${plural(weeks.length, "week")} from ${planDayLabel(weeks[0]?.[0]?.day ?? "")}`);
+	const current = options.load ? weeks.find((week) => week.some((day) => day.today)) : undefined;
+	if (current?.length) {
+		const load = renderWeekLoad(grid, current, { dated: true });
+		load.addClass("editorialist-days__week-summary");
+	}
 	grid.createSpan({ attr: { "aria-hidden": "true" } });
 	for (const name of WEEKDAYS) grid.createSpan({ cls: "editorialist-days__weekday", text: name, attr: { "aria-hidden": "true" } });
 	for (const week of weeks) {
-		if (options.load && week.some((day) => day.today)) {
-			grid.createSpan({ attr: { "aria-hidden": "true" } });
-			for (const day of week) loadSegment(grid, day);
-		}
-		grid.createSpan({ cls: "editorialist-days__week", text: planDayLabel(week[0]!.day), attr: { "aria-hidden": "true" } });
+		grid.createSpan({ cls: week === current ? "editorialist-days__week is-current" : "editorialist-days__week", text: planDayLabel(week[0]!.day), attr: { "aria-hidden": "true" } });
 		for (const day of week) square(grid, day, options);
 	}
 	renderLegend(parent, weeks.flat());
@@ -129,14 +130,22 @@ const hours = (minutes: number): string => `${Math.round(minutes / 6) / 10}`;
  * This week's time as one line and one bar: the part done, then the part still
  * planned, against the hours set aside. Today and the schedules share it.
  */
-export function renderWeekLoad(parent: HTMLElement, week: readonly GridDay[], options: { bar?: boolean } = {}): HTMLElement {
+export function renderWeekLoad(parent: HTMLElement, week: readonly GridDay[], options: { dated?: boolean } = {}): HTMLElement {
 	const { done, planned, room } = weekLoad(week);
 	const load = parent.createDiv({ cls: "editorialist-days__load" });
 	const total = done + planned;
-	load.createSpan({ cls: "editorialist-days__load-text", text: room ? `This week · ${done ? `${hours(done)} h done · ` : ""}${hours(total)} of ${hours(room)} h planned` : total ? `This week · ${hours(total)} h planned` : "This week" });
-	// A segment a day: each filled by its own time done, then still planned, against its hours.
-	// Without its own bar when the days grid draws the segments above this week's squares.
-	if (room && options.bar !== false) {
+	const first = week[0]?.day;
+	const last = week[week.length - 1]?.day;
+	const period = options.dated && first && last
+		? new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).formatRange(date(first), date(last))
+		: "This week";
+	const summary = load.createSpan({ cls: "editorialist-days__load-text" });
+	summary.createSpan({ cls: "editorialist-days__load-period", text: period });
+	if (room || total) {
+		const work = room ? `${done ? `${hours(done)} h done · ` : ""}${hours(total)} of ${hours(room)} h planned` : `${hours(total)} h planned`;
+		summary.createSpan({ text: options.dated ? work : ` · ${work}` });
+	}
+	if (room) {
 		const bar = load.createDiv({ cls: "editorialist-days__load-bar", attr: { "aria-hidden": "true" } });
 		for (const day of week) loadSegment(bar, day);
 	}

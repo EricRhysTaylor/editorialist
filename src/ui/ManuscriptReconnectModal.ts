@@ -1,6 +1,6 @@
+import { buildDialog } from "./primitives/Dialog";
 import { Modal, Setting } from "obsidian";
 import type EditorialistPlugin from "../main";
-import { buildManuscriptModalShell } from "./primitives/ManuscriptModalShell";
 import { FolderPicker } from "./ManuscriptTargetModal";
 import type { ManuscriptReassociation } from "../core/ManuscriptReassociation";
 import { matchingBookFolder } from "../core/RadialBookChoices";
@@ -33,16 +33,17 @@ export class ManuscriptReconnectModal extends Modal {
 	}
 	private render(): void {
 		this.contentEl.addClass("editorialist-target", "editorialist-reconnect");
-		this.panel = buildManuscriptModalShell(this, this.preview ? "Review manuscript reconnect" : "Reconnect manuscript", this.preview ? "Review the folder association and saved references before reconnecting." : "Choose where this manuscript lives now. Saved plans, deliveries and review history will follow the folder association. The files themselves stay where you put them.");
+		const { body, footer } = buildDialog(this, this.preview ? "Review manuscript reconnect" : "Reconnect manuscript");
+		this.panel = body;
+		body.createEl("p", { cls: "editorialist-dialog__hint", text: this.preview ? "Review the folder association and saved references before reconnecting." : "Choose where this manuscript lives now. Saved plans, deliveries and review history will follow the folder association. The files themselves stay where you put them." });
 		const folders = this.plugin.getManuscriptAssociations();
 		if (!folders.length) {
 			this.panel.createEl("p", { text: "No saved manuscript folders to reconnect. Choose a manuscript folder first." });
-			this.contentEl.createDiv({ cls: "editorialist-target__actions" }).createEl("button", { text: "Close", attr: { type: "button" } }).addEventListener("click", () => this.close());
+			footer.createEl("button", { text: "Close", attr: { type: "button" } }).addEventListener("click", () => this.close());
 			return;
 		}
 		if (!this.preview) {
 			const manuscript = this.setting().setName("Saved manuscript");
-			manuscript.settingEl.addClass("editorialist-reconnect__field");
 			manuscript.addDropdown((dropdown) => {
 				dropdown.selectEl.addClass("editorialist-reconnect__input");
 				for (const folder of folders) dropdown.addOption(folder.path, `${folder.name === folder.path ? folder.path : `${folder.name} · ${folder.path}`}${folder.missing ? " · Unavailable" : ""}`);
@@ -55,9 +56,8 @@ export class ManuscriptReconnectModal extends Modal {
 			this.setting().setName("Replacement folder").setDesc(this.change.newFolder || "Choose the manuscript folder in this vault.").addButton((button) => button.setButtonText("Choose folder…").onClick(() => new FolderPicker(this.app, (folder) => {
 				if (this.change.newName === this.change.oldFolder.split("/").pop() || this.change.newName === this.change.newFolder.split("/").pop()) this.change.newName = folder.name;
 				this.change.newFolder = folder.path; this.error = ""; this.render();
-			}).open()));
+			}, "Choose the replacement folder…").open()));
 			const name = this.setting().setName("Manuscript name");
-			name.settingEl.addClass("editorialist-reconnect__field");
 			name.setDesc("Used to associate Editorialisms. The folder name can be different.").addText((text) => {
 				text.inputEl.addClass("editorialist-reconnect__input");
 				text.setValue(this.change.newName).onChange((value) => { this.change.newName = value.trim(); apply.disabled = !canReview(); });
@@ -75,7 +75,7 @@ export class ManuscriptReconnectModal extends Modal {
 			if (!documents.length) this.panel.createEl("p", { text: "No Editorialism name changes." });
 		}
 		if (this.error) this.panel.createEl("p", { cls: "editorialist-target__error", text: this.error, attr: { role: "alert" } });
-		const actions = this.contentEl.createDiv({ cls: "editorialist-target__actions" });
+		const actions = footer;
 		const cancel = actions.createEl("button", { text: this.preview ? "Back" : "Cancel" });
 		cancel.disabled = this.busy;
 		cancel.addEventListener("click", () => { if (this.preview) { this.preview = null; this.error = ""; this.render(); } else this.close(); });

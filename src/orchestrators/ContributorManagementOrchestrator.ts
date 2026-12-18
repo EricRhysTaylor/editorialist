@@ -96,7 +96,7 @@ export class ContributorManagementOrchestrator {
 			title: name,
 			description: `Your editor for ${editor.engagement}. Feedback you import from ${name} is filed under this name.`,
 			choices: [
-				{ label: "Edit profile", value: "strengths", detail: "Name, contributor type and strengths." },
+				{ label: "Edit profile", value: "strengths", detail: "Display name, roles, avatar and strengths." },
 				{ label: "Choose a different editor", value: "change", detail: "Opens the engagement details." },
 				{ label: "Credit an imported file to someone else", value: "move", detail: `For notes filed under ${name} by mistake.` },
 				{ label: "Merge with a duplicate name", value: "merge", detail: `For when ${name} appears under two names.` },
@@ -105,7 +105,7 @@ export class ContributorManagementOrchestrator {
 			title: name,
 			description: "Choose what to change.",
 			choices: [
-				{ label: "Edit profile", value: "strengths", detail: "Name, contributor type and strengths." },
+				{ label: "Edit profile", value: "strengths", detail: "Display name, roles, avatar and strengths." },
 				{ label: "Credit an imported file to someone else", value: "move", detail: `For notes filed under ${name} by mistake.` },
 				{ label: "Merge with a duplicate name", value: "merge", detail: `For when ${name} appears under two names.` },
 				{ label: "Delete contributor", value: "delete", detail: "Removes the name and its stats. Your decisions stay." },

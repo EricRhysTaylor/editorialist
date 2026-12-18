@@ -6,6 +6,8 @@ import {
 	buildResolvedContributor,
 	buildUnresolvedContributor,
 	contributorSlug,
+	contributorRoles,
+	normalizeProfileRoles,
 } from "../core/ContributorIdentity";
 import { normalizeContributorStrengths } from "../core/ContributorStrengths";
 import { isContributorAvatarOverride } from "../core/ContributorBrandMarks";
@@ -33,6 +35,7 @@ export class ContributorDirectory {
 		return this.profiles.map((profile) => ({
 			...profile,
 			aliases: [...profile.aliases],
+			roles: profile.roles?.slice(),
 			strengths: profile.strengths ? [...profile.strengths] : undefined,
 		}));
 	}
@@ -166,7 +169,11 @@ export class ContributorDirectory {
 		target.isStarred = Boolean(target.isStarred || source.isStarred);
 		target.provider = target.provider ?? source.provider;
 		target.model = target.model ?? source.model;
-		target.reviewerType = this.chooseReviewerType(target.reviewerType, source.reviewerType);
+		const roles = [...new Set([...contributorRoles(target), ...contributorRoles(source)])];
+		const preferred = this.chooseReviewerType(target.reviewerType, source.reviewerType);
+		target.roles = roles;
+		target.reviewerType = roles.includes(preferred) ? preferred : roles[0] ?? target.reviewerType;
+		target.kind = reviewerTypeToKind(target.reviewerType);
 		target.strengths = this.mergeStrengths(source.strengths, target.strengths);
 		target.stats = this.mergeStats(source.stats, target.stats);
 		target.updatedAt = Date.now();
@@ -201,6 +208,7 @@ export class ContributorDirectory {
 		updates: {
 			displayName: string;
 			reviewerType: ReviewerType;
+			roles?: ReviewerType[];
 			strengths: ContributorStrength[];
 			// undefined = leave unchanged; null = clear back to auto.
 			avatar?: ContributorAvatarOverride | null;
@@ -216,7 +224,10 @@ export class ContributorDirectory {
 			return null;
 		}
 
-		const nextKind = reviewerTypeToKind(updates.reviewerType);
+		const nextRoles = normalizeProfileRoles(updates.roles)
+			?? (updates.reviewerType === profile.reviewerType ? profile.roles : [updates.reviewerType]);
+		const nextType = nextRoles?.length && !nextRoles.includes(updates.reviewerType) ? nextRoles[0]! : updates.reviewerType;
+		const nextKind = reviewerTypeToKind(nextType);
 		const nextDisplayName = nextKind === "ai"
 			? canonicalizeModelName(trimmedDisplayName) ?? trimmedDisplayName
 			: trimmedDisplayName;
@@ -254,7 +265,8 @@ export class ContributorDirectory {
 		const nextModel = nextKind === "ai" ? nextDisplayName : profile.model;
 		const nextAvatar = updates.avatar === undefined ? profile.avatar : updates.avatar ?? undefined;
 		const didChange = profile.displayName !== nextDisplayName
-			|| profile.reviewerType !== updates.reviewerType
+			|| profile.reviewerType !== nextType
+			|| JSON.stringify(profile.roles) !== JSON.stringify(nextRoles)
 			|| profile.kind !== nextKind
 			|| profile.model !== nextModel
 			|| profile.avatar !== nextAvatar
@@ -267,7 +279,8 @@ export class ContributorDirectory {
 
 		profile.displayName = nextDisplayName;
 		profile.kind = nextKind;
-		profile.reviewerType = updates.reviewerType;
+		profile.reviewerType = nextType;
+		profile.roles = nextRoles;
 		profile.aliases = normalizedAliases;
 		profile.model = nextModel;
 		profile.avatar = nextAvatar;
@@ -301,10 +314,11 @@ export class ContributorDirectory {
 			return null;
 		}
 
-		if (profile.reviewerType === reviewerType) {
+		if (profile.reviewerType === reviewerType && contributorRoles(profile).includes(reviewerType)) {
 			return profile;
 		}
 
+		if (profile.roles) profile.roles = [...new Set([reviewerType, ...profile.roles])];
 		profile.reviewerType = reviewerType;
 		profile.kind = reviewerTypeToKind(reviewerType);
 		profile.updatedAt = Date.now();
@@ -481,7 +495,10 @@ export class ContributorDirectory {
 			didUpdate = true;
 		}
 
-		const nextReviewerType = this.chooseReviewerType(profile.reviewerType, seed.reviewerType);
+		// A new pass can refine an inferred role, never overwrite a manual selection.
+		const nextReviewerType = profile.roles === undefined
+			? this.chooseReviewerType(profile.reviewerType, seed.reviewerType)
+			: profile.reviewerType;
 		if (nextReviewerType !== profile.reviewerType) {
 			didUpdate = true;
 		}
@@ -514,6 +531,7 @@ export class ContributorDirectory {
 			displayName: seed.displayName,
 			kind: seed.kind,
 			reviewerType: seed.reviewerType,
+			roles: normalizeProfileRoles(profile.roles),
 			aliases,
 			strengths: this.normalizeStrengths(profile.strengths ?? []),
 			provider: seed.provider,
