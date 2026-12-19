@@ -84,9 +84,15 @@ describe("days as squares", () => {
 		vi.useRealTimers();
 	});
 
-	it("names each day of a week strip over its square", () => {
+	it("aligns the seven hour bars before Today’s labeled day squares", () => {
 		const root = mount();
-		renderDayGrid(root, [week(9, { 4: { today: true } })], { strip: true, hint: "", open: () => {} });
+		const strip = renderDayGrid(root, [week(9, { 4: { today: true, minutes: 60 } })], { strip: true, load: true, hint: "", open: () => {} });
+		const summary = strip.querySelector(".editorialist-days__week-summary");
+		expect(strip.firstElementChild).toBe(summary);
+		expect(summary?.textContent).toContain("1 of 14 h planned");
+		const bars = strip.querySelectorAll(".editorialist-days__load-day");
+		expect(bars).toHaveLength(7);
+		expect(bars[4]?.classList.contains("is-today")).toBe(true);
 		expect(root.querySelectorAll(".editorialist-days--strip button.editorialist-days__day")).toHaveLength(7);
 		expect(root.querySelector(".editorialist-days__label.is-today")?.textContent).toContain("13");
 		expect(root.querySelector(".editorialist-days__legend")).toBeNull();

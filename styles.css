@@ -10700,27 +10700,15 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 	font-weight: var(--font-semibold);
 }
 
-/* The week's day segments run full width right under the day squares; its
-   text and the planner link share the line below. */
-.editorialist-today__week-foot .editorialist-days__load {
-	display: contents;
-}
-
-.editorialist-today__week-foot .editorialist-days__load-bar {
-	flex-basis: 100%;
-	order: -1;
-	margin-bottom: 4px;
+/* The single week has no leading date column. */
+.editorialist-days--strip .editorialist-days__load-bar {
+	grid-column: 1 / -1;
 }
 
 .editorialist-today__week-foot {
-	flex-wrap: wrap;
 	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
+	justify-content: flex-end;
 	margin-top: 10px;
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
 }
 
 .editorialist-today__week-foot button.editorialist-today__planner-link,
