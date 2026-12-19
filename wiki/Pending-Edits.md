@@ -32,7 +32,9 @@ With [Radial Timeline](Radial-Timeline-Integration) installed, Editorialist uses
 
 ## The pending-edits toolbar
 
-Each item in the queue gets its own toolbar in the editor, titled **Pending edits**, showing the scene, whether the item is a human note or an Inquiry item, and its position in the queue (`Item n of N`). Inquiry items with a linked brief also show a clickable brief title and summary above the item text — click it to open the source note.
+An **Inquiry** label identifies follow-ups from a brief. When the toolbar shows the label as a link, hover over it for a summary or select it to open the original brief. Scene links display their name or alias. The saved note keeps the original links.
+
+Each item in the queue gets its own toolbar in the editor, titled **Pending edits**, showing the scene, whether the item is a human note or an Inquiry item, and its position in the queue (`Item n of N`).
 
 | Action | Effect |
 |---|---|

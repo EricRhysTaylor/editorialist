@@ -103,65 +103,14 @@
 }
 
 .editorialist-toolbar--pending-edits .editorialist-toolbar__actions,
-.editorialist-toolbar__pending-brief,
 .editorialist-toolbar__pending-body {
 	grid-column: 1 / -1;
 }
 
-.editorialist-toolbar__pending-brief {
-	display: flex;
-	flex-direction: column;
-	gap: 0.3rem;
-	padding: var(--editorialist-space-sm) 0.65rem;
-	border-radius: var(--editorialist-radius-sm);
-	background: color-mix(in srgb, var(--text-accent) 8%, var(--background-primary));
-	border: 1px solid color-mix(in srgb, var(--text-accent) 24%, var(--background-modifier-border));
-	font-family: var(--font-text);
-	text-transform: none;
-	letter-spacing: normal;
-	max-height: 9rem;
-	overflow-y: auto;
-}
-
-.editorialist-toolbar__pending-brief-header {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.35rem;
-	font-size: var(--font-ui-smaller);
-	color: color-mix(in srgb, var(--text-accent) 80%, var(--text-normal));
-	font-weight: 700;
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
-}
-
-.editorialist-toolbar__pending-brief-icon {
-	display: inline-flex;
-	align-items: center;
-}
-
-.editorialist-toolbar__pending-brief-icon svg {
-	width: 0.85em;
-	height: 0.85em;
-}
-
 .editorialist-toolbar__pending-brief-link {
-	color: inherit;
-	border-bottom: 1px dashed currentcolor;
+	color: var(--text-accent);
+	text-decoration: underline;
 	text-underline-offset: 0.14em;
-	cursor: pointer;
-}
-
-.editorialist-toolbar__pending-brief-link:hover,
-.editorialist-toolbar__pending-brief-link:focus-visible {
-	border-bottom-style: solid;
-}
-
-.editorialist-toolbar__pending-brief-summary {
-	font-size: var(--font-ui-small);
-	line-height: 1.5;
-	color: var(--text-normal);
-	white-space: pre-wrap;
-	word-break: break-word;
 }
 
 .editorialist-toolbar__pending-body {
@@ -178,11 +127,6 @@
 	border-block: 1px solid var(--background-modifier-border);
 	max-height: 14rem;
 	overflow-y: auto;
-}
-
-.editorialist-toolbar__pending-body-prefix {
-	color: color-mix(in srgb, var(--text-muted) 55%, transparent);
-	font-size: 0.92em;
 }
 
 .editorialist-toolbar__pending-body-action {

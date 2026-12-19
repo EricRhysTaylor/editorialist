@@ -30,8 +30,8 @@ function inquirySegment(id: string): PendingEditSegment {
 		scenePath: "Book/s1.md",
 		sceneTitle: "S1",
 		sceneOrder: 0,
-		text: "[[Brief Note]] tighten the opening",
-		lines: ["[[Brief Note]] tighten the opening"],
+		text: "[[Inquiry Brief — Brief Note|Briefing]] — tighten the opening",
+		lines: ["[[Inquiry Brief — Brief Note|Briefing]] — tighten the opening"],
 	};
 }
 
@@ -371,15 +371,15 @@ describe("PendingEditsCoordinator — summary scenes", () => {
 			scenePath: "Book/s1.md",
 			title: "S1",
 			count: 2,
-			firstExcerpt: "Brief Note tighten the opening",
+			firstExcerpt: "Inquiry · tighten the opening",
 			segments: [
-				{ id: "seg1", inquiry: true, excerpt: "Brief Note tighten the opening" },
-				{ id: "seg2", inquiry: true, excerpt: "Brief Note tighten the opening" },
+				{ id: "seg1", inquiry: true, excerpt: "Inquiry · tighten the opening" },
+				{ id: "seg2", inquiry: true, excerpt: "Inquiry · tighten the opening" },
 			],
 		});
 	});
 
-	it("renders aliased wiki-links in the excerpt as their alias only", async () => {
+	it("keeps a different scene number in the action and hides the brief alias", async () => {
 		const { host } = makeHost();
 		const text = "[[IB-260601-1517|Jun 1]] S9 preamble front-loads a lecture";
 		const seg: PendingEditSegment = { ...inquirySegment("seg1"), text, lines: [text] };
@@ -389,7 +389,7 @@ describe("PendingEditsCoordinator — summary scenes", () => {
 		await c.refreshPendingEditsSummary({ force: true });
 
 		expect(c.getPendingEditsSummary()?.scenes[0]?.firstExcerpt).toBe(
-			"Jun 1 S9 preamble front-loads a lecture",
+			"Inquiry · S9 preamble front-loads a lecture",
 		);
 	});
 

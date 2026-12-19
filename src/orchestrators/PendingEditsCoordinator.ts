@@ -27,10 +27,10 @@ import { collectPendingEdits, describeCollectFailure } from "../core/PendingEdit
 import {
 	drainSegmentFromFrontmatter,
 	extractInquiryBriefLinkTarget,
-	formatPendingEditForDisplay,
 	parsePendingEditsField,
 	readPendingEditsField,
 } from "../core/PendingEditsSegments";
+import { pendingEditAction, pendingEditLabel, readableLinks } from "../core/PendingEditDisplay";
 import { InquiryBriefResolver, type InquiryBriefContext } from "../core/InquiryBriefContext";
 import type { PendingEditSegment, PendingEditsSession } from "../models/PendingEditSegment";
 import type { PendingEditsReviewToolbarState } from "../ui/Toolbar";
@@ -59,18 +59,8 @@ export interface PendingEditsSummary {
 
 const PENDING_EDIT_EXCERPT_MAX_LENGTH = 120;
 
-function buildPendingEditExcerpt(text: string | undefined): string {
-	if (!text) {
-		return "";
-	}
-	// Render wiki-links the way Obsidian displays them: alias only, or the bare
-	// target when the link has no alias. The raw [[target|alias]] markup is
-	// noise in a one-line excerpt.
-	const unlinked = text.replace(
-		/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g,
-		(_match, target: string, alias?: string) => (alias?.trim() || target.trim()),
-	);
-	const collapsed = unlinked.replace(/\s+/g, " ").trim();
+function buildPendingEditExcerpt(segment: PendingEditSegment): string {
+	const collapsed = pendingEditLabel(segment.text, segment.sceneTitle).replace(/\s+/g, " ").trim();
 	if (collapsed.length <= PENDING_EDIT_EXCERPT_MAX_LENGTH) {
 		return collapsed;
 	}
@@ -178,12 +168,13 @@ export class PendingEditsCoordinator {
 						if (segment.kind === "human") humanCount += 1;
 						else inquiryCount += 1;
 					}
+					const segments = scene.segments.map(segment => ({ id: segment.id, inquiry: segment.kind === "inquiry", excerpt: buildPendingEditExcerpt(segment) }));
 					scenes.push({
 						scenePath: scene.scenePath,
 						title: scene.sceneTitle,
 						count: scene.segments.length,
-						firstExcerpt: buildPendingEditExcerpt(scene.segments[0]?.text),
-						segments: scene.segments.map((segment) => ({ id: segment.id, inquiry: segment.kind !== "human", excerpt: buildPendingEditExcerpt(segment.text) })),
+						firstExcerpt: segments[0]?.excerpt ?? "",
+						segments,
 					});
 				}
 
@@ -434,8 +425,7 @@ export class PendingEditsCoordinator {
 			currentIndex === -1
 				? `${ordered.length} total`
 				: `Item ${currentIndex + 1} of ${ordered.length}`;
-		const segmentKindLabel = segment.kind === "human" ? "HUMAN NOTE" : "INQUIRY ITEM";
-		const display = formatPendingEditForDisplay(segment);
+		const segmentKindLabel = segment.kind === "human" ? "Human note" : "Inquiry";
 		const briefContext = this.getOrFetchInquiryBriefContext(segment);
 
 		return {
@@ -444,13 +434,12 @@ export class PendingEditsCoordinator {
 			sceneLabel: segment.sceneTitle,
 			segmentKindLabel,
 			segmentIndexLabel,
-			segmentMutedPrefix: display.mutedPrefix,
-			segmentActionText: display.actionText,
+			segmentActionText: pendingEditAction(segment.text, segment.sceneTitle),
 			briefContext: briefContext
 				? {
 					noteTitle: briefContext.noteTitle,
 					notePath: briefContext.notePath,
-					summary: briefContext.summary,
+					summary: readableLinks(briefContext.summary),
 				}
 				: undefined,
 			canComplete: true,

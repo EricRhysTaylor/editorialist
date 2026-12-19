@@ -97,7 +97,6 @@ export interface PendingEditsReviewToolbarState {
 	sceneLabel: string;
 	segmentKindLabel: string;
 	segmentIndexLabel: string;
-	segmentMutedPrefix?: string;
 	segmentActionText: string;
 	briefContext?: PendingEditsBriefContextState;
 	canComplete: boolean;
@@ -266,45 +265,24 @@ export function createReviewToolbarElement(
 		renderMetaSeparator(meta);
 		renderMetaSegment(meta, state.sceneLabel);
 		renderMetaSeparator(meta);
-		renderMetaSegment(meta, state.segmentKindLabel);
+		const brief = state.briefContext;
+		if (brief) {
+			const link = meta.createEl("a", {
+				cls: "editorialist-toolbar__pending-brief-link",
+				attr: { href: "#" },
+				text: state.segmentKindLabel,
+			});
+			markAsNonEditorSurface(link);
+			setHoverLabel(link, t("toolbar.openInquiryBrief", { summary: brief.summary }));
+			bindImmediateAction(link, () => plugin.pendingEdits.openInquiryBriefNote(brief.notePath));
+		} else {
+			renderMetaSegment(meta, state.segmentKindLabel);
+		}
 		renderMetaSeparator(meta);
 		renderMetaSegment(meta, state.segmentIndexLabel);
 
-		if (state.briefContext) {
-			const briefBlock = toolbar.createDiv({ cls: "editorialist-toolbar__pending-brief" });
-			markAsNonEditorSurface(briefBlock);
-			const briefHeader = briefBlock.createDiv({ cls: "editorialist-toolbar__pending-brief-header" });
-			markAsNonEditorSurface(briefHeader);
-			const briefIcon = briefHeader.createSpan({ cls: "editorialist-toolbar__pending-brief-icon" });
-			setIcon(briefIcon, "book-open");
-			const briefLink = briefHeader.createEl("a", {
-				cls: "editorialist-toolbar__pending-brief-link",
-				attr: {
-					href: "#",
-				},
-				text: state.briefContext.noteTitle,
-			});
-			markAsNonEditorSurface(briefLink);
-			const targetPath = state.briefContext.notePath;
-			bindImmediateAction(briefLink, () => {
-				plugin.pendingEdits.openInquiryBriefNote(targetPath);
-			});
-			const briefSummary = briefBlock.createDiv({
-				cls: "editorialist-toolbar__pending-brief-summary",
-				text: state.briefContext.summary,
-			});
-			markAsNonEditorSurface(briefSummary);
-		}
-
 		const body = toolbar.createDiv({ cls: "editorialist-toolbar__pending-body" });
 		markAsNonEditorSurface(body);
-		if (state.segmentMutedPrefix) {
-			const prefix = body.createSpan({
-				cls: "editorialist-toolbar__pending-body-prefix",
-				text: state.segmentMutedPrefix,
-			});
-			markAsNonEditorSurface(prefix);
-		}
 		const action = body.createSpan({
 			cls: "editorialist-toolbar__pending-body-action",
 			text: state.segmentActionText,

@@ -61,6 +61,7 @@ export const en = {
 	"toolbar.nextChange": "Next change",
 	"toolbar.previousPendingEdit": "Previous pending edit",
 	"toolbar.undo": "Undo the last applied change",
+	"toolbar.openInquiryBrief": "Open Inquiry brief · {{summary}}",
 	"toolbar.closePendingEdits": "Close pending edits review",
 	"toolbar.nextPendingEdit": "Next (leave item in pending edits)",
 	"toolbar.completePendingEdit": "Complete and remove from pending edits",
