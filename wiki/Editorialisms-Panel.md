@@ -164,15 +164,15 @@ The revision plan's **Editorialisms** filter refers to the individual checklist 
 
 ## Editorial deliveries, dates, and deadlines
 
-Each import joins its reviewer's open delivery, or starts one received that day, so an editor's batches and Editorialism files arrive grouped. Choose **Editorial deliveries** in the Editorialisms view, or from any panel's three-dot menu, to add the return deadline and an optional existing source note path, rename the handoff (such as “Developmental edit — Round 1”), or create one by hand. The checkboxes change which imported batches and Editorialism files belong to it. Linking does not duplicate feedback or change original reviewer attribution.
+Editorialisms stay standalone when you import or update them, even if the reviewer is the editor on an engagement. To link a file, open **… → Editorial deliveries**, choose **Edit delivery** for the returned manuscript, select the file under **Related Editorialisms (optional)** and choose **Save delivery**. If needed, select that delivery under **Returned manuscript** in the engagement details. Clear the checkbox and save to unlink a file.
 
 A source can belong to one delivery. To move it, unlink it from its current delivery first. Deliveries show checklist progress per file and suggestion decisions per batch; batch memos do not have completion decisions. Missing linked sources remain visible as unavailable.
 
-Editorialism cards show the delivery and its dates. Old files without a known receipt date say **Received date unknown**; a recorded `created` date is shown separately when present. Cards sort by receipt date, then recorded creation date when receipt is unknown, with undated files last. Last-modified timestamps are available on hover over the date block and never treated as receipt dates. Filter the list by delivery or reviewer; unattributed files are labeled explicitly.
+The list shows the creation date when known. Only linked files show delivery details. The list sorts by receipt date when available, then by creation date, with undated files last. Hover over the dates to see when a file was last modified.
 
 Revision-plan Available work can also be filtered by delivery. Linked items show the delivery's return deadline. A planned task scheduled after that deadline displays a warning. Delivery deadlines do not change the book-level deadline, your daily capacity, or scheduled work dates.
 
-Deliveries are saved in plugin data alongside revision plans. Feedback imported before this grouping existed stays unassigned until you link it. Imports still use the separate batch and Editorialism actions; creating a delivery does not automatically convert an editor's original document.
+Updating an Editorialism preserves existing links and leaves engagement dates unchanged. Linking a file keeps the original reviewer attribution and creates no duplicate.
 
 ## Plan the work
 

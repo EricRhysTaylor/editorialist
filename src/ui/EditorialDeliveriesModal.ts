@@ -83,6 +83,7 @@ export class EditorialDeliveriesModal extends Modal {
 		for (const id of draft.batchIds.filter((id) => !batches.some((batch) => batch.batchId === id))) link(form, `${id} · Unavailable`, id, "batchIds");
 		if (files.length || draft.files.length) {
 			form.createEl("h3", { text: "Related Editorialisms (optional)" });
+			form.createEl("p", { cls: "editorialist-deliveries__intro", text: "Select only the files you want to link to this delivery. Other files stay separate." });
 			for (const file of files) link(form, `${file.title} · ${file.reviewer || "Unattributed"} · ${file.totalItems} ${file.totalItems === 1 ? "item" : "items"}`, file.filePath, "files");
 			for (const path of draft.files.filter((path) => !files.some((file) => file.filePath === path))) link(form, `${path} · Unavailable`, path, "files");
 		}
