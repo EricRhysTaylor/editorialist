@@ -95,24 +95,23 @@ function square(parent: HTMLElement, day: GridDay, options: DayGridOptions): HTM
  * when it is a hard date. Hover for the day in full; click to open it.
  */
 export function renderDayGrid(parent: HTMLElement, weeks: readonly GridDay[][], options: DayGridOptions): HTMLElement {
+	const layout = options.strip ? " editorialist-days--strip" : options.fluid ? " editorialist-days--fluid" : "";
+	const grid = parent.createDiv({ cls: "editorialist-days" + layout, attr: { role: "group" } });
+	setDotCardName(grid, options.strip ? "This week" : `${plural(weeks.length, "week")} from ${planDayLabel(weeks[0]?.[0]?.day ?? "")}`);
+	const current = options.load ? weeks.find((week) => week.some((day) => day.today)) : undefined;
+	if (current?.length) {
+		const load = renderWeekLoad(grid, current, { dated: true });
+		load.addClass("editorialist-days__week-summary");
+	}
 	if (options.strip) {
-		const strip = parent.createDiv({ cls: "editorialist-days editorialist-days--strip", attr: { role: "group" } });
-		setDotCardName(strip, "This week");
 		for (const day of weeks[0] ?? []) {
-			const cell = strip.createDiv({ cls: "editorialist-days__cell" });
+			const cell = grid.createDiv({ cls: "editorialist-days__cell" });
 			const label = cell.createSpan({ cls: `editorialist-days__label${day.today ? " is-today" : ""}` });
 			label.createSpan({ text: date(day.day).toLocaleDateString(undefined, { weekday: "short" }) });
 			label.createSpan({ text: String(date(day.day).getDate()) });
 			square(cell, day, options);
 		}
-		return strip;
-	}
-	const grid = parent.createDiv({ cls: `editorialist-days${options.fluid ? " editorialist-days--fluid" : ""}`, attr: { role: "group" } });
-	setDotCardName(grid, `${plural(weeks.length, "week")} from ${planDayLabel(weeks[0]?.[0]?.day ?? "")}`);
-	const current = options.load ? weeks.find((week) => week.some((day) => day.today)) : undefined;
-	if (current?.length) {
-		const load = renderWeekLoad(grid, current, { dated: true });
-		load.addClass("editorialist-days__week-summary");
+		return grid;
 	}
 	grid.createSpan({ attr: { "aria-hidden": "true" } });
 	for (const name of WEEKDAYS) grid.createSpan({ cls: "editorialist-days__weekday", text: name, attr: { "aria-hidden": "true" } });

@@ -14,7 +14,7 @@ import { renderCushionBar } from "./primitives/CushionBar";
 import { setHoverLabel } from "./primitives/AccessibleLabel";
 import { cushionProgress, deadlineState, entryWorkDeadline, type ProjectMaterial, type WorkDeadline } from "../core/planning/EditorialProject";
 import { vaultDays, vaultEngagements, type VaultEngagement } from "./VaultCalendar";
-import { renderDayGrid, renderWeekLoad } from "./primitives/DayGrid";
+import { renderDayGrid } from "./primitives/DayGrid";
 import { renderEngagementPhaseBar } from "./primitives/EngagementPhaseBar";
 
 export const TODAY_VIEW_TYPE = "editorialist-today";
@@ -315,9 +315,8 @@ export class TodayPanel extends ItemView {
 	// what is planned against the time set aside. A day opens in the planner.
 	private renderWeek(hero: HTMLElement): void {
 		const [week = []] = vaultDays(this.plugin, this.plans, this.day, 1);
-		renderDayGrid(hero, [week], { strip: true, hint: "Click to plan this day in the author planner", open: (day) => { void this.plugin.openPlanSection(true, "schedule", null, day.day); } });
+		renderDayGrid(hero, [week], { strip: true, load: true, hint: "Click to plan this day in the author planner", open: (day) => { void this.plugin.openPlanSection(true, "schedule", null, day.day); } });
 		const foot = hero.createDiv({ cls: "editorialist-today__week-foot" });
-		renderWeekLoad(foot, week);
 		const planner = foot.createEl("button", { cls: "editorialist-today__planner-link", text: "Author planner", attr: { type: "button" } });
 		setIcon(planner.createSpan(), "arrow-right");
 		planner.addEventListener("click", () => { void this.plugin.openAuthorPlanner(); });
