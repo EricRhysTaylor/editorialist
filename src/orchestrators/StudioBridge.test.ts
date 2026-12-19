@@ -103,3 +103,33 @@ describe("Writing Studio bridge", () => {
 		expect((await bridge.status(receipts[0]!, [edit]))[edit.id]).toBe("cleaned");
 	});
 });
+
+describe("Studio AI feedback", () => {
+	const item = { ...note, kind: "comment" as const, answer: "Leave a pause.\n- [ ] Extra [scope:: 8] [[file]]" };
+	const feedback = { reviewer: "AI · test model", folder: "Book", items: [item] };
+	it("saves only one attributed task per reply and never imports an edit or consumes the author's mark", async () => {
+		const { bridge, events, files, host } = fixture();
+		const result = await bridge.importFeedback(feedback);
+		const doc = parseEditorialism(result.key, files.get(result.key)!);
+		expect(doc.reviewerType).toBe("ai-editor");
+		expect(doc.sections[0]?.items).toHaveLength(1);
+		expect(doc.sections[0]?.items[0]?.text).toContain("Is this too abrupt?");
+		expect(doc.sections[0]?.items[0]?.text).toContain("Leave a pause.");
+		expect(doc.sections[0]?.items[0]?.anchors[0]?.scene).toBe("2");
+		expect(files.get(result.key)).not.toContain("[scope:: 8]");
+		expect(await bridge.importFeedback(feedback)).toEqual(result);
+		expect(events).toEqual(["save"]);
+		await bridge.open(result, item);
+		expect(host.openDirective).toHaveBeenCalledOnce();
+	});
+	it("refuses mismatched books, scene IDs, unnumbered notes and edit payloads before writing", async () => {
+		const { bridge, events, host } = fixture();
+		await expect(bridge.importFeedback({ ...feedback, folder: "Other" })).rejects.toThrow();
+		await expect(bridge.importFeedback({ ...feedback, items: [{ ...item, sceneId: "scn_00000000" }] })).rejects.toThrow();
+		await expect(bridge.importFeedback({ ...feedback, items: [{ ...item, kind: "edit" }] })).rejects.toThrow();
+		const path = "Book/No number.md";
+		host.paths = () => new Set([path]);
+		await expect(bridge.importFeedback({ ...feedback, items: [{ ...item, path }] })).rejects.toThrow(/Number/);
+		expect(events).toEqual([]);
+	});
+});
