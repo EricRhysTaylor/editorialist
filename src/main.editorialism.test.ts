@@ -43,3 +43,21 @@ describe("Standalone Editorialism imports", () => {
 		expect(saveRevisionPlan).not.toHaveBeenCalled();
 	});
 });
+
+describe("Editorialist sidebar placement", () => {
+	it.each(["left", "right", "main"])("reopens from the %s area", async side => {
+		const leaf = (root: string) => ({
+			getRoot: () => root, view: { getViewType: () => "previous" }, setViewState: vi.fn(), detach: vi.fn(),
+		});
+		const previous = leaf(side), fallback = leaf("right");
+		const workspace = {
+			leftSplit: "left", rightSplit: "right", getLeavesOfType: vi.fn().mockReturnValueOnce([previous]).mockReturnValue([]),
+			getRightLeaf: vi.fn(() => fallback), revealLeaf: vi.fn(),
+		};
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		Object.assign(plugin, { app: { workspace } });
+		await plugin.openAuthorPlanner();
+		expect(workspace.revealLeaf).toHaveBeenCalledWith(side === "main" ? fallback : previous);
+		expect(previous.detach).toHaveBeenCalledTimes(side === "main" ? 1 : 0);
+	});
+});

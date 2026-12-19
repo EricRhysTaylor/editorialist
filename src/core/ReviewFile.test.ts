@@ -41,3 +41,18 @@ describe("Review file", () => {
 		expect(() => reviewProse("Scene\n\x60\x60\x60editorialist-review\nPrivate")).toThrow();
 	});
 });
+
+it.each(["---\nLetter.\n---\nEnding.", "---\nLetter."])("keeps section breaks in a selection", async passage => {
+	const file = await buildReviewFile("Novel", [chapter], async () => "Opening.\n" + passage, passage);
+	expect(file.content).toContain(passage);
+});
+
+it.each(["---\nprivate", "Opening.\n~~~\nLetter.", "100%% sure.\nEnding.", "Start <!-- unfinished"])("names the problem scene and refuses silent truncation", async broken => {
+	await expect(buildReviewFile("Novel", [chapter, note], async s => s === chapter ? text : broken)).rejects.toThrow("Return");
+});
+
+it("counts omitted fences across scenes without exporting private blocks", async () => {
+	const file = await buildReviewFile("Novel", [chapter, note], async s => s === chapter ? text : "Start\n~~~\nLetter\n~~~\nEnd");
+	expect(file.content).not.toContain("Letter");
+	expect(file.omittedBlocks).toBe(2);
+});
