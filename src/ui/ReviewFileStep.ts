@@ -1,0 +1,176 @@
+import { DropdownComponent, Notice, setIcon } from "obsidian";
+import { buildReviewFile, reviewContext, type ReviewSource } from "../core/ReviewFile";
+import type { ReviewTemplateContext } from "../core/ReviewTemplate";
+import { setAccessibleLabel } from "./primitives/AccessibleLabel";
+import { revealLabel } from "./primitives/DesktopFileActions";
+import { createReviewAttachment, type ReviewAttachment } from "./primitives/ReviewAttachment";
+
+export interface ReviewSources {
+	sources: ReviewSource[];
+	currentPath?: string;
+	selectedText?: string;
+	allowManuscript: boolean;
+	read(source: ReviewSource): Promise<string>;
+}
+
+interface Prepared {
+	file: ReviewAttachment;
+	name: string;
+	detail: string;
+	context: ReviewTemplateContext;
+}
+
+export class ReviewFileStep {
+	private readonly current?: ReviewSource;
+	private readonly checked = new Set<string>();
+	private mode: string;
+	private ready?: Prepared;
+	private generation = 0;
+	private preparing = false;
+	private root?: HTMLElement;
+
+	constructor(private input: ReviewSources, private book: string, private unit: string) {
+		this.current = input.sources.find(source => source.path === input.currentPath);
+		this.mode = !this.current ? "choose" : input.selectedText ? "selection" : "current";
+		if (this.current) this.checked.add(this.current.path);
+	}
+
+	clear(): void {
+		this.generation++;
+		void this.ready?.file.dispose();
+		this.ready = undefined;
+		this.preparing = false;
+	}
+
+	private chosen(): ReviewSource[] {
+		if (this.mode === "all" && this.input.allowManuscript) return this.input.sources;
+		if (this.mode === "choose") return this.input.sources.filter(source => this.checked.has(source.path));
+		return this.current ? [this.current] : [];
+	}
+
+	private count(n: number): string {
+		return n + " " + this.unit + (n === 1 ? "" : "s");
+	}
+
+	instructions() {
+		return {
+			context: this.ready?.context ?? reviewContext(this.book, this.chosen()),
+			passage: !this.ready && this.mode === "selection" ? this.input.selectedText : undefined,
+		};
+	}
+
+	mount(step: HTMLElement): void {
+		const root = step.createDiv({ cls: "editorialist-review-file" });
+		this.root = root;
+		this.draw(root);
+	}
+
+	private draw(root: HTMLElement): void {
+		root.empty();
+		if (this.ready) {
+			this.renderReady(root, this.ready);
+			root.createDiv({ cls: "editorialist-review-file__hint", text: "Paste the instructions into your chat, then drag the file there. Keep this window open until it attaches." });
+			return;
+		}
+		const row = root.createDiv({ cls: "editorialist-review-file__row" });
+		const scope = new DropdownComponent(row);
+		if (this.current) {
+			if (this.input.selectedText) scope.addOption("selection", "Selected passage");
+			scope.addOption("current", "Current " + this.unit);
+		}
+		scope.addOption("choose", "Choose " + this.unit + "s…");
+		if (this.input.allowManuscript) scope.addOption("all", "Entire manuscript");
+		scope.setValue(this.mode).onChange(value => {
+			this.clear();
+			this.mode = value;
+			this.draw(root);
+			root.querySelector("select")?.focus();
+		});
+		setAccessibleLabel(scope.selectEl, "Include in the review file");
+		const summary = row.createSpan({ cls: "editorialist-review-file__summary" });
+		const selected = this.chosen();
+		const prepare = row.createEl("button", { attr: { type: "button" } });
+		const update = () => {
+			const count = this.chosen().length;
+			summary.setText(this.mode === "choose" ? this.count(count) + " selected" :
+				this.mode === "all" ? this.book + " · " + this.count(count) : this.current?.title ?? "");
+			prepare.disabled = count === 0 || this.preparing;
+		};
+		update();
+		setIcon(prepare.createSpan(), "file-output");
+		prepare.createSpan({ text: this.preparing ? "Preparing…" :
+			this.mode === "all" ? "Prepare manuscript" : "Prepare for AI" });
+		prepare.addEventListener("click", () => {
+			void this.prepare(root);
+		});
+
+		if (this.mode === "choose") {
+			const list = root.createDiv({ cls: "editorialist-review-file__list" });
+			for (const source of this.input.sources) {
+				const label = list.createEl("label");
+				const check = label.createEl("input", { type: "checkbox" });
+				check.checked = this.checked.has(source.path);
+				check.disabled = this.preparing;
+				label.createSpan({ text: source.note });
+				check.addEventListener("change", () => {
+					if (check.checked) this.checked.add(source.path);
+					else this.checked.delete(source.path);
+					update();
+				});
+			}
+			if (selected.length) list.querySelector("input:checked")?.scrollIntoView?.({ block: "nearest" });
+		}
+		root.createDiv({ cls: "editorialist-review-file__hint", text: "Create one Markdown file with the text and scene identifiers. Nothing is sent automatically." });
+	}
+
+	private async prepare(root: HTMLElement): Promise<void> {
+		const version = ++this.generation;
+		const sources = this.chosen();
+		this.preparing = true;
+		this.draw(root);
+		try {
+			const result = await buildReviewFile(this.book, sources, source => this.input.read(source),
+				this.mode === "selection" ? this.input.selectedText : undefined);
+			if (version !== this.generation) return;
+			const file = await createReviewAttachment(result, root.ownerDocument.win);
+			if (version !== this.generation) {
+				await file.dispose();
+				return;
+			}
+			const bytes = new TextEncoder().encode(result.content).length;
+			const size = bytes < 1024 ? bytes + " B" : Math.ceil(bytes / 1024) + " KB";
+			const detail = [this.mode === "selection" ? "Passage" : this.count(sources.length),
+				result.words.toLocaleString() + " words", size].join(" · ");
+			this.ready = { file, name: result.name, context: result.context, detail };
+		} catch (error) {
+			if (version === this.generation) new Notice(error instanceof Error ? error.message : "Could not prepare the review file.");
+		} finally {
+			if (version === this.generation) {
+				this.preparing = false;
+				if (this.root) this.draw(this.root);
+			}
+		}
+	}
+
+	private renderReady(root: HTMLElement, ready: Prepared): void {
+		const row = root.createDiv({ cls: "editorialist-review-file__ready" });
+		const drag = row.createDiv({ cls: "editorialist-review-file__drag", attr: { draggable: "true" } });
+		setIcon(drag.createSpan(), "grip-vertical");
+		setIcon(drag.createSpan({ cls: "editorialist-review-file__icon" }), "file-text");
+		const meta = drag.createDiv();
+		meta.createDiv({ text: ready.name });
+		meta.createDiv({ cls: "editorialist-review-file__hint", text: ready.detail });
+		drag.addEventListener("dragstart", event => {
+			event.preventDefault();
+			if (!ready.file.drag()) ready.file.reveal();
+		});
+		const change = row.createEl("button", { text: "Change", attr: { type: "button" } });
+		change.addEventListener("click", () => {
+			this.clear();
+			this.draw(root);
+			root.querySelector("select")?.focus();
+		});
+		const reveal = row.createEl("button", { text: revealLabel(), attr: { type: "button" } });
+		reveal.addEventListener("click", () => ready.file.reveal());
+	}
+}

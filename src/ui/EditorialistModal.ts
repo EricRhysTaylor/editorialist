@@ -1,3 +1,4 @@
+import { ReviewFileStep, type ReviewSources } from "./ReviewFileStep";
 import { buildDialog } from "./primitives/Dialog";
 import {
 	extractEditorialismFileFromText,
@@ -10,6 +11,7 @@ import { setHoverLabel } from "./primitives/AccessibleLabel";
 import { buildModalFooter, type ModalFooterButtonSpec } from "./primitives/ModalFooter";
 import { getReviewBlockFenceLabel, type NoteReviewBlockState } from "../core/ReviewBlockFormat";
 import {
+	type ReviewTemplateContext,
 	ADVANCED_REVIEW_TEMPLATE_TITLE,
 	REVIEW_TEMPLATE_BLOCK,
 	SUPPORTED_REVIEW_OPERATION_SUMMARY,
@@ -60,7 +62,8 @@ export interface EditorialistModalOptions {
 	isReviewPanelOpen: boolean;
 	nextNoteLabel?: string;
 	noteUnitLabel?: "note" | "scene";
-	onCopyTemplate: () => Promise<void>;
+	reviewSources?: ReviewSources;
+	onCopyTemplate: (context?: ReviewTemplateContext, passage?: string) => Promise<void>;
 	// True when the given text carries a Format B editorialism file.
 	detectEditorialism: (rawText: string) => boolean;
 	// Save the editorialism file embedded in the text; resolves true on success.
@@ -155,8 +158,13 @@ export class EditorialistModal extends Modal {
 	private wordImport: WordImport | null = null;
 	private pendingWordRetention: { batchId: string; word: WordImport } | null = null;
 
+	private readonly reviewFile?: ReviewFileStep;
+
 	constructor(app: App, private readonly options: EditorialistModalOptions) {
 		super(app);
+		if (options.reviewSources?.sources.length) {
+			this.reviewFile = new ReviewFileStep(options.reviewSources, options.activeBookLabel || "Manuscript", options.noteUnitLabel ?? "scene");
+		}
 	}
 
 	onOpen(): void {
@@ -166,6 +174,7 @@ export class EditorialistModal extends Modal {
 	}
 
 	onClose(): void {
+		this.reviewFile?.clear();
 		this.manualValidationToken++;
 		if (this.manualValidationTimer !== null) {
 			window.clearTimeout(this.manualValidationTimer);
@@ -356,7 +365,9 @@ export class EditorialistModal extends Modal {
 		// With notes already back, this step is done for now: one line.
 		const notesBack = Boolean(this.clipboardBatch || this.clipboardEditorialism);
 		const step = this.renderStep(parent, 1, "Send your scenes out", notesBack);
-		if (!notesBack) {
+		if (!notesBack && this.reviewFile) {
+			this.reviewFile.mount(step);
+		} else if (!notesBack) {
 			step.createDiv({
 				cls: "editorialist-control-modal__step-copy",
 				text: "Copy the instructions and paste them into your AI with the scenes you want reviewed. For an editor's or reader's notes, paste their notes in too, and the AI puts them in Editorialist's format.",
@@ -370,7 +381,8 @@ export class EditorialistModal extends Modal {
 					icon: "copy",
 					subtle: notesBack,
 					onClick: async () => {
-						await this.options.onCopyTemplate();
+						const scope = !notesBack ? this.reviewFile?.instructions() : undefined;
+						await this.options.onCopyTemplate(scope?.context, scope?.passage);
 					},
 				}),
 				this.makeActionButtonSpec({
@@ -386,7 +398,7 @@ export class EditorialistModal extends Modal {
 		if (!this.showExample) return;
 		step.createDiv({
 			cls: "editorialist-control-modal__example-description",
-			text: `${ADVANCED_REVIEW_TEMPLATE_TITLE}. Your AI can suggest ${SUPPORTED_REVIEW_OPERATION_SUMMARY}, and the instructions list your scenes so each note lands in the right one.`,
+			text: `${ADVANCED_REVIEW_TEMPLATE_TITLE}. Your AI can suggest ${SUPPORTED_REVIEW_OPERATION_SUMMARY}, and the instructions identify the scenes for your review. You can also paste an editor’s or reader’s notes into the chat.`,
 		});
 		step.createEl("pre", {
 			cls: "editorialist-control-modal__example-block",

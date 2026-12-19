@@ -11636,6 +11636,101 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 	max-width: 62ch;
 }
 
+.editorialist-review-file {
+	display: grid;
+	gap: var(--editorialist-space-sm);
+	margin: var(--editorialist-space-md) 0 0 2.1rem;
+	min-width: 0;
+}
+
+.editorialist-review-file__row,
+.editorialist-review-file__ready,
+.editorialist-review-file__drag,
+.editorialist-review-file__list label {
+	display: flex;
+	align-items: center;
+	gap: var(--editorialist-space-sm);
+	min-width: 0;
+}
+
+.editorialist-review-file__row,
+.editorialist-review-file__ready {
+	flex-wrap: wrap;
+}
+
+.editorialist-review-file__summary,
+.editorialist-review-file__hint {
+	font-size: var(--font-ui-small);
+	line-height: 1.4;
+	color: var(--text-muted);
+}
+
+.editorialist-review-file__summary {
+	flex: 1 1 10rem;
+	overflow-wrap: anywhere;
+}
+
+.editorialist-dialog__body .editorialist-review-file__row select {
+	width: auto;
+	max-width: 100%;
+}
+
+.editorialist-review-file__row button {
+	gap: 0.4rem;
+
+	--icon-size: var(--icon-s);
+}
+
+.editorialist-review-file__row button span {
+	display: inline-flex;
+}
+
+.editorialist-review-file__ready,
+.editorialist-review-file__list {
+	border-block: 1px solid var(--background-modifier-border);
+	padding-block: var(--editorialist-space-sm);
+}
+
+.editorialist-review-file__list {
+	max-height: 9rem;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.editorialist-review-file__list label {
+	padding-block: 0.25rem;
+	font-size: var(--font-ui-small);
+	overflow-wrap: anywhere;
+}
+
+.editorialist-review-file__drag {
+	flex: 1 1 15rem;
+	cursor: grab;
+	user-select: none;
+	font-weight: var(--font-medium);
+	overflow-wrap: anywhere;
+}
+
+.editorialist-review-file__drag > span {
+	color: var(--text-muted);
+	display: flex;
+}
+
+.editorialist-review-file__drag .editorialist-review-file__icon {
+	color: var(--text-accent);
+
+	--icon-size: var(--icon-l);
+}
+
+.editorialist-review-file__drag:hover {
+	color: var(--text-accent);
+}
+
+.editorialist-review-file__drag .editorialist-review-file__hint {
+	font-weight: var(--font-normal);
+	font-size: var(--font-ui-smaller);
+}
+
 .editorialist-control-modal__step-actions {
 	display: flex;
 	flex-wrap: wrap;
@@ -11690,6 +11785,7 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 }
 
 @media (width <= 720px) {
+	.editorialist-review-file,
 	.editorialist-control-modal__step-copy,
 	.editorialist-control-modal__step-actions,
 	.editorialist-control-modal__step .editorialist-control-modal__detection-grid,

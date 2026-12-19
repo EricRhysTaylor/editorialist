@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { buildReviewFile, reviewProse, type ReviewSource } from "./ReviewFile";
+import { buildReviewTemplate } from "./ReviewTemplate";
+
+const chapter: ReviewSource = { title: "2 Arrival", path: "Novel/2 Arrival.md", sceneId: "scn_second", note: "2 Arrival" };
+const note: ReviewSource = { title: "Return", path: "Novel/Return.md", note: "Novel/Return" };
+const text = [
+	"---", "Synopsis: Private", "ID: scn_second", "---", "First sentence.",
+	"%%Private notes", "on two lines%%", "Second sentence.", "<!-- private -->", "![[Planning]]",
+	"\x60\x60\x60editorialist-review", "ImportedBy: Editorialist", "Reviewer: Pat", "Private feedback", "\x60\x60\x60",
+].join("\r\n");
+
+describe("Review file", () => {
+	it("writes only prose and exact routing fields in manuscript order", async () => {
+		const file = await buildReviewFile("A/B", [chapter, note], async s => s === note ? "Final words." : text);
+		expect(file.name).toBe("A-B — Review.md");
+		expect(file.content).toBe("## 2 Arrival\n\nSceneId: scn_second\n\nFirst sentence.\n\nSecond sentence.\n\n## Return\n\nNote: Novel/Return\n\nFinal words.\n");
+		expect(file.words).toBe(6);
+		const prompt = buildReviewTemplate(undefined, file.context);
+		expect(prompt).toContain("- scn_second — 2 Arrival");
+		expect(prompt).toContain("- Novel/Return");
+		expect(prompt).not.toContain("Active scene id:");
+		expect(prompt).not.toContain("First sentence.");
+	});
+
+	it("exports just the passage and refuses selections inside private sections", async () => {
+		const file = await buildReviewFile("Novel", [chapter], async () => text, "Second sentence.");
+		expect(file.content).toBe("## 2 Arrival\n\nSceneId: scn_second\n\nSecond sentence.\n");
+		expect(file.context.activeSceneId).toBe("scn_second");
+		for (const selected of ["Private", "on two lines", "Private feedback"]) {
+			await expect(buildReviewFile("Novel", [chapter], async () => text, selected)).rejects.toThrow();
+		}
+	});
+
+	it("never falls back to a larger scope on empty or incomplete input", async () => {
+		await expect(buildReviewFile("Novel", [chapter, chapter], async () => text)).rejects.toThrow("share an ID");
+		await expect(buildReviewFile("Novel", [], async () => text)).rejects.toThrow();
+		await expect(buildReviewFile("Novel", [chapter, note], async () => text, "First")).rejects.toThrow();
+		await expect(buildReviewFile("Novel", [chapter], async () => "%%notes%%")).rejects.toThrow();
+		expect(() => reviewProse("---\nSynopsis: broken")).toThrow();
+		expect(() => reviewProse("Scene\n\x60\x60\x60editorialist-review\nPrivate")).toThrow();
+	});
+});
