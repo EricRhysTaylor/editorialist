@@ -6,10 +6,10 @@ import { createReviewAttachment } from "./primitives/ReviewAttachment";
 vi.mock("obsidian", () => import("../../tests/mocks/obsidianDom"));
 vi.mock("./primitives/ReviewAttachment", () => ({ createReviewAttachment: vi.fn() }));
 
-function view(allowManuscript: boolean) {
+function view(scope: "book" | "folder" | "individual") {
 	const root = document.body.createDiv();
 	const sources = ["A", "B", "C"].map(title => ({ title, path: title + ".md", note: title, sceneId: "scn_" + title }));
-	const step = new ReviewFileStep({ sources, currentPath: "B.md", allowManuscript, read: async s => "Prose " + s.title }, "Novel", "scene");
+	const step = new ReviewFileStep({ sources, currentPath: "B.md", scope, read: async s => "Prose " + s.title }, "Novel", "scene");
 	step.mount(root);
 	const choose = (value: string) => {
 		const select = root.querySelector("select")!;
@@ -23,7 +23,7 @@ describe("Revision notes send step", () => {
 	it("prepares only checked scenes, drags the saved file and discards it on change", async () => {
 		const file = { drag: vi.fn(() => true), reveal: vi.fn(), dispose: vi.fn().mockResolvedValue(undefined) };
 		vi.mocked(createReviewAttachment).mockResolvedValue(file);
-		const { root, choose, step } = view(true);
+		const { root, choose, step } = view("book");
 		expect(root.querySelector("select")!.value).toBe("current");
 		choose("choose");
 		const boxes = root.querySelectorAll("input");
@@ -44,13 +44,41 @@ describe("Revision notes send step", () => {
 	});
 
 	it("keeps whole-vault targets opt-in per file", () => {
-		const { root } = view(false);
+		const { root } = view("individual");
+		expect(root.querySelector("option[value=all]")).toBeNull();
+		root.querySelector("select")!.value = "choose";
+		root.querySelector("select")!.dispatchEvent(new Event("change"));
+		expect(root.textContent).not.toContain("Select all");
+	});
+
+	it("offers the entire manuscript only for structured books", () => {
+		const { root, choose, step } = view("book");
+		choose("all");
+		expect(root.textContent).toContain("Entire manuscript");
+		expect(step.instructions().context.sceneIds).toHaveLength(3);
+	});
+
+	it("opens a folder with only the current note selected, then selects and clears the visible list", () => {
+		const { root, step } = view("folder");
+		expect(root.querySelector("select")!.value).toBe("choose");
+		expect(root.textContent).toContain("Novel · 1 note selected");
+		expect(step.instructions().context.sceneIds?.map(s => s.id)).toEqual(["scn_B"]);
+		const all = root.querySelector<HTMLInputElement>(".editorialist-review-file__all input")!;
+		expect(all.indeterminate).toBe(true);
+		all.click();
+		expect(step.instructions().context.sceneIds).toHaveLength(3);
+		expect(all.checked).toBe(true);
+		all.click();
+		expect(root.querySelector("button")!.disabled).toBe(true);
+		root.querySelectorAll<HTMLInputElement>("input")[1]!.click();
+		expect(all.indeterminate).toBe(true);
+		expect(step.instructions().context.sceneIds?.map(s => s.id)).toEqual(["scn_A"]);
 		expect(root.querySelector("option[value=all]")).toBeNull();
 	});
 
 	it("discards a file that finishes after closing the dialog", async () => {
 		const file = { drag: vi.fn(), reveal: vi.fn(), dispose: vi.fn().mockResolvedValue(undefined) };
-		const { root, step } = view(true);
+		const { root, step } = view("book");
 		vi.mocked(createReviewAttachment).mockImplementationOnce(async () => { step.clear(); return file; });
 		root.querySelector("button")!.click();
 		await vi.waitFor(() => expect(file.dispose).toHaveBeenCalledOnce());
@@ -64,10 +92,24 @@ it("names omitted fenced blocks in the ready row", async () => {
 	const root = document.body.createDiv();
 	const step = new ReviewFileStep({
 		sources: [{ title: "A", path: "A.md", note: "A" }], currentPath: "A.md",
-		allowManuscript: true, read: async () => "Prose\n~~~\nPrivate block\n~~~",
+		scope: "book", read: async () => "Prose\n~~~\nPrivate block\n~~~",
 	}, "Novel", "scene");
 	step.mount(root);
 	root.querySelector("button")!.click();
 	await vi.waitFor(() => expect(root.textContent).toContain("1 fenced block left out"));
 	step.clear();
+});
+
+it.each([true, false])("keeps folder exports opt-in when selected text is present or the note is outside the folder (%s)", selected => {
+	const root = document.body.createDiv();
+	const step = new ReviewFileStep({
+		sources: [{ title: "Draft", path: "Draft.md", note: "Draft" }],
+		currentPath: selected ? "Draft.md" : "Other.md", selectedText: "Draft text",
+		scope: "folder", read: async () => "Draft text",
+	}, "Novel", "note");
+	step.mount(root);
+	expect(root.querySelector("select")!.value).toBe(selected ? "selection" : "choose");
+	expect(root.querySelector("button")!.disabled).toBe(!selected);
+	expect(step.instructions().passage).toBe(selected ? "Draft text" : undefined);
+	expect(root.querySelector("option[value=all]")).toBeNull();
 });

@@ -364,7 +364,8 @@ export class EditorialistModal extends Modal {
 	private renderSendStep(parent: HTMLElement): void {
 		// The previous reply can still be on the clipboard when preparing the next scene.
 		const notesBack = !this.reviewFile && Boolean(this.clipboardBatch || this.clipboardEditorialism);
-		const step = this.renderStep(parent, 1, "Send your scenes out", notesBack);
+		const title = this.options.reviewSources?.scope === "folder" ? "Send your notes out" : "Send your scenes out";
+		const step = this.renderStep(parent, 1, title, notesBack);
 		if (this.reviewFile) {
 			this.reviewFile.mount(step);
 		} else if (!notesBack) {

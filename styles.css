@@ -11707,6 +11707,13 @@ a:not([aria-disabled="true"], .is-disabled):hover {
 	overflow-wrap: anywhere;
 }
 
+.editorialist-review-file__list .editorialist-review-file__all {
+	font-weight: var(--font-semibold);
+	padding-bottom: var(--editorialist-space-sm);
+	margin-bottom: 0.25rem;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
 .editorialist-review-file__drag {
 	flex: 1 1 15rem;
 	cursor: grab;

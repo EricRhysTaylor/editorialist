@@ -2,6 +2,8 @@
 
 In **Revision notes**, choose a passage, a scene or the scenes you want to share. Choose **Prepare for AI** and drag the Markdown file into your chat. Keep the dialog open until it attaches. These controls stay available while an earlier reply is on the clipboard.
 
+**Entire manuscript** includes the scenes in a structured Radial Timeline book. For a folder, **Choose notes** opens with just the current note checked if it belongs to the folder. Check the notes to include, or use **Select all** to include the whole list. Review the list for outlines or research before sharing. A selected passage stays selected until you change the scope.
+
 Check the file summary for omitted fenced blocks. If you meant to include a letter or another passage inside a code fence, review the prepared file before sending it. A selection can start with a section break. If a comment is missing its closing marker, Editorialist names the scene so you can fix it before trying again.
 
 **Change**, closing the dialog, disabling Editorialist or quitting Obsidian removes the temporary attachment. After an interruption, Editorialist checks for its abandoned attachments the next time it loads. Copies already attached to a chat are outside Editorialist.

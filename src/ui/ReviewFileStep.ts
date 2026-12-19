@@ -9,7 +9,7 @@ export interface ReviewSources {
 	sources: ReviewSource[];
 	currentPath?: string;
 	selectedText?: string;
-	allowManuscript: boolean;
+	scope: "book" | "folder" | "individual";
 	signal?: AbortSignal;
 	read(source: ReviewSource): Promise<string>;
 }
@@ -32,7 +32,9 @@ export class ReviewFileStep {
 
 	constructor(private input: ReviewSources, private book: string, private unit: string) {
 		this.current = input.sources.find(source => source.path === input.currentPath);
-		this.mode = !this.current ? "choose" : input.selectedText ? "selection" : "current";
+		if (input.scope === "folder") this.unit = "note";
+		this.mode = this.current && input.scope !== "folder" ? "current" : "choose";
+		if (this.current && input.selectedText) this.mode = "selection";
 		if (this.current) this.checked.add(this.current.path);
 	}
 
@@ -44,7 +46,7 @@ export class ReviewFileStep {
 	}
 
 	private chosen(): ReviewSource[] {
-		if (this.mode === "all" && this.input.allowManuscript) return this.input.sources;
+		if (this.mode === "all") return this.input.scope === "book" ? this.input.sources : [];
 		if (this.mode === "choose") return this.input.sources.filter(source => this.checked.has(source.path));
 		return this.current ? [this.current] : [];
 	}
@@ -77,10 +79,11 @@ export class ReviewFileStep {
 		const scope = new DropdownComponent(row);
 		if (this.current) {
 			if (this.input.selectedText) scope.addOption("selection", "Selected passage");
-			scope.addOption("current", "Current " + this.unit);
+			if (this.input.scope !== "folder") scope.addOption("current", "Current " + this.unit);
 		}
 		scope.addOption("choose", "Choose " + this.unit + "s…");
-		if (this.input.allowManuscript) scope.addOption("all", "Entire manuscript");
+		if (this.input.scope === "book") scope.addOption("all", "Entire manuscript");
+		scope.selectEl.hidden = scope.selectEl.options.length === 1;
 		scope.setValue(this.mode).onChange(value => {
 			this.clear();
 			this.mode = value;
@@ -88,16 +91,19 @@ export class ReviewFileStep {
 			root.querySelector("select")?.focus();
 		});
 		setAccessibleLabel(scope.selectEl, "Include in the review file");
-		const summary = row.createSpan({ cls: "editorialist-review-file__summary" });
-		const selected = this.chosen();
+		const summary = row.createSpan({ cls: "editorialist-review-file__summary", attr: { "aria-live": "polite" } });
+		let selectAll: HTMLInputElement | undefined;
 		const prepare = row.createEl("button", { attr: { type: "button" } });
 		const update = () => {
 			const count = this.chosen().length;
-			summary.setText(this.mode === "choose" ? this.count(count) + " selected" :
+			summary.setText(this.mode === "choose" ? (this.input.scope === "folder" ? this.book + " · " : "") + this.count(count) + " selected" :
 				this.mode === "all" ? this.book + " · " + this.count(count) : this.current?.title ?? "");
 			prepare.disabled = count === 0 || this.preparing;
+			if (selectAll) {
+				selectAll.checked = count === this.input.sources.length && count > 0;
+				selectAll.indeterminate = count > 0 && count < this.input.sources.length;
+			}
 		};
-		update();
 		setIcon(prepare.createSpan(), "file-output");
 		prepare.createSpan({ text: this.preparing ? "Preparing…" :
 			this.mode === "all" ? "Prepare manuscript" : "Prepare for AI" });
@@ -107,6 +113,21 @@ export class ReviewFileStep {
 
 		if (this.mode === "choose") {
 			const list = root.createDiv({ cls: "editorialist-review-file__list" });
+			// A plain folder can mix manuscript pages, research and outlines.
+			// Keep the whole-vault picker strictly opt-in for each note.
+			if (this.input.scope === "folder") {
+				const label = list.createEl("label", { cls: "editorialist-review-file__all" });
+				const all = label.createEl("input", { type: "checkbox" });
+				selectAll = all;
+				all.disabled = this.preparing;
+				label.createSpan({ text: "Select all" });
+				all.addEventListener("change", () => {
+					this.checked.clear();
+					if (all.checked) for (const source of this.input.sources) this.checked.add(source.path);
+					for (const check of Array.from(list.querySelectorAll<HTMLInputElement>("input"))) check.checked = all.checked;
+					update();
+				});
+			}
 			for (const source of this.input.sources) {
 				const label = list.createEl("label");
 				const check = label.createEl("input", { type: "checkbox" });
@@ -119,9 +140,12 @@ export class ReviewFileStep {
 					update();
 				});
 			}
-			if (selected.length) list.querySelector("input:checked")?.scrollIntoView?.({ block: "nearest" });
+			if (this.checked.size) list.querySelector("input:checked")?.scrollIntoView?.({ block: "nearest" });
 		}
-		root.createDiv({ cls: "editorialist-review-file__hint", text: "Create one Markdown file with the text and scene identifiers. Nothing is sent automatically." });
+		update();
+		root.createDiv({ cls: "editorialist-review-file__hint", text: this.mode === "choose" && this.input.scope === "folder"
+			? "Check the list for outlines or research. Only selected notes go into the file."
+			: "Create one Markdown file with the text and scene identifiers. Nothing is sent automatically." });
 	}
 
 	private async prepare(root: HTMLElement): Promise<void> {

@@ -806,7 +806,7 @@ export default class EditorialistPlugin extends Plugin {
 			noteUnitLabel: launchState.noteUnitLabel,
 			reviewSources: {
 				sources, selectedText, currentPath: context?.filePath, signal: this.reviewLifetime.signal,
-				allowManuscript: Boolean(scope.sourceFolder),
+				scope: scope.sourceFolder ? (scope.structured ? "book" : "folder") : "individual",
 				read: async source => {
 					const file = this.app.vault.getFileByPath(source.path);
 					if (!file || manuscriptScopeKey(this.getActiveBookScopeInfo()) !== key
