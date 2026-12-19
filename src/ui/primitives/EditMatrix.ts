@@ -42,6 +42,12 @@ export interface EditMatrixSubset {
 	keep: (scene: EditMatrixScene, dot: EditDot) => boolean;
 }
 
+// Today keeps the round history. The file panel can open only current items.
+export function editorialismItems(title: string, paths: readonly string[]): EditMatrixSubset {
+	const files = new Set(paths);
+	return { title, keep: (scene, dot) => dot.source === "editorialism" && dot.live && files.has(scene.notePath) };
+}
+
 // Holding Shift over a dot lights its scene up wherever the scene is shown,
 // without opening it. Shift can go down before or after the pointer arrives,
 // so keys are heard only while the pointer is over the dot. Nothing is
@@ -79,7 +85,7 @@ function kindLine(dot: EditDot): string {
 }
 
 function dotNotes(dot: EditDot): string[] {
-	return [STATUS_NOTES[dot.status], dot.live ? null : "scene cleaned"].filter((note): note is string => Boolean(note));
+	return [STATUS_NOTES[dot.status], dot.live ? null : dot.source === "editorialism" ? "no longer active" : "scene cleaned"].filter((note): note is string => Boolean(note));
 }
 
 // A directive's text as the author reads it, without the agenda's tracking
@@ -94,7 +100,7 @@ function dotSummary(dot: EditDot): string {
  * Shift do. */
 function editPopover(scene: EditMatrixScene, dot: EditDot): DotPopoverContent {
 	const notes = dotNotes(dot);
-	const open = dot.source === "editorialism" ? "Click to open it in its agenda"
+	const open = dot.source === "editorialism" ? "Click to open the Editorialism file"
 		: dot.source === "pending" ? "Click to review this scene's pending edits"
 		: dot.live ? "Click to go to this edit" : "Click to open the scene";
 	return {
@@ -122,8 +128,7 @@ function roundLine(round: EditRound): string {
 /**
  * The round's edits as one dot each, scene by scene in story order. The
  * colour says what kind of work an edit is (a copy edit, an editorial pass's
- * edit, or an Editorialism directive), and a centre mark says a model made
- * it rather than a person; a hollow dot is still to do, a solid
+ * edit, or an Editorialism directive), and a diamond marks AI work; a hollow dot is still to do, a solid
  * one is done, a faint one was declined. Click a dot to open its scene at that
  * edit; hold Shift over it to light the scene up elsewhere. The menu starts
  * a new round, which clears the handled dots, or archives this round's totals
@@ -245,8 +250,8 @@ function renderTray(parent: HTMLElement, round: EditMatrixRound, actions: EditMa
 	card.createEl("p", {
 		cls: "editorialist-matrix__tray-text",
 		text: again
-			? "Bring in the next pass. Each edit lands here as a dot to work through."
-			: "Bring in an editor's Word file or a copy edit, or start an Editorialism agenda. Each edit lands here as a dot.",
+			? "Bring in the next pass. Each mark represents one item."
+			: "Import tracked changes from Word, bring in line edits or open an Editorialism file. Each mark represents one item.",
 	});
 	if (last) card.createDiv({ cls: "editorialist-matrix__tray-last", text: `Last round · ${roundLine(last)}` });
 	else if (round.startedAt) card.createDiv({ cls: "editorialist-matrix__tray-last", text: `This round since ${day(round.startedAt)}` });
@@ -254,6 +259,6 @@ function renderTray(parent: HTMLElement, round: EditMatrixRound, actions: EditMa
 	const buttons = card.createDiv({ cls: "editorialist-matrix__tray-actions" });
 	const bring = buttons.createEl("button", { cls: "mod-cta", text: "Bring in edits", attr: { type: "button" } });
 	bring.addEventListener("click", () => actions.bringIn());
-	const agendas = buttons.createEl("button", { text: "Start an agenda", attr: { type: "button" } });
+	const agendas = buttons.createEl("button", { text: "Open Editorialisms", attr: { type: "button" } });
 	agendas.addEventListener("click", () => actions.openAgendas());
 }

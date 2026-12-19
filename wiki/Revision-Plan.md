@@ -67,7 +67,7 @@ Suggested effort is a starting assumption: existing Editorialism heuristics, or 
 
 Each pass from a person adds a **Write your response to** *(editor)* task. It shares the pass's delivery and return date, Auto-plan places it after that pass's changes, **Start** opens the response window, and it is done once you save a response, as a letter or in their Word file. Passes from an AI have none.
 
-Imports group themselves: each batch and Editorialism file joins its reviewer's open delivery for that role, or starts one received that day (see [Importing Reviews](Importing-Reviews#after-import-deliveries-and-planning)). Open **Editorial deliveries** from the panel's **…** menu to add the return deadline and optional existing source note, rename the handoff, or change which batches and Editorialism files belong to it. This does not import a document or duplicate feedback.
+A named human reviewer's line edits join their open delivery for that role or start a new one (see [Importing Reviews](Importing-Reviews#after-import-deliveries-and-planning)). Editorialisms stay standalone unless you select them under **Related Editorialisms (optional)**. Open **Editorial deliveries** from the panel's **…** menu to choose files, add the return deadline and optional source note, rename the handoff, or change which batches belong to it.
 
 Receipt, file creation, and scheduled work dates are separate facts. Leave an unknown received date unknown. A source belongs to one delivery at a time; unlink it before moving it to another. See [Editorialisms: delivery tracking](Editorialisms-Panel#editorial-deliveries-dates-and-deadlines).
 

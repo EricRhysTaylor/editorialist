@@ -14,8 +14,8 @@ import { AutoScheduleModal } from "./ui/AutoScheduleModal";
 import { FillDaysModal } from "./ui/FillDaysModal";
 import type { VaultDraftPlan } from "./core/planning/VaultSchedule";
 import { EditorialDeliveriesModal } from "./ui/EditorialDeliveriesModal";
-import { deliveryCaption, planDeliveryLink, type DeliverySource, type EditorialDelivery } from "./core/EditorialDeliveries";
-import { formatReviewerTypeLabel, normalizeReviewerType, passReviewerType } from "./core/ContributorIdentity";
+import { deliveryCaption, planDeliveryLink, type EditorialDelivery } from "./core/EditorialDeliveries";
+import { formatReviewerTypeLabel, passReviewerType } from "./core/ContributorIdentity";
 import { RevisionPlanPanel, REVISION_PLAN_VIEW_TYPE, AUTHOR_PLAN_VIEW_TYPE } from "./ui/RevisionPlanPanel";
 import { TodayPanel, TODAY_SHOWN_KEY, TODAY_VIEW_TYPE } from "./ui/TodayPanel";
 import { RadialBookGoals, type RTDateEdit } from "./services/RadialBookGoals";
@@ -386,7 +386,7 @@ export default class EditorialistPlugin extends Plugin {
 		recordImportedBatch: async (batch, groups, status, currentNotePath) => {
 			await this.registry.recordImportedBatch(batch, groups, status, currentNotePath);
 			const contributor = firstNamedContributor(groups);
-			await this.linkImportToDelivery({ kind: "batch", id: batch.batchId }, contributor?.displayName, contributor ? formatReviewerTypeLabel(passReviewerType(contributor)) : "", contributor?.kind === "ai");
+			await this.linkBatchToDelivery(batch.batchId, contributor?.displayName, contributor ? formatReviewerTypeLabel(passReviewerType(contributor)) : "", contributor?.kind === "ai");
 		},
 		getSweepRegistryEntry: (batchId) => this.getSweepRegistryEntry(batchId),
 		updateSweepRegistry: (batchId, updates, options) =>
@@ -1100,16 +1100,13 @@ export default class EditorialistPlugin extends Plugin {
 		return this.registry.getEditorialDeliveries().filter((delivery) => delivery.bookFolder === folder);
 	}
 	openEditorialDeliveries(): void { new EditorialDeliveriesModal(this).open(); }
-	// An import joins its reviewer's open delivery in the active book, or starts
-	// one received today, so a round's batches and Editorialism files are already
-	// together when the author plans it. Only the return deadline is left to add.
-	// Nothing happens without a reviewer, for an AI's own review, or when the
-	// source is already in a delivery (planDeliveryLink).
-	private async linkImportToDelivery(source: DeliverySource, reviewer: string | null | undefined, role: string, isAi: boolean): Promise<void> {
+	// Only a review batch can automatically link an editor’s returned work.
+	// Editorialism files are linked explicitly in Editorial deliveries.
+	private async linkBatchToDelivery(batchId: string, reviewer: string | null | undefined, role: string, isAi: boolean): Promise<void> {
 		const bookFolder = this.getActiveBookScopeInfo().sourceFolder?.replace(/\/$/, "");
 		if (!bookFolder || !reviewer) return;
 		const plan = planDeliveryLink({ version: 1, deliveries: this.registry.getEditorialDeliveries() }, {
-			bookFolder, reviewer, role, isAi, source, today: localDate(new Date()), newId: crypto.randomUUID(),
+			bookFolder, reviewer, role, isAi, batchId, today: localDate(new Date()), newId: crypto.randomUUID(),
 		});
 		if (!plan) return;
 		try {
@@ -1245,7 +1242,7 @@ export default class EditorialistPlugin extends Plugin {
 					candidates.push(...directiveWork(document, effortParamsFromSettings(this.getEffortSettings())));
 				}
 			}
-		} catch { warnings.push("Some editorial agendas could not be loaded. Refresh before relying on the backlog."); held.push({ kind: "directive" }); }
+		} catch { warnings.push("Some Editorialism files could not be loaded. Refresh before relying on the backlog."); held.push({ kind: "directive" }); }
 		const activeBatches = this.getSweepRegistryEntries().filter((batch) => batch.status !== "cleaned" && batch.status !== "ended_early");
 		const paths = new Set(activeBatches.flatMap((batch) => batch.importedNotePaths).filter((path) => eligible.has(path)));
 		// Who sent each batch, to give a person's pass a response task.
@@ -1446,9 +1443,9 @@ export default class EditorialistPlugin extends Plugin {
 		const result = await this.editorialismService.saveEditorialismFile(extracted, async (details) => {
 			const choice = await openEditorialistChoiceModal(this.app, {
 				title: "Update existing editorialism?",
-				description: "This agenda already exists. Progress on unchanged instructions and anchors stays intact. Review additions and removals before updating.",
+				description: "This Editorialism file already exists. Review the changes before updating. Unchanged items keep their progress and anchors.",
 				details,
-				choices: [{ label: "Cancel", value: "cancel" }, { label: "Update agenda", value: "update", cta: true }],
+				choices: [{ label: "Cancel", value: "cancel" }, { label: "Update file", value: "update", cta: true }],
 			});
 			return choice === "update";
 		});
@@ -1469,12 +1466,6 @@ export default class EditorialistPlugin extends Plugin {
 		}
 		new Notice(
 			`${result.unchanged ? "Already imported" : result.created ? "Saved" : "Updated"} editorialism “${extracted.title}” at ${result.filePath}.`,
-		);
-		await this.linkImportToDelivery(
-			{ kind: "file", path: result.filePath },
-			extracted.reviewer,
-			extracted.reviewerType ? formatReviewerTypeLabel(normalizeReviewerType(extracted.reviewerType)) : "",
-			extracted.reviewerType ? normalizeReviewerType(extracted.reviewerType).startsWith("ai-") : false,
 		);
 		await this.openEditorialismPanel();
 		const file = this.app.vault.getAbstractFileByPath(result.filePath);

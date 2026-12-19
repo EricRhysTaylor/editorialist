@@ -706,7 +706,7 @@ export class EditorialistModal extends Modal {
 			const bannerIcon = banner.createSpan({ cls: "editorialist-control-modal__editorialism-note-icon" });
 			setIcon(bannerIcon, "list-checks");
 			banner.createSpan({
-				text: `Editorialism detected · ${itemCount} ${itemCount === 1 ? "item" : "items"}. Import checks for an existing agenda before saving.`,
+				text: `Editorialism detected · ${itemCount} ${itemCount === 1 ? "item" : "items"}. Editorialist checks for a matching file before saving.`,
 			});
 		}
 
@@ -1127,7 +1127,7 @@ export class EditorialistModal extends Modal {
 		if (this.editorialismSaved) {
 			return "Editorialism imported. Import the revision notes too.";
 		}
-		return "Revision notes for your scenes and an editorialism for your library. Import each one.";
+		return "Import the scene edits and the standalone Editorialism file separately.";
 	}
 
 	private renderManualImportError(parent: HTMLElement, error: ManualImportError): void {

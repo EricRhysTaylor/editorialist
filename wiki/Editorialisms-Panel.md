@@ -1,10 +1,12 @@
-Editorialisms is the manuscript-wide commentary mode. Where [Line edits](Line-Edits) handles scene-level batches with line edits and [Pending Edits](Pending-Edits) handles author / Inquiry follow-ups, Editorialisms manages **Editorialism documents** — separate structural guidance files that span scenes, subplots, or the whole manuscript. It is for general feedback, not line edits.
+An **Editorialism** is a standalone Markdown file of detailed feedback. It can come from a reader, a human editor or AI. Use it to track changes that span scenes, subplots or the whole manuscript. You can also write your own.
+
+Use [Editor engagement](Editor-Engagement) to track your work with a human editor and the return of your Word manuscript. Import tracked changes and comments from Word in **Revision notes** and review them in [Line edits](Line-Edits).
 
 <p align="center"><img src="images/panel-editorialisms.png" alt="Editorialisms library with active and inactive filters, reviewer attribution, received dates, and per-file progress" width="460"></p>
 
 ## What an Editorialism is
 
-An Editorialism is a plain markdown file in your vault — a themed checklist of editorial directives. It is not a review batch and it is not appended to scene notes. Examples of work that belongs here rather than in a review block:
+Each file groups revision tasks by theme. You might use one for any of the following.
 
 - A development edit's structural agenda ("compress the middle act", "thread the antagonist earlier")
 - Design intent and doctrine the manuscript should conform to
@@ -39,8 +41,8 @@ Files without `type: editorialism` are ignored. The full file format — section
 ## The panel
 
 - **Header** — the active book label (or "No active book selected").
-- **Editorialisms** — a grid above the list with one dot for each directive in every active agenda; an agenda's details show its own under **Directives**. Click a dot to open its directive. See [The edit grid](Line-Edits#the-edit-grid).
-- **Document list** — files for the active book, filtered by activity, delivery, and reviewer; each shows remaining work, attribution, dates, and completion.
+- **Feedback items** shows the current items in active Editorialism files. Diamonds indicate AI feedback. Open a file to see its own items under **Directives**. Select a mark to open that item. See [The edit grid](Line-Edits#the-edit-grid).
+- **Document list** shows the files for this book, who wrote them and how much work remains. You can filter by reviewer when there are several. A delivery filter appears only when a file is linked.
 - **Detail view** — select a document to see its items grouped by section. A dropdown above the items shows **Open items** (the default), **This scene** (open items scoped to the scene you are in), or **All items**, including finished ones.
 
 <p align="center"><img src="images/panel-editorialism-detail.png" alt="Editorialism detail with the delivery's received and due dates, reviewer attribution, the original letter, an effort estimate, and the Hand off to AI card" width="460"></p>
@@ -162,15 +164,15 @@ The revision plan's **Editorialisms** filter refers to the individual checklist 
 
 ## Editorial deliveries, dates, and deadlines
 
-Each import joins its reviewer's open delivery, or starts one received that day, so an editor's batches and Editorialism files arrive grouped. Choose **Editorial deliveries** in the Editorialisms view, or from any panel's three-dot menu, to add the return deadline and an optional existing source note path, rename the handoff (such as “Developmental edit — Round 1”), or create one by hand. The checkboxes change which imported batches and Editorialism files belong to it. Linking does not duplicate feedback or change original reviewer attribution.
+Editorialisms stay standalone when you import or update them, even if the reviewer is the editor on an engagement. To link a file, open **… → Editorial deliveries**, choose **Edit delivery** for the returned manuscript, select the file under **Related Editorialisms (optional)** and choose **Save delivery**. If needed, select that delivery under **Returned manuscript** in the engagement details. Clear the checkbox and save to unlink a file.
 
 A source can belong to one delivery. To move it, unlink it from its current delivery first. Deliveries show checklist progress per file and suggestion decisions per batch; batch memos do not have completion decisions. Missing linked sources remain visible as unavailable.
 
-Editorialism cards show the delivery and its dates. Old files without a known receipt date say **Received date unknown**; a recorded `created` date is shown separately when present. Cards sort by receipt date, then recorded creation date when receipt is unknown, with undated files last. Last-modified timestamps are available on hover over the date block and never treated as receipt dates. Filter the list by delivery or reviewer; unattributed files are labeled explicitly.
+The list shows the creation date when known. Only linked files show delivery details. The list sorts by receipt date when available, then by creation date, with undated files last. Hover over the dates to see when a file was last modified.
 
 Revision-plan Available work can also be filtered by delivery. Linked items show the delivery's return deadline. A planned task scheduled after that deadline displays a warning. Delivery deadlines do not change the book-level deadline, your daily capacity, or scheduled work dates.
 
-Deliveries are saved in plugin data alongside revision plans. Feedback imported before this grouping existed stays unassigned until you link it. Imports still use the separate batch and Editorialism actions; creating a delivery does not automatically convert an editor's original document.
+Updating an Editorialism preserves existing links and leaves engagement dates unchanged. Linking a file keeps the original reviewer attribution and creates no duplicate.
 
 ## Plan the work
 

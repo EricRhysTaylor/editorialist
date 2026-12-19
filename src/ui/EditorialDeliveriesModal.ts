@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { buildDialog } from "./primitives/Dialog";
 import { Modal, Notice, TFile } from "obsidian";
 import type EditorialistPlugin from "../main";
@@ -21,11 +22,11 @@ export class EditorialDeliveriesModal extends Modal {
 		const batches = this.plugin.getSweepRegistryEntries().filter((batch) => folder && (batch.activeBookSourceFolder ? batch.activeBookSourceFolder.replace(/\/$/, "") === folder : batch.importedNotePaths.some((path) => path.startsWith(folder + "/"))));
 		const deliveries = this.plugin.getEditorialDeliveries();
 		const { body, footer } = buildDialog(this, "Editorial deliveries", "large", scope.label ?? "");
-		body.createEl("p", { cls: "editorialist-deliveries__intro", text: "Track an editor’s handoff across batches and Editorialism files. Received dates and return deadlines are separate from your work schedule." });
+		body.createEl("p", { cls: "editorialist-deliveries__intro", text: t("delivery.overview") });
 		if (!scope.sourceFolder) { body.createEl("p", { text: "Select an active book first." }); return; }
 		if (!this.selected) {
 			this.button(footer, "New delivery", () => { this.selected = { id: crypto.randomUUID(), bookFolder: scope.sourceFolder!.replace(/\/$/, ""), title: "", reviewer: "", role: "", received: null, due: null, source: "", files: [], batchIds: [] }; void this.render(); }).addClass("mod-cta");
-			if (!deliveries.length) body.createEl("p", { text: "No deliveries yet. Create one, then link the feedback you have imported." });
+			if (!deliveries.length) body.createEl("p", { text: "No deliveries yet. Create one to record a return date." });
 			for (const delivery of deliveries) {
 				const card = body.createDiv({ cls: "editorialist-deliveries__card" });
 				card.createEl("h3", { text: delivery.title });
@@ -67,7 +68,7 @@ export class EditorialDeliveriesModal extends Modal {
 		field("Received date", "date", draft.received ?? "", (value) => { draft.received = value || null; });
 		field("Return deadline", "date", draft.due ?? "", (value) => { draft.due = value || null; });
 		field("Source note path", "text", draft.source, (value) => { draft.source = value; });
-		form.createEl("p", { cls: "editorialist-deliveries__intro", text: "Leave unknown dates blank. The source links an existing vault note; no original document is copied. Linking records this handoff without overwriting attribution in the original feedback." });
+		form.createEl("p", { cls: "editorialist-deliveries__intro", text: "Leave unknown dates blank. A source note links to the original in your vault. Linking keeps the original attribution." });
 		const link = (parent: HTMLElement, label: string, value: string, kind: "files" | "batchIds"): void => {
 			const row = parent.createEl("label", { cls: "editorialist-deliveries__link" });
 			const input = row.createEl("input", { type: "checkbox" }); input.checked = draft[kind].includes(value);
@@ -76,13 +77,16 @@ export class EditorialDeliveriesModal extends Modal {
 			row.createSpan({ text: `${label}${other ? ` · Linked to ${other.title}` : ""}` });
 			input.addEventListener("change", () => { draft[kind] = input.checked ? [...new Set([...draft[kind], value])] : draft[kind].filter((item) => item !== value); });
 		};
-		form.createEl("h3", { text: "Editorialism files" });
-		for (const file of files) link(form, `${file.title} · ${file.reviewer || "Unattributed"} · ${file.totalItems} ${file.totalItems === 1 ? "item" : "items"}`, file.filePath, "files");
-		for (const path of draft.files.filter((path) => !files.some((file) => file.filePath === path))) link(form, `${path} · Unavailable`, path, "files");
 		form.createEl("h3", { text: "Line edits" });
 		form.createEl("p", { cls: "editorialist-deliveries__intro", text: "Batch progress counts suggestion decisions. Memos do not have completion decisions." });
 		for (const batch of batches) link(form, `${new Date(batch.importedAt).toLocaleString()} · ${batch.totalSuggestions} ${batch.totalSuggestions === 1 ? "suggestion" : "suggestions"} · ${batch.importedNotePaths.map((path) => path.split("/").pop()?.replace(/\.md$/i, "")).slice(0, 2).join(", ")}${batch.importedNotePaths.length > 2 ? "…" : ""}`, batch.batchId, "batchIds");
 		for (const id of draft.batchIds.filter((id) => !batches.some((batch) => batch.batchId === id))) link(form, `${id} · Unavailable`, id, "batchIds");
+		if (files.length || draft.files.length) {
+			form.createEl("h3", { text: "Related Editorialisms (optional)" });
+			form.createEl("p", { cls: "editorialist-deliveries__intro", text: "Select only the files you want to link to this delivery. Other files stay separate." });
+			for (const file of files) link(form, `${file.title} · ${file.reviewer || "Unattributed"} · ${file.totalItems} ${file.totalItems === 1 ? "item" : "items"}`, file.filePath, "files");
+			for (const path of draft.files.filter((path) => !files.some((file) => file.filePath === path))) link(form, `${path} · Unavailable`, path, "files");
+		}
 		form.id = crypto.randomUUID();
 		const save = footer.createEl("button", { text: "Save delivery", cls: "mod-cta", attr: { type: "submit", form: form.id } });
 		form.addEventListener("submit", (event) => {

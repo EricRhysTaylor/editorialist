@@ -31,10 +31,13 @@ describe("Editorial deliveries", () => {
 describe("Linking an import to a delivery", () => {
 	const store = (...deliveries: EditorialDelivery[]) => ({ version: 1 as const, deliveries });
 	const open: EditorialDelivery = { ...delivery, id: "open", reviewer: "Morgan Lee", received: "2026-10-05", due: "2026-10-19", files: [], batchIds: [] };
-	const request = (overrides: Partial<DeliveryLinkRequest> = {}): DeliveryLinkRequest => ({ bookFolder: "Book", reviewer: "Morgan Lee", role: "Developmental editor", isAi: false, source: { kind: "batch", id: "batch-9" }, today: "2026-10-08", newId: "new", ...overrides });
-	it("joins the reviewer's open delivery, batches and Editorialism files alike", () => {
+	const request = (overrides: Partial<DeliveryLinkRequest> = {}): DeliveryLinkRequest => ({ bookFolder: "Book", reviewer: "Morgan Lee", role: "Developmental editor", isAi: false, batchId: "batch-9", today: "2026-10-08", newId: "new", ...overrides });
+	it("groups line edits without attaching a file and preserves explicit file links", () => {
+		const path = "Editorialist/Book/Pacing.md";
 		expect(planDeliveryLink(store(open), request())).toEqual({ delivery: { ...open, batchIds: ["batch-9"] }, created: false });
-		expect(planDeliveryLink(store(open), request({ source: { kind: "file", path: "Editorialist/Book/Agenda.md" } }))?.delivery.files).toEqual(["Editorialist/Book/Agenda.md"]);
+		const linked = updateDelivery(store(open), { ...open, files: [path] });
+		expect(planDeliveryLink(linked, request())?.delivery).toEqual({ ...open, files: [path], batchIds: ["batch-9"] });
+		expect(planDeliveryLink(store(open), request({ batchId: "" }))).toBeNull();
 	});
 	it("starts a separate delivery for a pass in another role, and joins any role when one is missing", () => {
 		const copyEdit = planDeliveryLink(store(open), request({ role: "Copy editor" }));

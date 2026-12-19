@@ -41,8 +41,7 @@ export function updateDelivery(store: EditorialDeliveryStore, delivery: Editoria
 	}
 	return { version: 1, deliveries: [...store.deliveries.filter((item) => item.id !== normalized.id), normalized] };
 }
-/** One imported piece of feedback: a review batch or an Editorialism file. */
-export type DeliverySource = { kind: "batch"; id: string } | { kind: "file"; path: string };
+/** Automatic grouping is limited to review batches. Files use updateDelivery. */
 export interface DeliveryLinkRequest {
 	bookFolder: string;
 	reviewer: string;
@@ -50,7 +49,7 @@ export interface DeliveryLinkRequest {
 	role: string;
 	/** True for an AI's own review: that is not an editor's handoff, so it joins no delivery. */
 	isAi: boolean;
-	source: DeliverySource;
+	batchId: string;
 	/** Local date, YYYY-MM-DD. */
 	today: string;
 	/** Id for a delivery this import starts. */
@@ -84,21 +83,18 @@ export function isDeliveryOpen(delivery: EditorialDelivery, today: string): bool
 	return !delivery.received || delivery.received >= daysBefore(today, OPEN_DELIVERY_DAYS);
 }
 /**
- * Where an import belongs: the reviewer's open delivery in this book, or a new
+ * Where a batch belongs: the reviewer's open delivery in this book, or a new
  * delivery for them received today (title from their role, no deadline yet).
  * Null when there is nothing to link: no reviewer, an AI's own review, or the
- * source is already in a delivery.
+ * batch is already in a delivery.
  */
 export function planDeliveryLink(store: EditorialDeliveryStore, request: DeliveryLinkRequest): DeliveryLinkPlan | null {
 	const reviewer = request.reviewer.trim();
 	const bookFolder = request.bookFolder.replace(/\/$/, "");
-	if (!reviewer || !bookFolder || request.isAi) return null;
-	const { source } = request;
-	const holds = (delivery: EditorialDelivery): boolean => source.kind === "batch" ? delivery.batchIds.includes(source.id) : delivery.files.includes(source.path);
-	if (store.deliveries.some(holds)) return null;
-	const add = (delivery: EditorialDelivery): EditorialDelivery => source.kind === "batch"
-		? { ...delivery, batchIds: [...delivery.batchIds, source.id] }
-		: { ...delivery, files: [...delivery.files, source.path] };
+	const { batchId } = request;
+	if (!reviewer || !bookFolder || request.isAi || !batchId) return null;
+	if (store.deliveries.some((delivery) => delivery.batchIds.includes(batchId))) return null;
+	const add = (delivery: EditorialDelivery): EditorialDelivery => ({ ...delivery, batchIds: [...delivery.batchIds, batchId] });
 	// A copy edit from the editor who sent a developmental review is a delivery
 	// of its own; a delivery or import with no role joins either.
 	const sameRole = (delivery: EditorialDelivery): boolean => !delivery.role.trim() || !request.role.trim() || sameName(delivery.role, request.role);
