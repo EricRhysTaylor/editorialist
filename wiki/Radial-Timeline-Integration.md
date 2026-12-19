@@ -27,6 +27,15 @@ In Writing Studio, choose **Ask AI editor**. Check the notes to share and option
 
 Review each answer beside the original note. Check the replies worth keeping and choose **Import into Editorialist**. The new Editorialism credits the model and links the feedback to numbered scenes. Your marks stay open and the manuscript stays unchanged. You can also copy selected replies. Closing the window discards unsaved replies.
 
+### Continue a conversation
+
+Open **Conversation** on a Writing Studio note, an imported Studio comment in Editorialist, or an AI feedback item. The discussion stays with the original passage and pass, including when the author resolves the note.
+
+- For a human editor, import the returned Word document first. Studio links replies only when it can identify one note from the scene, quotation and original comment. Unmatched replies stay in Editorialist. **Reply in Word** opens the matching response field in Editorialist. Edit the response there. Close the response window to update Studio. Save a copy with **Save in their file** or save a letter and share it yourself.
+- For an AI editor, choose **Follow up with AI** on an answer to an open note. The preview shows earlier questions and AI answers in that branch. Other branches, Word feedback and your Word drafts stay private. Import the answer to keep the follow-up in the conversation.
+
+The conversation lives in the book’s review file. Keep both plugins current. Deleting the Studio note also removes its local conversation. Earlier imports made before conversation support have no link back to Studio.
+
 ## Availability
 
 If Radial Timeline is missing, disabled, or has no active book, Editorialist reports that state for pending-edits review and continues with its built-in import and tracking modes. Imported review batches do not require Radial Timeline.
