@@ -15,6 +15,12 @@ The integration is optional. Editorialist works without Radial Timeline using it
 
 See [Author Planner](Author-Planner#optional-radial-timeline-target-dates) for linked dates, stage ordering, and unavailable-link behavior.
 
+## Writing Studio review passes
+
+Send comments and questions from Writing Studio to an Editorialism. Each note stays with its numbered scene. If a scene has no number, Editorialist names it and stops before importing the pass. Give the scene a number or keep that note in Studio. New Editorialism titles and creation dates use local time.
+
+Edits from Studio use the Author role for that pass, even if the same person has a different role in the contributor directory. Opening a linked edit returns to the scene’s existing tab, or opens one if needed.
+
 ## Availability
 
 If Radial Timeline is missing, disabled, or has no active book, Editorialist reports that state for pending-edits review and continues with its built-in import and tracking modes. Imported review batches do not require Radial Timeline.

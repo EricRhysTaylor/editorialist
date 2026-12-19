@@ -109,8 +109,7 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 					recovered.set(key, group);
 				}
 			}
-			const date = new Date().toISOString().slice(0, 19).replace("T", " ").replace(/:/g, ".");
-			const agenda = notes.length ? studioAgenda(pass, scope.label, notes, date) : null;
+			const agenda = notes.length ? studioAgenda(pass, scope.label, notes) : null;
 			const batch = edits.length ? await host.inspect(studioBatch(pass, edits)) : null;
 			if (batch) verifyStudioBatch(batch, edits, pass.author);
 			checkScope();
