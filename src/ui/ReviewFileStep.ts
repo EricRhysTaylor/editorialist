@@ -10,6 +10,7 @@ export interface ReviewSources {
 	currentPath?: string;
 	selectedText?: string;
 	allowManuscript: boolean;
+	signal?: AbortSignal;
 	read(source: ReviewSource): Promise<string>;
 }
 
@@ -131,16 +132,18 @@ export class ReviewFileStep {
 		try {
 			const result = await buildReviewFile(this.book, sources, source => this.input.read(source),
 				this.mode === "selection" ? this.input.selectedText : undefined);
-			if (version !== this.generation) return;
+			if (version !== this.generation || this.input.signal?.aborted) return;
 			const file = await createReviewAttachment(result, root.ownerDocument.win);
-			if (version !== this.generation) {
+			if (version !== this.generation || this.input.signal?.aborted) {
 				await file.dispose();
 				return;
 			}
 			const bytes = new TextEncoder().encode(result.content).length;
 			const size = bytes < 1024 ? bytes + " B" : Math.ceil(bytes / 1024) + " KB";
 			const detail = [this.mode === "selection" ? "Passage" : this.count(sources.length),
-				result.words.toLocaleString() + " words", size].join(" · ");
+				result.words.toLocaleString() + " words", size,
+				result.omittedBlocks ? result.omittedBlocks + " fenced " + (result.omittedBlocks === 1 ? "block" : "blocks") + " left out" : "",
+			].filter(Boolean).join(" · ");
 			this.ready = { file, name: result.name, context: result.context, detail };
 		} catch (error) {
 			if (version === this.generation) new Notice(error instanceof Error ? error.message : "Could not prepare the review file.");

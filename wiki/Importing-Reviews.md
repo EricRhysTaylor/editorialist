@@ -1,3 +1,15 @@
+## Preparing a review file
+
+In **Revision notes**, choose a passage, a scene or the scenes you want to share. Choose **Prepare for AI** and drag the Markdown file into your chat. Keep the dialog open until it attaches. These controls stay available while an earlier reply is on the clipboard.
+
+Check the file summary for omitted fenced blocks. If you meant to include a letter or another passage inside a code fence, review the prepared file before sending it. A selection can start with a section break. If a comment is missing its closing marker, Editorialist names the scene so you can fix it before trying again.
+
+**Change**, closing the dialog, disabling Editorialist or quitting Obsidian removes the temporary attachment. After an interruption, Editorialist checks for its abandoned attachments the next time it loads. Copies already attached to a chat are outside Editorialist.
+
+## Bringing notes back
+
+Choose **Preview scenes** (or **Preview notes** for notes) if a passage is missing or appears more than once. This also applies to advice without replacement text. **Import anyway** can place unmatched feedback in the open note.
+
 This page documents what can come back from a reviewer or AI, where each object goes, and how a review batch gets into your vault.
 
 The formats are written for an AI to produce. For an AI review, paste the formatting instructions into the conversation along with your prose. When the feedback comes from a human — margin notes on a printed page, a marked-up document, an email — hand their notes to an AI together with these same instructions, and it shapes them into Editorialist-ready output with your human reviewer credited as the contributor. A human never works from this format directly.
@@ -221,8 +233,8 @@ Paste the reply into the review launcher: when it contains an editorialism file,
 Run **Open review launcher** (command palette). The launcher modal:
 
 1. **Checks your clipboard** — a recognized batch imports directly when placement is clear; entries needing attention open a preview.
-2. **Paste AI reply** — if the clipboard is empty or holds something else, choose **Paste AI reply** under **2 Bring the notes back** (in **Or work with an AI**) and paste; validation runs as you paste, with specific error messages. **Back** sets the paste aside.
-3. **Destination preview** — inspect placement warnings and unplaced entries. **Review mis-targeted entries** opens the correction step when needed. Otherwise use **Import placed entries** when some entries are omitted, or **Import and start review** when everything is placed. The action is disabled when nothing resolves.
+2. **Paste AI feedback** — if the clipboard is empty or holds something else, choose **Paste AI feedback** under **2 Bring the notes back** (in **Or work with an AI**) and paste; validation runs as you paste, with specific error messages. **Back** sets the paste aside.
+3. **Preview scenes** — check which scenes would receive feedback and which entries could not be placed. **Review mis-targeted entries** opens the correction step when needed. Otherwise use **Import placed entries** when some entries are omitted, or **Import and start review** when everything is placed. The action is disabled when nothing resolves.
 4. **Copy instructions for AI** — step 1 copies the full format guidance, both templates, and your book's actual scene-ID list to the clipboard.
 
 Import appends review blocks to the targeted scene notes. Nothing else in the note is touched, and no suggestion is applied until you act on it in [Line edits](Line-Edits).
@@ -235,7 +247,7 @@ A copy editor or line editor who works in Word sends back a .docx with tracked c
 
 1. Open the review launcher. Its first card is **Your editor's Word file**: choose **Choose Word file…** and pick the .docx.
 2. The launcher says how many edits, cuts and comments it found, and whose they are. If more than one person tracked changes (your own replies in an earlier round, for example), choose whose changes to bring in under **Changes by**. Set **Their role**; it starts as **Copy editor**.
-3. Choose **Import and start review**, or **Preview destinations** to check where each change lands first.
+3. Choose **Import and start review**, or **Preview scenes** to check where each change lands first.
 
 Each tracked change becomes a suggestion covering the sentence it sits in, as the sentence read before the edit and as your editor left it. Changes in the same sentence come in as one suggestion. A deleted paragraph becomes a cut, and a paragraph your editor added joins the end of the paragraph above it. A comment on a changed sentence becomes that suggestion's reason; any other comment becomes a memo on its scene. A comment above the first scene heading, such as your editor's overall notes on a title page, becomes a note on the whole pass: it shows with every scene, and the response lists it once under **General comments**. Your editor is credited as the contributor, and the import joins their editorial delivery like any other.
 

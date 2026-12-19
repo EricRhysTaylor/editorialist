@@ -57,3 +57,17 @@ describe("Revision notes send step", () => {
 		expect(root.querySelector("[draggable]")).toBeNull();
 	});
 });
+
+it("names omitted fenced blocks in the ready row", async () => {
+	const file = { drag: vi.fn(() => false), reveal: vi.fn(), dispose: vi.fn().mockResolvedValue(undefined) };
+	vi.mocked(createReviewAttachment).mockResolvedValueOnce(file);
+	const root = document.body.createDiv();
+	const step = new ReviewFileStep({
+		sources: [{ title: "A", path: "A.md", note: "A" }], currentPath: "A.md",
+		allowManuscript: true, read: async () => "Prose\n~~~\nPrivate block\n~~~",
+	}, "Novel", "scene");
+	step.mount(root);
+	root.querySelector("button")!.click();
+	await vi.waitFor(() => expect(root.textContent).toContain("1 fenced block left out"));
+	step.clear();
+});

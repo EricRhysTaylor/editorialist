@@ -362,10 +362,10 @@ export class EditorialistModal extends Modal {
 	}
 
 	private renderSendStep(parent: HTMLElement): void {
-		// With notes already back, this step is done for now: one line.
-		const notesBack = Boolean(this.clipboardBatch || this.clipboardEditorialism);
+		// The previous reply can still be on the clipboard when preparing the next scene.
+		const notesBack = !this.reviewFile && Boolean(this.clipboardBatch || this.clipboardEditorialism);
 		const step = this.renderStep(parent, 1, "Send your scenes out", notesBack);
-		if (!notesBack && this.reviewFile) {
+		if (this.reviewFile) {
 			this.reviewFile.mount(step);
 		} else if (!notesBack) {
 			step.createDiv({
@@ -381,7 +381,7 @@ export class EditorialistModal extends Modal {
 					icon: "copy",
 					subtle: notesBack,
 					onClick: async () => {
-						const scope = !notesBack ? this.reviewFile?.instructions() : undefined;
+						const scope = this.reviewFile?.instructions();
 						await this.options.onCopyTemplate(scope?.context, scope?.passage);
 					},
 				}),
@@ -406,6 +406,10 @@ export class EditorialistModal extends Modal {
 		});
 	}
 
+	private get previewLabel(): string {
+		return this.options.noteUnitLabel === "note" ? "Preview notes" : "Preview scenes";
+	}
+
 	private renderBringBackStep(parent: HTMLElement): void {
 		const step = this.renderStep(parent, 2, "Bring the notes back", false);
 		const items = this.getClipboardItems();
@@ -414,7 +418,7 @@ export class EditorialistModal extends Modal {
 		} else if (items.length === 0) {
 			step.createDiv({
 				cls: "editorialist-control-modal__step-copy",
-				text: "Copy your AI's whole reply, then open this again: Editorialist finds it on the clipboard.",
+				text: "Copy the full response from your AI, then reopen this window or paste it below.",
 			});
 		}
 		if (items.length > 0) this.renderDetectionGrid(step, items);
@@ -424,15 +428,15 @@ export class EditorialistModal extends Modal {
 			className: "editorialist-control-modal__step-actions",
 			buttons: [
 				...(clipboardBatch ? [this.makeActionButtonSpec({
-					text: "Preview destinations",
-					icon: "navigation",
+					text: this.previewLabel,
+					icon: "eye",
 					subtle: true,
 					onClick: async () => {
 						this.showAssignments = true;
 					},
 				})] : []),
 				this.makeActionButtonSpec({
-					text: this.showManualPaste ? "Hide pasted reply" : "Paste AI reply",
+					text: this.showManualPaste ? "Hide pasted feedback" : "Paste AI feedback",
 					icon: "clipboard",
 					subtle: true,
 					onClick: async () => {
@@ -652,17 +656,17 @@ export class EditorialistModal extends Modal {
 		} else {
 			section.createDiv({
 				cls: "editorialist-control-modal__section-title",
-				text: "Paste your AI's reply",
+				text: "Paste AI feedback",
 			});
 			section.createDiv({
 				cls: "editorialist-control-modal__section-copy",
-				text: "Paste the whole reply. Editorialist checks it as you paste.",
+				text: "Include the full response from your AI. Editorialist checks it as you paste.",
 			});
 
 			const inputContainer = section.createDiv({ cls: "editorialist-control-modal__input" });
 			const textArea = new TextAreaComponent(inputContainer);
 			textArea.inputEl.addClass("editorialist-control-modal__textarea");
-			textArea.setPlaceholder("Paste your AI's reply here");
+			textArea.setPlaceholder("Paste AI feedback here");
 			textArea.setValue(this.manualText);
 			textArea.onChange((value) => {
 				this.manualText = value;
@@ -738,9 +742,9 @@ export class EditorialistModal extends Modal {
 			},
 		});
 		const previewButton = this.makeActionButtonSpec({
-			text: this.showAssignments ? "Hide destinations" : "Preview destinations",
+			text: this.showAssignments ? "Hide preview" : this.previewLabel,
 			disabled: !hasText || this.manualValidationState === "pending",
-			icon: "navigation",
+			icon: "eye",
 			cta: previewFirst && !this.showAssignments,
 			subtle: !previewFirst || this.showAssignments,
 			onClick: async () => {
@@ -825,7 +829,7 @@ export class EditorialistModal extends Modal {
 		setIcon(icon, "alert-triangle");
 		banner.createSpan({
 			cls: "editorialist-control-modal__validation-warn-text",
-			text: `${this.describeUnroutedMemos(batch)} — see Preview destinations.`,
+			text: `${this.describeUnroutedMemos(batch)} — choose ${this.previewLabel}.`,
 		});
 	}
 
@@ -931,11 +935,12 @@ export class EditorialistModal extends Modal {
 	}
 
 	private renderAssignments(parent: HTMLElement, batch: ReviewImportBatch, withActions: boolean): void {
-		const destinationPlural = this.getDestinationNounPlural(batch);
+		const unit = this.options.noteUnitLabel ?? "scene";
+		const destinationPlural = unit + "s";
 		const summary = parent.createDiv({ cls: "editorialist-control-modal__summary" });
 		if (batch.targetSnapshot) summary.createDiv({ text: batch.targetSnapshot.unavailableReason ?? `Manuscript: ${batch.targetSnapshot.label ?? "Entire vault (legacy)"} · ${batch.targetSnapshot.paths.length} eligible notes` });
 		const { totalMatchedScenes, totalUnresolvedScenes, totalMismatches } = batch.summary;
-		const destinations = [countLabel(totalMatchedScenes, "destination") || "No destinations", this.describeBatchEntries(batch)];
+		const destinations = [countLabel(totalMatchedScenes, "proposed " + unit) || "No " + destinationPlural + " selected", this.describeBatchEntries(batch)];
 		if (totalUnresolvedScenes) destinations.push(`${totalUnresolvedScenes} unresolved ${destinationPlural}`);
 		if (totalMismatches) destinations.push(countLabel(totalMismatches, "conflicting destination"));
 		summary.createDiv({ text: destinations.join(" • ") });
@@ -1520,12 +1525,13 @@ export class EditorialistModal extends Modal {
 		const readyForNote = localNoteBatch && !nothingMatched;
 		const readyGroups = this.hasImportReadyGroup(activeBatch) && !nothingMatched;
 		const hasSceneMatches = this.hasAnySceneMatch(activeBatch);
-		const unmatchedSuffix = readiness.state === "partial" ? ` · ${readiness.unmatched} did not match` : "";
+		const repeated = activeBatch.results.some(result => result.verificationStatus === "multiple");
+		const unmatchedSuffix = readiness.state === "partial" ? repeated ? " · Check repeated passages" : ` · ${readiness.unmatched} did not match` : "";
 		return [{
 			actionHint: readyGroups
 				? "→ Import and start review"
 				: hasSceneMatches
-					? "→ Review matches"
+					? "→ See where the feedback would go"
 					: "→ No valid destination",
 			disabled: localNoteBatch ? false : !readyGroups && !hasSceneMatches,
 			emphasized: readyForNote || readyGroups,
@@ -1533,16 +1539,16 @@ export class EditorialistModal extends Modal {
 			id: "active-book",
 			label,
 			description: nothingMatched
-				? `AI reply found, but none of its text matches ${localNoteBatch ? "this note" : "your manuscript"}`
+				? repeated ? "A quoted passage appears more than once. Check where the feedback would go." : `The AI feedback doesn’t match any text in ${localNoteBatch ? "this note" : "your manuscript"}`
 				: localNoteBatch
-					? `AI reply found, ready for this note${unmatchedSuffix}`
+					? `AI feedback ready for this note${unmatchedSuffix}`
 					: readyGroups
-						? `AI reply found · ${this.formatReadyScenesDescription(activeBatch)}${unmatchedSuffix}${this.formatUnroutedMemoSuffix(activeBatch)}`
+						? `AI feedback found · ${this.formatReadyScenesDescription(activeBatch)}${unmatchedSuffix}${this.formatUnroutedMemoSuffix(activeBatch)}`
 						: hasSceneMatches
-							? "AI reply found, but only ambiguous or unresolved scene matches"
+							? "The AI feedback could match more than one scene or none at all."
 							: activeBatch.unroutedMemos.length > 0
-								? "AI reply found, but its SceneIds match no scene in the active book"
-								: "AI reply found, but no matching scene text",
+								? "The scene IDs in the AI feedback don’t match this book."
+								: "No scene text matches the AI feedback.",
 			tone: readyForNote || readyGroups ? "success" : "danger",
 		}];
 	}
@@ -1722,9 +1728,6 @@ export class EditorialistModal extends Modal {
 		}
 	}
 
-	private getDestinationNounPlural(batch: ReviewImportBatch): string {
-		return isLocalNoteBatch(batch) ? "notes" : "scenes";
-	}
 
 }
 

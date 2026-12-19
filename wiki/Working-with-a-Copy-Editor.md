@@ -16,7 +16,7 @@ Your editor works in Word as usual, with **Track Changes** on and comments in th
 2. The first card is **Your editor's Word file**. Choose **Choose Word file…** and pick the .docx your editor returned.
 3. The launcher counts what it found, for example *12 edits, 1 cut, 4 comments by your editor*. Nothing in your manuscript changes until you accept each one.
 4. If more than one person tracked changes in the file, choose whose to bring in under **Changes by**. Set **Their role**; it starts as **Copy editor**.
-5. Choose **Import and start review**, or **Preview destinations** to see where each change lands first.
+5. Choose **Import and start review**, or **Preview scenes** to see where each change lands first.
 
 The launcher lists anything it leaves for you to do in Word or by hand, such as a font change or a change to a heading. See [Word files with tracked changes](Importing-Reviews#word-files-with-tracked-changes) for the full list.
 

@@ -75,7 +75,7 @@ For a normal review pass, you want a **review batch**. It contains scene-targete
 
 ### 3. Import the batch
 
-Copy the reviewer's reply and run **Open review launcher** again. The launcher detects the review batch on your clipboard — the launcher imports directly when placement is clear, or opens a destination preview when entries need attention. Unplaced entries are flagged before you import the placed work. (If detection misses, choose **Paste AI reply**; validation runs as you paste.) Editorialist appends a review block to the bottom of each targeted scene note. **Nothing has been applied to your prose yet.**
+Copy the reviewer's reply and run **Open review launcher** again. The launcher detects the review batch on your clipboard — the launcher imports directly when placement is clear, or shows which scenes would receive the feedback when entries need attention. Unplaced entries are flagged before you import the placed work. (If detection misses, choose **Paste AI feedback**; validation runs as you paste.) Editorialist appends a review block to the bottom of each targeted scene note. **Nothing has been applied to your prose yet.**
 
 ### 4. Work through the pass
 
