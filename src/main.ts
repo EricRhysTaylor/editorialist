@@ -852,7 +852,9 @@ export default class EditorialistPlugin extends Plugin {
 			...this.app.workspace.getLeavesOfType(AUTHOR_PLAN_VIEW_TYPE),
 		];
 		// Prefer the existing dock even when an older workspace restored a tab.
-		const primary = existing.find((leaf) => leaf.getRoot() === this.app.workspace.rightSplit);
+		const { leftSplit, rightSplit } = this.app.workspace;
+		const primary = existing.find((leaf) => leaf.getRoot() === rightSplit)
+			?? existing.find((leaf) => leaf.getRoot() === leftSplit);
 		const duplicates = existing.filter((leaf) => leaf !== primary);
 		const leaf = primary ?? this.app.workspace.getRightLeaf(false);
 		if (!leaf) {
