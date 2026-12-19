@@ -109,7 +109,7 @@ describe("a batch whose text is not in the manuscript", () => {
 		expect(assessImportReadiness(unrelated)).toEqual({ state: "unverified", suggestions: 7, unmatched: 7 });
 		expect(describeImportReadiness(unrelated, "7 suggestions", "1 matched scene")).toEqual({
 			ok: false,
-			text: "None of the 7 suggestions matches your manuscript. Check the destinations before importing.",
+			text: "None of the 7 suggestions matches your manuscript. Check where the feedback would go before importing.",
 		});
 		expect(importButtonLabel(unrelated)).toBe("Import anyway");
 		expect(describeAssignmentsImport(unrelated).label).toBe("Import anyway");
@@ -135,7 +135,7 @@ describe("a batch whose text is not in the manuscript", () => {
 		expect(assessImportReadiness(mixed).state).toBe("partial");
 		expect(describeImportReadiness(mixed, "3 suggestions", "1 matched scene")).toEqual({
 			ok: false,
-			text: "3 suggestions · 2 did not match your manuscript. Check the destinations before importing.",
+			text: "3 suggestions · 2 did not match your manuscript. Check where the feedback would go before importing.",
 		});
 		expect(decideClipboardImport(mixed)).toBe("import");
 		expect(importButtonLabel(mixed)).toBe("Import and start review");
@@ -153,7 +153,7 @@ describe("a batch whose text is not in the manuscript", () => {
 	it("words a single unmatched suggestion in the singular", () => {
 		const one = batch({ results: placed(1), groups: [{ isReady: true }], unmatched: 1 });
 		expect(describeImportReadiness(one, "1 suggestion", "1 matched scene").text).toBe(
-			"The suggestion does not match your manuscript. Check the destinations before importing.",
+			"The suggestion does not match your manuscript. Check where the feedback would go before importing.",
 		);
 	});
 

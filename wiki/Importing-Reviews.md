@@ -8,7 +8,7 @@ Check the file summary for omitted fenced blocks. If you meant to include a lett
 
 ## Bringing notes back
 
-Check **Preview destinations** if a passage is missing or appears more than once. This also applies to advice without replacement text. **Import anyway** can place unmatched feedback in the open note.
+Choose **Preview scenes** (or **Preview notes** for notes) if a passage is missing or appears more than once. This also applies to advice without replacement text. **Import anyway** can place unmatched feedback in the open note.
 
 This page documents what can come back from a reviewer or AI, where each object goes, and how a review batch gets into your vault.
 
@@ -233,8 +233,8 @@ Paste the reply into the review launcher: when it contains an editorialism file,
 Run **Open review launcher** (command palette). The launcher modal:
 
 1. **Checks your clipboard** — a recognized batch imports directly when placement is clear; entries needing attention open a preview.
-2. **Paste AI reply** — if the clipboard is empty or holds something else, choose **Paste AI reply** under **2 Bring the notes back** (in **Or work with an AI**) and paste; validation runs as you paste, with specific error messages. **Back** sets the paste aside.
-3. **Destination preview** — inspect placement warnings and unplaced entries. **Review mis-targeted entries** opens the correction step when needed. Otherwise use **Import placed entries** when some entries are omitted, or **Import and start review** when everything is placed. The action is disabled when nothing resolves.
+2. **Paste AI feedback** — if the clipboard is empty or holds something else, choose **Paste AI feedback** under **2 Bring the notes back** (in **Or work with an AI**) and paste; validation runs as you paste, with specific error messages. **Back** sets the paste aside.
+3. **Preview scenes** — check which scenes would receive feedback and which entries could not be placed. **Review mis-targeted entries** opens the correction step when needed. Otherwise use **Import placed entries** when some entries are omitted, or **Import and start review** when everything is placed. The action is disabled when nothing resolves.
 4. **Copy instructions for AI** — step 1 copies the full format guidance, both templates, and your book's actual scene-ID list to the clipboard.
 
 Import appends review blocks to the targeted scene notes. Nothing else in the note is touched, and no suggestion is applied until you act on it in [Line edits](Line-Edits).
@@ -247,7 +247,7 @@ A copy editor or line editor who works in Word sends back a .docx with tracked c
 
 1. Open the review launcher. Its first card is **Your editor's Word file**: choose **Choose Word file…** and pick the .docx.
 2. The launcher says how many edits, cuts and comments it found, and whose they are. If more than one person tracked changes (your own replies in an earlier round, for example), choose whose changes to bring in under **Changes by**. Set **Their role**; it starts as **Copy editor**.
-3. Choose **Import and start review**, or **Preview destinations** to check where each change lands first.
+3. Choose **Import and start review**, or **Preview scenes** to check where each change lands first.
 
 Each tracked change becomes a suggestion covering the sentence it sits in, as the sentence read before the edit and as your editor left it. Changes in the same sentence come in as one suggestion. A deleted paragraph becomes a cut, and a paragraph your editor added joins the end of the paragraph above it. A comment on a changed sentence becomes that suggestion's reason; any other comment becomes a memo on its scene. A comment above the first scene heading, such as your editor's overall notes on a title page, becomes a note on the whole pass: it shows with every scene, and the response lists it once under **General comments**. Your editor is credited as the contributor, and the import joins their editorial delivery like any other.
 

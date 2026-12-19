@@ -90,18 +90,18 @@ export function describeImportReadiness(batch: ReviewImportBatch, entries: strin
 		const count = repeated === 1 ? "One passage appears" : repeated + " passages appear";
 		const missing = unmatched - repeated;
 		const rest = missing > 0 ? " " + missing + " other " + (missing === 1 ? "suggestion needs" : "suggestions need") + " attention." : "";
-		return { ok: false, text: count + " more than once." + rest + " Check the destinations before importing." };
+		return { ok: false, text: count + " more than once." + rest + " Check where the feedback would go before importing." };
 	}
 	if (state === "unverified" && unmatched < suggestions) {
 		const count = unmatched === 1 ? "1 suggestion needs" : `${unmatched} suggestions need`;
-		return { ok: false, text: `No passage matched. ${count} attention. Check the destinations before importing.` };
+		return { ok: false, text: `No passage matched. ${count} attention. Check where the feedback would go before importing.` };
 	}
 	if (state === "partial") {
-		return { ok: false, text: `${entries} · ${unmatched} did not match your manuscript. Check the destinations before importing.` };
+		return { ok: false, text: `${entries} · ${unmatched} did not match your manuscript. Check where the feedback would go before importing.` };
 	}
 	return {
 		ok: false,
-		text: `${suggestions === 1 ? "The suggestion does not match" : `None of the ${suggestions} suggestions matches`} your manuscript. Check the destinations before importing.`,
+		text: `${suggestions === 1 ? "The suggestion does not match" : `None of the ${suggestions} suggestions matches`} your manuscript. Check where the feedback would go before importing.`,
 	};
 }
 

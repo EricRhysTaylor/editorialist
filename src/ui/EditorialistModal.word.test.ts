@@ -48,13 +48,13 @@ describe("Revision notes import actions", () => {
 		await vi.waitFor(() => expect(action("Import anyway")).toBeDefined());
 		expect(onImportBatch).not.toHaveBeenCalled();
 		expect(modal.modalEl.querySelector(".editorialist-control-modal__validation-ok")).toBeNull();
-		action("Preview destinations")!.click();
-		await vi.waitFor(() => expect(action("Hide destinations")).toBeDefined());
+		action("Preview scenes")!.click();
+		await vi.waitFor(() => expect(action("Hide preview")).toBeDefined());
 		const summary = modal.modalEl.querySelector(".editorialist-control-modal__summary");
-		expect(summary?.textContent).toContain("1 destination");
+		expect(summary?.textContent).toContain("1 proposed scene");
 		expect(summary?.textContent).not.toContain("matched");
-		action("Hide destinations")!.click();
-		await vi.waitFor(() => expect(action("Preview destinations")).toBeDefined());
+		action("Hide preview")!.click();
+		await vi.waitFor(() => expect(action("Preview scenes")).toBeDefined());
 		expect(modal.modalEl.querySelector(".editorialist-control-modal__summary")).toBeNull();
 		expect(onImportBatch).not.toHaveBeenCalled();
 		action("Import anyway")!.click();
@@ -147,4 +147,18 @@ it.each(["clipboardBatch", "clipboardEditorialism"])("keeps preparation availabl
 	Reflect.get(modal, "renderSendStep").call(modal, root);
 	expect(root.textContent).toContain("Prepare for AI");
 	expect(root.querySelector("select")?.value).toBe("current");
+});
+
+it.each([["scene", "Preview scenes"], ["note", "Preview notes"]])("labels clipboard actions for a %s", (noteUnitLabel, previewLabel) => {
+	const modal = new EditorialistModal({} as never, { noteUnitLabel } as never);
+	const batch = {
+		results: [], groups: [{ isReady: true, memos: [], suggestions: [] }], unroutedMemos: [],
+		summary: { totalSuggestions: 1, totalMemos: 0, totalMatchedScenes: 1, totalExactMatches: 0, totalUnresolvedMatches: 1 },
+	};
+	Object.assign(modal, { clipboardState: "ready", clipboardBatch: { batch, rawText: "Reviewer: Morgan" } });
+	const root = document.body.createDiv();
+	Reflect.get(modal, "renderBringBackStep").call(modal, root);
+	const buttons = [...root.querySelectorAll("button")].map(button => button.textContent);
+	expect(buttons).toContain(previewLabel);
+	expect(buttons).toContain("Paste AI feedback");
 });
