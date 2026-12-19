@@ -852,6 +852,10 @@ export class EditorialistModal extends Modal {
 		});
 	}
 
+	private get memoNoun(): string {
+		return this.activeWordImport() ? "comment" : "memo";
+	}
+
 	private describeUnroutedMemos(batch: ReviewImportBatch): string {
 		const count = batch.unroutedMemos.length;
 		const ids = [...new Set(
@@ -860,7 +864,7 @@ export class EditorialistModal extends Modal {
 		const cause = ids.length > 0
 			? `SceneId ${ids.slice(0, 3).join(", ")}${ids.length > 3 ? ", …" : ""} matched no scene`
 			: "no scene is open to receive them";
-		return `${count} memo${count === 1 ? "" : "s"} will not be imported: ${cause}`;
+		return `${countLabel(count, this.memoNoun)} will not be imported: ${cause}`;
 	}
 
 	private collectProposedCorrections(batch: ReviewImportBatch): ReviewImportSuggestionResult[] {
@@ -1024,7 +1028,7 @@ export class EditorialistModal extends Modal {
 		for (const { memo, reason } of batch.unroutedMemos) {
 			unresolvedCard.createDiv({
 				cls: "editorialist-control-modal__item",
-				text: `${memo.routing?.sceneId ?? memo.id} • Memo not imported • ${reason}`,
+				text: `${memo.routing?.sceneId ?? memo.id} • ${this.activeWordImport() ? "Comment" : "Memo"} not imported • ${reason}`,
 			});
 		}
 	}
@@ -1084,19 +1088,19 @@ export class EditorialistModal extends Modal {
 			parts.push(`${suggestions} suggestion${suggestions === 1 ? "" : "s"}`);
 		}
 		if (memos > 0) {
-			parts.push(`${memos} memo${memos === 1 ? "" : "s"}`);
+			parts.push(countLabel(memos, this.memoNoun));
 		}
 		return parts.join(" and ");
 	}
 
 	private describeGroupMeta(group: ReviewImportNoteGroup): string {
 		if (group.suggestions.length === 0) {
-			return `${group.memos.length} memo${group.memos.length === 1 ? "" : "s"} • no line edits`;
+			return `${countLabel(group.memos.length, this.memoNoun)} • no line edits`;
 		}
 		if (group.inferredCount > 0 && group.declaredCount === 0 && group.exactInferredCount === group.suggestions.length) {
 			return `${group.exactInferredCount} exact match${group.exactInferredCount === 1 ? "" : "es"}`;
 		}
-		const memoSuffix = group.memos.length > 0 ? ` • ${group.memos.length} memo${group.memos.length === 1 ? "" : "s"}` : "";
+		const memoSuffix = group.memos.length > 0 ? ` • ${countLabel(group.memos.length, this.memoNoun)}` : "";
 		return `${group.suggestions.length} formatted revision notes • ${group.exactCount} exact • ${group.advisoryCount} advisory • ${group.mismatchCount ? `${countLabel(group.mismatchCount, "conflicting destination")} • ` : ""}${group.unresolvedCount} unresolved${memoSuffix}`;
 	}
 
@@ -1324,10 +1328,10 @@ export class EditorialistModal extends Modal {
 				details.push(`Unmatched SceneId ${unmatchedIds.length === 1 ? "id" : "ids"}: ${unmatchedIds.join(", ")}.`);
 				details.push("These ids don't exist in the active book. Most likely the AI invented them.");
 			} else {
-				details.push("The memos carry no SceneId, so they attach to the scene you are viewing — and no scene in the active book is open.");
+				details.push("The " + this.memoNoun + "s carry no SceneId, so they attach to the scene you are viewing — and no scene in the active book is open.");
 			}
 			return {
-				headline: `${memoCount} memo${memoCount === 1 ? "" : "s"} parsed, but none could be placed`,
+				headline: `${countLabel(memoCount, this.memoNoun)} parsed, but none could be placed`,
 				details,
 				hint: "Open the scene the notes are about, then import again — or have the AI add real SceneIds from 'Copy formatting instructions'.",
 			};
@@ -1431,7 +1435,7 @@ export class EditorialistModal extends Modal {
 
 	private formatUnroutedMemoSuffix(batch: ReviewImportBatch): string {
 		const count = batch.unroutedMemos.length;
-		return count > 0 ? ` · ${count} memo${count === 1 ? "" : "s"} not placed` : "";
+		return count > 0 ? ` · ${countLabel(count, "memo")} not placed` : "";
 	}
 
 	private hasAnySceneMatch(batch: ReviewImportBatch): boolean {

@@ -7,7 +7,7 @@ vi.mock("obsidian", () => import("../../tests/mocks/obsidianDom"));
 
 const NONE = { formatting: 0, headings: 0, paragraphBreaks: 0, unplacedComments: 0, unconverted: 0 };
 
-function preview(options: { skipped?: Partial<typeof NONE>; hasSceneIds?: boolean; authors?: string[]; studio?: boolean } = {}): HTMLElement {
+function preview(options: { skipped?: Partial<typeof NONE>; hasSceneIds?: boolean; authors?: string[]; studio?: boolean; commentCount?: number } = {}): HTMLElement {
 	const modal = new EditorialistModal({} as never, { noteUnitLabel: "scene" } as never);
 	const conversion = { text: "Reviewer: Morgan Lee", edits: 5, cuts: 1, memos: options.studio ? 1 : 0,
 		placements: options.studio ? [{ studioReply: { passage: "Wait.", prompt: "Studio · Question · Too soon?", reply: "I would wait." } }] : [],
@@ -20,6 +20,15 @@ function preview(options: { skipped?: Partial<typeof NONE>; hasSceneIds?: boolea
 			author: "Morgan Lee", reviewerType: "copy-editor", conversion,
 		},
 	});
+	if (options.commentCount) {
+		const n = options.commentCount;
+		Object.assign(conversion, { edits: 0, cuts: 0, memos: n });
+		Object.assign(modal, {
+			manualValidationState: "ok",
+			manualBatch: { results: [], groups: [{ isReady: true }], unroutedMemos: [],
+				summary: { totalSuggestions: 0, totalMemos: n, totalRoutedMemos: n, totalMatchedScenes: n, totalUnresolvedMatches: 0, totalExactMatches: 0 } },
+		});
+	}
 	(Reflect.get(modal, "render") as () => void).call(modal);
 	return modal.contentEl;
 }
@@ -171,4 +180,13 @@ it.each([["scene", "Preview scenes"], ["note", "Preview notes"]])("labels clipbo
 	const buttons = [...root.querySelectorAll("button")].map(button => button.textContent);
 	expect(buttons).toContain(previewLabel);
 	expect(buttons).toContain("Paste AI feedback");
+});
+
+it.each([1, 2])("uses comments for both the Word count and readiness line (%i)", count => {
+	const el = preview({ studio: true, commentCount: count });
+	const text = el.textContent!;
+	const label = count === 1 ? "1 comment" : "2 comments";
+	expect(el.querySelector(".editorialist-stat")?.textContent).toBe(label.replace(" ", ""));
+	expect(text).toContain(label + " ready");
+	expect(text).not.toMatch(/memo/i);
 });
