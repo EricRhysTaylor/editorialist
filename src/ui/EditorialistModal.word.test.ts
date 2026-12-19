@@ -7,9 +7,11 @@ vi.mock("obsidian", () => import("../../tests/mocks/obsidianDom"));
 
 const NONE = { formatting: 0, headings: 0, paragraphBreaks: 0, unplacedComments: 0, unconverted: 0 };
 
-function preview(options: { skipped?: Partial<typeof NONE>; hasSceneIds?: boolean; authors?: string[] } = {}): HTMLElement {
+function preview(options: { skipped?: Partial<typeof NONE>; hasSceneIds?: boolean; authors?: string[]; studio?: boolean } = {}): HTMLElement {
 	const modal = new EditorialistModal({} as never, { noteUnitLabel: "scene" } as never);
-	const conversion = { text: "Reviewer: Morgan Lee", edits: 5, cuts: 1, memos: 0, hasSceneIds: options.hasSceneIds ?? true, skipped: { ...NONE, ...options.skipped } };
+	const conversion = { text: "Reviewer: Morgan Lee", edits: 5, cuts: 1, memos: options.studio ? 1 : 0,
+		placements: options.studio ? [{ studioReply: { passage: "Wait.", prompt: "Studio · Question · Too soon?", reply: "I would wait." } }] : [],
+		hasSceneIds: options.hasSceneIds ?? true, skipped: { ...NONE, ...options.skipped } };
 	Object.assign(modal, {
 		clipboardState: "empty", showManualPaste: true, manualText: conversion.text,
 		wordImport: {
@@ -112,6 +114,14 @@ describe("Word import preview", () => {
 		expect(el.querySelector(".editorialist-control-modal__word-file")?.getAttribute("aria-label")).toBe("Word file: Chapters 1-12 edits.docx");
 		expect(el.querySelector(".editorialist-control-modal__section-title")?.textContent).toBe("Morgan Lee's tracked changes");
 		expect([...el.querySelectorAll(".editorialist-stat")].map((chip) => chip.textContent)).toEqual(["5edits", "1cut"]);
+	});
+
+	it("shows the author prompt and the editor reply before import", () => {
+		const el = preview({ studio: true });
+		const previewText = el.querySelector("details")?.textContent;
+		expect(previewText).toContain("Replies to your Studio notes (1)");
+		expect(previewText).toContain("Studio · Question · Too soon?");
+		expect(previewText).toContain("Morgan Lee · I would wait.");
 	});
 
 	it("offers the author picker only when the file has several authors", () => {

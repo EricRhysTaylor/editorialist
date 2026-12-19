@@ -45,6 +45,8 @@ export class ReviewDecisionIndex {
 	// canonical+legacy strings); preserves the original `filter(indexOf)` dedupe.
 	// (was ReviewRegistryService.createPersistedReviewDecisionKeys)
 	keysFor(notePath: string, suggestion: ReviewSuggestion): string[] {
+		const { studioId, batchId } = suggestion.source;
+		if (studioId && batchId) return this.studioKeys(notePath, batchId, studioId);
 		const keys: string[] = [];
 		for (const noteIdentity of this.deps.noteIdentitiesOf(notePath)) {
 			keys.push(
@@ -74,6 +76,11 @@ export class ReviewDecisionIndex {
 		}
 
 		return keys.filter((key, index) => keys.indexOf(key) === index);
+	}
+
+	// A Studio mark has a stable identity even after its review block is cleaned.
+	studioKeys(notePath: string, batchId: string, studioId: string): string[] {
+		return this.deps.noteIdentitiesOf(notePath).map(note => [note, "studio", batchId, studioId].join("::"));
 	}
 
 	// (was ReviewRegistryService.getPersistedReviewDecisionRecord)

@@ -98,6 +98,7 @@ import { ReviewStore, type GuidedSweepState } from "./state/ReviewStore";
 import { DebouncedSaver } from "./state/DebouncedSaver";
 import { TrailingDebouncer } from "./state/TrailingDebouncer";
 import { ContributorDirectory } from "./state/ContributorDirectory";
+import { createStudioBridge } from "./orchestrators/StudioBridge";
 import { EditorialismService, RESPONSES_FOLDER, WORD_FILES_FOLDER } from "./services/EditorialismService";
 import { extractEditorialismFileFromText } from "./core/EditorialismImport";
 import { migratePluginData } from "./services/PluginDataMigration";
@@ -775,7 +776,7 @@ export default class EditorialistPlugin extends Plugin {
 		await this.sessionOrchestrator.parseCurrentNote(options);
 	}
 
-	async openEditorialistModal(): Promise<void> {
+	async openEditorialistModal(wordFile?: File): Promise<void> {
 		const context = this.getActiveNoteContext();
 		const selectedText = this.getActiveEditorSelection();
 		const launchState = this.getEditorialistLaunchState(context);
@@ -795,6 +796,7 @@ export default class EditorialistPlugin extends Plugin {
 			note: noteRouteName(file, names.get(file.basename.toLowerCase()) ?? []),
 		})).sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
 		new EditorialistModal(this.app, {
+			wordFile,
 			activeBookLabel: this.registry.getActiveBookScopeInfo().label,
 			activeNoteLabel: context?.view.file?.basename,
 			currentNoteHasReviewBlock: launchState.currentNoteHasReviewBlock,
@@ -1438,6 +1440,42 @@ export default class EditorialistPlugin extends Plugin {
 	detectEditorialismInText(rawText: string): boolean {
 		return extractEditorialismFileFromText(rawText) !== null;
 	}
+
+	/** Local, versioned handoff. Writing Studio remains usable without this plugin. */
+	readonly writingStudioV1 = createStudioBridge({
+		previewWord: file => this.openEditorialistModal(file),
+		refresh: () => this.refreshActiveBookScope(),
+		scope: () => this.getActiveBookScopeInfo(),
+		paths: () => new Set(this.getManuscriptFiles().map(file => file.path)),
+		sceneId: path => this.registry.getSceneIdForNotePath(path),
+		inspect: raw => this.batchProcessor.inspectReviewBatch(raw),
+		importBatch: batch => this.batchProcessor.importReviewBatch(batch, false),
+		save: agenda => this.editorialismService.saveEditorialismFile(agenda, async () => false),
+		attribute: async author => {
+			this.reviewerDirectory.resolveContributor({ rawName: author, rawType: "author" });
+			await this.persistContributorProfilesIfNeeded();
+		},
+		redraw: () => this.refreshReviewPanel(),
+		load: path => this.loadEditorialism(path),
+		candidates: () => this.app.vault.getMarkdownFiles().filter(file =>
+			file.path.startsWith("Editorialist/") || this.app.metadataCache.getFileCache(file)?.frontmatter?.type === "editorialism"
+		).map(file => file.path),
+		decision: (path, batch, id) => this.registry.getStudioDecision(path, batch, id),
+		batchStatus: batch => this.getSweepRegistryEntry(batch)?.status,
+		suggestions: async path => {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile)) return [];
+			const text = this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
+			if (!text.includes("BatchId:")) return [];
+			return this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null)).suggestions;
+		},
+		openDirective: (path, line) => this.openEditorialismItem(path, String(line)),
+		openEdit: async (path, id) => {
+			if (!this.isManuscriptTargetPath(path)) throw new Error("Select the matching book in Editorialist.");
+			await this.app.workspace.openLinkText(path, "", true);
+			await this.openReviewSuggestion(path, id);
+		},
+	});
 
 	// True when the editorialism in pasted text is already saved and unchanged,
 	// so the launcher can show that part of a two-part paste as done.

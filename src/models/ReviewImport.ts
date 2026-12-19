@@ -158,6 +158,9 @@ export interface ReviewSweepRegistryEntry {
 	status: ReviewSweepStatus;
 	totalSuggestions: number;
 	updatedAt: number;
+	// Direct applications are inferred from prose while the block exists. Keep
+	// only their Studio IDs so the author can refresh even after cleanup.
+	studioAcceptedIds?: string[];
 	// Frozen decision counts. Live-updated while the batch's review blocks are
 	// still present in the manuscript; preserved at their last known value once
 	// the batch is cleaned (block removed or replaced) so Recent Reviews keeps

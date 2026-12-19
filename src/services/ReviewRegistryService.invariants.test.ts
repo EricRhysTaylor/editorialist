@@ -1213,3 +1213,25 @@ describe("invariant: a moved pass follows its contributor", () => {
 		expect(service.getPassAssignments()).toEqual({});
 	});
 });
+
+describe("Studio decisions after direct application", () => {
+	it("remembers an applied mark through cleanup and reload, excluding an undone application", async () => {
+		const { service } = makeService();
+		const batchId = "batch-1";
+		service.load({ sweepRegistry: { [batchId]: { batchId, status: "in_progress" } } });
+		const applied = (studioId: string) => suggestion("r1", "accepted", {
+			source: { studioId, batchId, blockIndex: 0, entryIndex: 1 },
+		});
+		const first = applied("keep"), second = applied("undo");
+		await service.syncReviewerSignalsForSession(session("n.md", [first, second]), { persist: false });
+		expect(service.getStudioDecision("n.md", batchId, "undo")).toBe("accepted");
+		second.status = "pending";
+		await service.syncReviewerSignalsForSession(session("n.md", [first, second]), { persist: false });
+		await service.updateSweepRegistry(batchId, { status: "cleaned" });
+		await service.syncReviewerSignalsForSession(session("n.md", []), { persist: false });
+		const next = makeService().service;
+		next.load(service.buildPluginData([]));
+		expect(next.getStudioDecision("n.md", batchId, "keep")).toBe("accepted");
+		expect(next.getStudioDecision("n.md", batchId, "undo")).toBeUndefined();
+	});
+});

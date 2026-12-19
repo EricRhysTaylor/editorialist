@@ -628,6 +628,14 @@ export class ReviewRegistryService {
 	// guess. The cost is that a batch whose repair was partial under-reports
 	// its unstamped remainder; that is the conservative side, and the mixed
 	// case is pinned by test so the choice cannot drift silently.
+	getStudioDecision(notePath: string, batchId: string, studioId: string) {
+		for (const key of this.decisionIndex.studioKeys(notePath, batchId, studioId)) {
+			const record = this.reviewDecisionIndex[key];
+			if (record?.sessionId === batchId) return record.status;
+		}
+		return this.sweepRegistry[batchId]?.studioAcceptedIds?.includes(studioId) ? "accepted" : undefined;
+	}
+
 	getBatchDecisionStats(batchId: string): BatchDecisionStats {
 		const entry = this.getSweepRegistryEntry(batchId);
 		const exactStatuses = Object.values(this.reviewerSignalIndex)
@@ -776,7 +784,21 @@ export class ReviewRegistryService {
 			{ sessionId: options?.sessionId, sessionStartedAt: options?.sessionStartedAt },
 		);
 
-		if (didChange) {
+		// Unlike reject/defer/rewrite, applying a change intentionally clears its
+		// override. Mirror the live result without forcing acceptance on undo.
+		let studioChanged = false;
+		for (const suggestion of session.suggestions) {
+			const { batchId, studioId } = suggestion.source;
+			if (!batchId || !studioId) continue;
+			const entry = this.sweepRegistry[batchId];
+			if (!entry || entry.status === "cleaned") continue;
+			const ids = entry.studioAcceptedIds ?? [];
+			const accepted = suggestion.status === "accepted";
+			if (ids.includes(studioId) === accepted) continue;
+			entry.studioAcceptedIds = accepted ? [...ids, studioId] : ids.filter(id => id !== studioId);
+			studioChanged = true;
+		}
+		if (didChange || studioChanged) {
 			this.reviewerSignalIndex = nextIndex;
 			if (options?.persist !== false) {
 				await this.persistData();
