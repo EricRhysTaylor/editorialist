@@ -1,4 +1,4 @@
-import { stripAllReviewBlocks } from "./ReviewBlockFormat";
+import { noteContainsReviewBlock, REVIEW_BLOCK_FENCE, stripAllReviewBlocks } from "./ReviewBlockFormat";
 import type { ReviewTemplateContext } from "./ReviewTemplate";
 
 export interface ReviewSource {
@@ -34,8 +34,9 @@ function extractProse(raw: string, passage: boolean) {
 		return "";
 	})
 		.replace(/!\[\[[^\]\n]*\]\]/g, "")
-		.replace(/^ *(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?^ *\1[ \t]*$/gm, () => {
-			omittedBlocks++;
+		.replace(/^ *(\x60{3,}|~{3,})([^\n]*)\n[\s\S]*?^ *\1[ \t]*$/gm, (block: string, _fence, language: string) => {
+			// Older reviews can also be wrapped in an unlabelled Markdown fence.
+			if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !noteContainsReviewBlock(block)) omittedBlocks++;
 			return "";
 		});
 	text = stripAllReviewBlocks(text).text;
