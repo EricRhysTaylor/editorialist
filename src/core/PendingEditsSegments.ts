@@ -1,3 +1,4 @@
+import { inquirySource } from "./PendingEditDisplay";
 import { saveOpenEditors } from "../services/SaveOpenEditors";
 import type { App, TFile } from "obsidian";
 import type {
@@ -7,69 +8,12 @@ import type {
 
 export const PENDING_EDITS_FRONTMATTER_KEY = "Pending Edits";
 
-const INQUIRY_LINE_TOKEN = "[[Inquiry Brief —";
-
 export function isInquiryLine(line: string): boolean {
-	return line.includes(INQUIRY_LINE_TOKEN);
+	return Boolean(inquirySource(line));
 }
 
-export interface PendingEditDisplay {
-	mutedPrefix?: string;
-	actionText: string;
-}
-
-/**
- * Extract the wiki-link target (note name) from an Inquiry-line segment.
- * Returns the bare note name (e.g. `Inquiry Brief — Pay4: Premature Resolution Apr 15 2026 @ 3.36pm`)
- * or null when the segment is not an Inquiry line or the link is malformed.
- */
 export function extractInquiryBriefLinkTarget(segment: PendingEditSegment): string | null {
-	if (segment.kind !== "inquiry") {
-		return null;
-	}
-	const match = segment.text.match(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/);
-	if (!match) {
-		return null;
-	}
-	const target = match[1]?.trim();
-	return target && target.length > 0 ? target : null;
-}
-
-/**
- * Split an Inquiry-line segment for display so the wiki-link prefix renders muted
- * and the author's eye locks onto the actual revision action.
- *
- * Inquiry format: `[[Inquiry Brief — <title>|Briefing]] — <action text>`
- *   → mutedPrefix: `[[Inquiry Brief — <title>|Briefing]] — `
- *   → actionText:  `<action text>`
- *
- * Human segments keep the full text as actionText with no prefix.
- */
-export function formatPendingEditForDisplay(segment: PendingEditSegment): PendingEditDisplay {
-	if (segment.kind !== "inquiry") {
-		return { actionText: segment.text };
-	}
-
-	const text = segment.text;
-	const linkClose = text.indexOf("]]");
-	if (linkClose === -1) {
-		return { actionText: text };
-	}
-
-	const afterLink = text.slice(linkClose + 2);
-	const separatorMatch = afterLink.match(/^\s*(?:—|--)\s*/);
-	if (!separatorMatch) {
-		return { actionText: text };
-	}
-
-	const prefixEnd = linkClose + 2 + separatorMatch[0].length;
-	const mutedPrefix = text.slice(0, prefixEnd);
-	const actionText = text.slice(prefixEnd).trim();
-	if (!actionText) {
-		return { actionText: text };
-	}
-
-	return { mutedPrefix, actionText };
+	return segment.kind === "inquiry" ? inquirySource(segment.text)?.target ?? null : null;
 }
 
 export function splitFieldLines(raw: string): string[] {

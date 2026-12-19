@@ -9,7 +9,7 @@ import type { WorkCandidate } from "./RevisionPlan";
 
 export function pendingWork(session: PendingEditsSession): WorkCandidate[] {
 	return session.scenes.flatMap((scene) => splitFieldLines(scene.rawField).filter((line) => line.trim()).map((line) => ({
-		kind: "pending", path: scene.scenePath, locator: line.trim(), title: pendingWorkTitle(line), detail: scene.sceneTitle, complete: false, deferred: false,
+		kind: "pending", path: scene.scenePath, locator: line.trim(), title: pendingWorkTitle(line, scene.sceneTitle), detail: scene.sceneTitle, complete: false, deferred: false,
 	})));
 }
 export function directiveWork(document: Editorialism, params: EffortParams): WorkCandidate[] {

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
+import { ContributorDirectory } from "../state/ContributorDirectory";
 import type { ContributorProfile } from "../models/ContributorProfile";
 import { openContributorStrengthsModal } from "./ContributorStrengthsModal";
 
@@ -24,7 +25,7 @@ describe("Edit contributor", () => {
 		name.value = "  Morgan  ";
 		name.dispatchEvent(new Event("input"));
 		save.click();
-		expect(await result).toEqual({ displayName: "Morgan", reviewerType: "sensitivity-reader", roles: ["sensitivity-reader"], avatar: "person", strengths: ["tone"] });
+		expect(await result).toEqual({ displayName: "Morgan", reviewerType: "sensitivity-reader", roles: undefined, avatar: "person", strengths: ["tone"] });
 	});
 
 	it("saves the role, automatic avatar and multiple strengths together", async () => {
@@ -57,4 +58,16 @@ describe("Edit contributor", () => {
 		document.querySelector<HTMLButtonElement>(".editorialist-dialog__footer button.mod-cta")!.click();
 		expect(await result).toMatchObject({ roles: ["line-editor", "sensitivity-reader"], reviewerType: "sensitivity-reader", strengths: ["tone"] });
 	});
+});
+
+it("leaves the role inferred after saving unchanged, so a later pass can refine it", async () => {
+	const directory = new ContributorDirectory();
+	directory.resolveContributor({ rawName: "Morgan Lee", rawType: "editor" });
+	const original = directory.getProfiles()[0]!;
+	const result = openContributorStrengthsModal({} as App, { profile: original });
+	document.querySelector<HTMLButtonElement>(".editorialist-dialog__footer button.mod-cta")!.click();
+	directory.updateProfile(original.id, (await result)!);
+	expect(directory.getProfiles()[0]?.roles).toBeUndefined();
+	directory.resolveContributor({ rawName: "Morgan Lee", rawType: "developmental-editor" });
+	expect(directory.getProfiles()[0]?.reviewerType).toBe("developmental-editor");
 });

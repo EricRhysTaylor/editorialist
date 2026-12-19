@@ -168,6 +168,8 @@ Editorialisms stay standalone when you import or update them, even if the review
 
 A source can belong to one delivery. To move it, unlink it from its current delivery first. Deliveries show checklist progress per file and suggestion decisions per batch; batch memos do not have completion decisions. Missing linked sources remain visible as unavailable.
 
+The reviewer filter uses the reviewer named in the file. If the file has no reviewer, it appears under **Unattributed**. A different reviewer on a linked delivery appears separately under **Delivery reviewer**.
+
 The list shows the creation date when known. Only linked files show delivery details. The list sorts by receipt date when available, then by creation date, with undated files last. Hover over the dates to see when a file was last modified.
 
 Revision-plan Available work can also be filtered by delivery. Linked items show the delivery's return deadline. A planned task scheduled after that deadline displays a warning. Delivery deadlines do not change the book-level deadline, your daily capacity, or scheduled work dates.

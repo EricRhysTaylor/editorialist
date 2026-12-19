@@ -1,8 +1,8 @@
+import { pendingEditAction, pendingEditLabel } from "./PendingEditDisplay";
 import { describe, expect, it } from "vitest";
 import {
 	computeFieldAfterDrain,
 	extractInquiryBriefLinkTarget,
-	formatPendingEditForDisplay,
 	isInquiryLine,
 	parsePendingEditsField,
 	hasPendingEdits,
@@ -157,43 +157,31 @@ describe("computeFieldAfterDrain", () => {
 	});
 });
 
-describe("formatPendingEditForDisplay", () => {
-	const path = "Book/Scene-01.md";
-	const title = "Scene 01";
-	const order = 1;
-
-	it("returns human segment text as-is with no prefix", () => {
-		const [segment] = parsePendingEditsField(path, title, order, "Tighten the opening paragraph.");
-		const display = formatPendingEditForDisplay(segment!);
-		expect(display.mutedPrefix).toBeUndefined();
-		expect(display.actionText).toBe("Tighten the opening paragraph.");
+describe("pending edit labels", () => {
+	it.each([
+		["[[Inquiry Brief — Continuity|Briefing]] — S4 — Check [[3 First Ball]].", "Check 3 First Ball."],
+		['"[[IB-261216-0930|Dec 16]]" S4 Compare [[Book/3 First Ball|the ball]].', "Compare the ball."],
+		["[[IB-261216-0930-A]] S3 contradicts this scene", "S3 contradicts this scene"],
+		["[[Inquiry Brief — Timing]] — Scene 4 — Tighten", "Tighten"],
+		["[[Inquiry Brief — Timing]] — ", "Review the brief"],
+	])("shows a short source and keeps the instruction for %s", (raw, action) => {
+		expect(pendingEditAction(raw, "4 Jane")).toBe(action);
+		expect(pendingEditLabel(raw, "4 Jane")).toBe("Inquiry · " + action);
 	});
-
-	it("splits an Inquiry line into muted wiki-link prefix + action text", () => {
-		const field = "[[Inquiry Brief — Pay4: Premature Resolution Apr 15 2026 @ 3.36pm|Briefing]] — Revise Trisan's first conscious post-crisis contact with 'her'.";
-		const segments = parsePendingEditsField(path, title, order, field);
-		const inquirySegment = segments[0]!;
-		const display = formatPendingEditForDisplay(inquirySegment);
-		expect(display.mutedPrefix).toBe("[[Inquiry Brief — Pay4: Premature Resolution Apr 15 2026 @ 3.36pm|Briefing]] — ");
-		expect(display.actionText).toBe("Revise Trisan's first conscious post-crisis contact with 'her'.");
+	it("keeps human content, including links later in a sentence and unfinished markup", () => {
+		expect(pendingEditLabel("See [[IB-261216-0930|the brief]] first")).toBe("See the brief first");
+		expect(pendingEditLabel("[[3 First Ball]] sets the tone.")).toBe("3 First Ball sets the tone.");
+		expect(pendingEditLabel("[[Inquiry Brief — incomplete")).toBe("[[Inquiry Brief — incomplete");
 	});
-
-	it("falls back to full text when Inquiry line is malformed (no ]] separator)", () => {
-		const field = "[[Inquiry Brief — malformed without closing";
-		const segments = parsePendingEditsField(path, title, order, field);
-		const segment = segments[0]!;
-		const display = formatPendingEditForDisplay(segment);
-		expect(display.mutedPrefix).toBeUndefined();
-		expect(display.actionText).toBe(field);
-	});
-
-	it("falls back when action text is missing after separator", () => {
-		const field = "[[Inquiry Brief — abc|Briefing]] — ";
-		const segments = parsePendingEditsField(path, title, order, field);
-		const segment = segments[0]!;
-		const display = formatPendingEditForDisplay(segment);
-		expect(display.mutedPrefix).toBeUndefined();
-		expect(display.actionText).toBe(field);
+	it("keeps newer Inquiry IDs independent when completing a human note or another brief", () => {
+		const brief = "[[IB-261216-0930|Dec 16]] S4 Check the dance.";
+		const other = "[[Inquiry Brief — Continuity|Briefing]] — Check timing.";
+		const raw = ["Check names.", brief, other].join("\n");
+		const segments = parsePendingEditsField("Book/4 Jane.md", "4 Jane", 4, raw);
+		expect(segments.map(s => s.kind)).toEqual(["human", "inquiry", "inquiry"]);
+		expect(extractInquiryBriefLinkTarget(segments[1]!)).toBe("IB-261216-0930");
+		expect(computeFieldAfterDrain(raw, segments[0]!).nextValue).toBe(brief + "\n" + other);
+		expect(computeFieldAfterDrain(raw, segments[1]!).nextValue).toBe("Check names.\n" + other);
 	});
 });
 

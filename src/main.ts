@@ -806,7 +806,7 @@ export default class EditorialistPlugin extends Plugin {
 			noteUnitLabel: launchState.noteUnitLabel,
 			reviewSources: {
 				sources, selectedText, currentPath: context?.filePath, signal: this.reviewLifetime.signal,
-				allowManuscript: Boolean(scope.sourceFolder),
+				scope: scope.sourceFolder ? (scope.structured ? "book" : "folder") : "individual",
 				read: async source => {
 					const file = this.app.vault.getFileByPath(source.path);
 					if (!file || manuscriptScopeKey(this.getActiveBookScopeInfo()) !== key
@@ -1298,7 +1298,8 @@ export default class EditorialistPlugin extends Plugin {
 			candidate.due = delivery.due;
 			// An Editorialism's detail already names its reviewer; show each part once.
 			const parts = candidate.detail.split(" · ");
-			const added = [...deliveryCaption(delivery).split(" · "), delivery.due ? `Due ${planDayLabel(delivery.due)}` : ""].filter((part) => part && !parts.includes(part));
+			const caption = candidate.kind === "directive" ? "Linked delivery · " + delivery.title : deliveryCaption(delivery);
+			const added = [...caption.split(" · "), delivery.due ? `Due ${planDayLabel(delivery.due)}` : ""].filter((part) => part && !parts.includes(part));
 			candidate.detail = [...parts, ...added].join(" · ");
 		}
 		return { candidates, warnings, held };

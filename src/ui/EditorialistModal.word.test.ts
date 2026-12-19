@@ -140,7 +140,7 @@ describe("Word import preview", () => {
 it.each(["clipboardBatch", "clipboardEditorialism"])("keeps preparation available with %s present", key => {
 	const source = { path: "A.md", title: "A", note: "A" };
 	const modal = new EditorialistModal({} as never, {
-		reviewSources: { sources: [source], currentPath: source.path, allowManuscript: true },
+		reviewSources: { sources: [source], currentPath: source.path, scope: "book" },
 	} as never);
 	Object.assign(modal, { [key]: {} });
 	const root = document.body.createDiv();
