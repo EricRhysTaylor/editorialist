@@ -1472,8 +1472,7 @@ export default class EditorialistPlugin extends Plugin {
 		openDirective: (path, line) => this.openEditorialismItem(path, String(line)),
 		openEdit: async (path, id) => {
 			if (!this.isManuscriptTargetPath(path)) throw new Error("Select the matching book in Editorialist.");
-			await this.app.workspace.openLinkText(path, "", true);
-			await this.openReviewSuggestion(path, id);
+			await this.openReviewSuggestion(path, id, "studio");
 		},
 	});
 
@@ -3841,8 +3840,20 @@ export default class EditorialistPlugin extends Plugin {
 		await this.app.workspace.openLinkText(notePath, "", false);
 	}
 
-	async startOrResumeReviewForNote(notePath: string): Promise<void> {
-		await this.openSceneNote(notePath);
+	async startOrResumeReviewForNote(notePath: string, origin?: "studio"): Promise<void> {
+		if (origin === "studio") {
+			// Preserve the Studio tab. A deferred Markdown leaf also has a file in its saved state.
+			const workspace = this.app.workspace;
+			const existing = workspace.getLeavesOfType("markdown").find(leaf => leaf.getViewState().state?.file === notePath);
+			if (existing) {
+				await workspace.revealLeaf(existing);
+				workspace.setActiveLeaf(existing, { focus: true });
+			} else {
+				await workspace.openLinkText(notePath, "", true);
+			}
+		} else {
+			await this.openSceneNote(notePath);
+		}
 		const context =
 			this.getNoteContextByPath(notePath) ??
 			(this.getActiveNoteContext()?.filePath === notePath ? this.getActiveNoteContext() : null);
@@ -3856,8 +3867,8 @@ export default class EditorialistPlugin extends Plugin {
 
 	// Opens a scene's review and selects one edit in it. Ids are fixed by the
 	// edit's place in the review block, so they survive the session rebuild.
-	async openReviewSuggestion(notePath: string, suggestionId: string): Promise<void> {
-		await this.startOrResumeReviewForNote(notePath);
+	async openReviewSuggestion(notePath: string, suggestionId: string, origin?: "studio"): Promise<void> {
+		await this.startOrResumeReviewForNote(notePath, origin);
 		const session = this.getCurrentReviewSession();
 		if (session?.notePath !== notePath || !session.suggestions.some((suggestion) => suggestion.id === suggestionId)) {
 			new Notice("That edit is no longer in this scene's review.");

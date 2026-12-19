@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createReviewBlock } from "./ReviewBlockFormat";
 import { buildReviewFile, reviewProse, type ReviewSource } from "./ReviewFile";
 import { buildReviewTemplate } from "./ReviewTemplate";
 
@@ -16,6 +17,7 @@ describe("Review file", () => {
 		expect(file.name).toBe("A-B — Review.md");
 		expect(file.content).toBe("## 2 Arrival\n\nSceneId: scn_second\n\nFirst sentence.\n\nSecond sentence.\n\n## Return\n\nNote: Novel/Return\n\nFinal words.\n");
 		expect(file.words).toBe(6);
+		expect(file.omittedBlocks).toBe(0);
 		const prompt = buildReviewTemplate(undefined, file.context);
 		expect(prompt).toContain("- scn_second — 2 Arrival");
 		expect(prompt).toContain("- Novel/Return");
@@ -54,5 +56,14 @@ it.each(["---\nprivate", "Opening.\n~~~\nLetter.", "100%% sure.\nEnding.", "Star
 it("counts omitted fences across scenes without exporting private blocks", async () => {
 	const file = await buildReviewFile("Novel", [chapter, note], async s => s === chapter ? text : "Start\n~~~\nLetter\n~~~\nEnd");
 	expect(file.content).not.toContain("Letter");
-	expect(file.omittedBlocks).toBe(2);
+	expect(file.omittedBlocks).toBe(1);
+});
+
+it("counts an author's fence once among multiple generated review blocks", async () => {
+	const review = createReviewBlock("Reviewer: June\nReviewerType: author\n\n=== CUT ===\nTarget: Passage\nWhy: Private");
+	const raw = [review.replace("editorialist-review", ""), "Opening.", "\x60\x60\x60text", "Letter", "\x60\x60\x60", review, "Ending."].join("\n");
+	const file = await buildReviewFile("Novel", [chapter], async () => raw);
+	expect(file.omittedBlocks).toBe(1);
+	expect(file.content).toContain("Ending.");
+	expect(file.content).not.toMatch(/Letter|Private/);
 });

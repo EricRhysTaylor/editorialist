@@ -2,7 +2,7 @@ import type { App } from "obsidian";
 import { ImportEngine } from "./ImportEngine";
 import { MatchEngine } from "./MatchEngine";
 import { createMockApp } from "../../tests/mocks/vault";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ContributorDirectory } from "../state/ContributorDirectory";
 import { SuggestionParser } from "./SuggestionParser";
 import { parseEditorialism } from "./EditorialismParser";
@@ -14,8 +14,20 @@ const item: StudioItem = { id: "b515e8ae-8e71-428c-a053-a0417cfcbe70", sceneId: 
 const pass = { author: "June", title: "First pass", folder: "Book", items: [item] };
 
 describe("Writing Studio handoff", () => {
+	it("uses the same local instant for the file title and creation date", () => {
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(new Date(2026, 11, 19, 20, 3, 7));
+			const agenda = studioAgenda(pass, "Book", [item]);
+			expect(agenda.title).toBe("First pass · 2026-12-19 20.03.07");
+			expect(agenda.content).toContain("created: 2026-12-19\n");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("preserves a question's link through a directive decision", () => {
-		const agenda = studioAgenda(pass, "Book", [item], "pass");
+		const agenda = studioAgenda(pass, "Book", [item]);
 		const doc = parseEditorialism("agenda.md", agenda.content.replace("- [ ]", "- [x]"));
 		const directive = findDirective(doc, item);
 		expect(directive?.status).toBe("done");
