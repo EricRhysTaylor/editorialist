@@ -57,6 +57,22 @@ async function answer(replyFor: Parameters<typeof writeWordReplies>[1]["replyFor
 }
 
 describe("writeWordReplies", () => {
+	it("places a Studio answer on the root range while replying to the editor's child comment", async () => {
+		const bytes = docx({
+			"[Content_Types].xml": CONTENT_TYPES,
+			"word/_rels/document.xml.rels": RELS,
+			"word/document.xml": DOCUMENT,
+			"word/comments.xml": COMMENTS.replace("Who is awake here?", "Studio · Question · Who is awake here?")
+				.replace("</w:comments>", `<w:comment w:id="2" w:author="${ED}"><w:p w14:paraId="0B000003">${run("Everyone.")}</w:p></w:comment></w:comments>`),
+			"word/commentsExtended.xml": '<w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"><w15:commentEx w15:paraId="0B000003" w15:paraIdParent="0A000002"/></w15:commentsEx>',
+		});
+		const result = await writeWordReplies(bytes, { editor: ED, author: AUTHOR, date: new Date(),
+			replyFor: placement => placement.studioReply ? "I will clarify." : null });
+		expect(result.placed).toBe(1);
+		const saved = await readWordDocument(result.bytes);
+		expect(saved.comments.get("3")).toMatchObject({ parentId: "2", text: "I will clarify." });
+		expect(all(saved.body, "commentRangeStart").some(node => attribute(node, "id") === "3")).toBe(true);
+	});
 	it("threads a reply under the editor's comment, a reason under an explained change, and comments on an unexplained one", async () => {
 		const result = await answer((placement) => {
 			if (placement.operation === "memo") return "Everyone; I'll make that clearer.";

@@ -73,7 +73,8 @@ export async function writeWordReplies(
 	const idsRoot = read(IDS_PART);
 	const extensibleRoot = read(EXTENSIBLE_PART);
 
-	const conversion = convertWordTrackedChanges({ body, comments: readWordComments(commentsRoot, extendedRoot) }, { author: options.editor, reviewerType: "copy-editor" });
+	const comments = readWordComments(commentsRoot, extendedRoot);
+	const conversion = convertWordTrackedChanges({ body, comments }, { author: options.editor, reviewerType: "copy-editor" });
 	const parents = parentMap(documentRoot);
 	const commentElements = new Map(findAll(commentsElement, "comment").map((comment) => [attribute(comment, "id") ?? "", comment]));
 	const usedParaIds = new Set([documentRoot, commentsRoot].flatMap((root) => findAll(root, "p")).map((paragraph) => attribute(paragraph, "paraId")).filter((id): id is string => Boolean(id)));
@@ -126,12 +127,25 @@ export async function writeWordReplies(
 	// paragraph id and shows it on the same passage.
 	const reply = (parentId: string, text: string): boolean => {
 		if (!commentElements.has(parentId)) return false;
-		const reference = findAll(body, "commentReference").find((element) => attribute(element, "id") === parentId);
+		// A nested reply may have no reference of its own. Walk only verified
+		// parent links for the range, keeping the actual editor as the parent.
+		let anchor = parentId;
+		const seen = new Set<string>();
+		const references = findAll(body, "commentReference");
+		let reference: XmlElement | undefined;
+		while (!seen.has(anchor)) {
+			seen.add(anchor);
+			reference = references.find(element => attribute(element, "id") === anchor);
+			if (reference) break;
+			const ancestor = comments.get(anchor)?.parentId;
+			if (!ancestor) return false;
+			anchor = ancestor;
+		}
 		const referenceRunElement = reference && parents.get(reference);
 		if (!referenceRunElement) return false;
 		const id = addComment(text, parentId);
-		const start = findAll(body, "commentRangeStart").find((element) => attribute(element, "id") === parentId);
-		const end = findAll(body, "commentRangeEnd").find((element) => attribute(element, "id") === parentId);
+		const start = findAll(body, "commentRangeStart").find((element) => attribute(element, "id") === anchor);
+		const end = findAll(body, "commentRangeEnd").find((element) => attribute(element, "id") === anchor);
 		if (start) insertAfter(parents, start, marker("commentRangeStart", id));
 		if (end) insertAfter(parents, end, marker("commentRangeEnd", id));
 		insertAfter(parents, referenceRunElement, referenceRun(id));
