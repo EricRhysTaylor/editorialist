@@ -48,6 +48,7 @@ export interface ClipboardReviewBatch {
 }
 
 export interface EditorialistModalOptions {
+	wordFile?: File;
 	activeBookLabel?: string | null;
 	activeNoteLabel?: string;
 	currentNoteHasReviewBlock: boolean;
@@ -169,7 +170,10 @@ export class EditorialistModal extends Modal {
 
 	onOpen(): void {
 		this.modalEl.addClass("editorialist-control-modal");
-		void this.detectClipboardBatch();
+		if (this.options.wordFile) {
+			this.clipboardState = "empty";
+			void this.loadWordFile(this.options.wordFile);
+		} else void this.detectClipboardBatch();
 		this.render();
 	}
 
@@ -511,7 +515,7 @@ export class EditorialistModal extends Modal {
 			const authors = listWordAuthors(document);
 			const first = authors[0];
 			if (!first) {
-				new Notice(`${file.name} has no tracked changes or comments.`);
+				new Notice(document.comments.size ? "This copy has only your Studio notes. Choose the Word file your editor returned with replies." : `${file.name} has no tracked changes or comments.`);
 				return;
 			}
 			const reviewerType = "copy-editor";
@@ -553,7 +557,8 @@ export class EditorialistModal extends Modal {
 		setHoverLabel(file, `Word file: ${word.fileName}`);
 		setIcon(file.createSpan({ cls: "editorialist-control-modal__word-file-icon" }), "file-text");
 		file.createSpan({ cls: "editorialist-control-modal__word-file-name", text: word.fileName });
-		parent.createDiv({ cls: "editorialist-control-modal__section-title", text: `${name}'s tracked changes` });
+		const replies = conversion.placements.flatMap(item => item.studioReply ? [item.studioReply] : []);
+		parent.createDiv({ cls: "editorialist-control-modal__section-title", text: replies.length ? `${name}’s feedback` : `${name}'s tracked changes` });
 		const counts: Array<[number, string]> = [[conversion.edits, "edit"], [conversion.cuts, "cut"], [conversion.memos, "comment"]];
 		if (counts.some(([count]) => count > 0)) {
 			const stats = parent.createDiv({ cls: "editorialist-stats" });
@@ -567,7 +572,7 @@ export class EditorialistModal extends Modal {
 		parent.createDiv({
 			cls: "editorialist-control-modal__section-copy",
 			text: counts.some(([count]) => count > 0)
-				? "Nothing in your manuscript changes until you accept each one."
+				? replies.length ? "Replies arrive as comments in the matching scenes. Your Studio marks stay open. You decide which edits to apply." : "Nothing in your manuscript changes until you accept each one."
 				: `Nothing by ${name} could be brought in.`,
 		});
 
@@ -592,6 +597,19 @@ export class EditorialistModal extends Modal {
 			word.reviewerType = value;
 			this.showWordConversion();
 		});
+
+		if (replies.length) {
+			const details = parent.createEl("details", { cls: "editorialist-control-modal__word-notes" });
+			details.open = replies.length <= 3;
+			details.createEl("summary", { text: `Replies to your Studio notes (${replies.length})` });
+			for (const item of replies) {
+				const row = details.createDiv({ cls: "editorialist-control-modal__word-callout" });
+				const text = row.createDiv();
+				if (item.passage) text.createDiv({ text: `“${item.passage}”` });
+				text.createDiv({ text: item.prompt });
+				text.createDiv({ cls: "editorialist-control-modal__word-callout-title", text: `${name} · ${item.reply}` });
+			}
+		}
 
 		const { skipped } = conversion;
 		// Editor's words that did not come in: the author must read them in Word.

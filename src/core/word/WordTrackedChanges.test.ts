@@ -368,3 +368,30 @@ describe("readWordDocument", () => {
 		await expect(readWordDocument(new TextEncoder().encode("plain text"))).rejects.toThrow("This isn't a Word document");
 	});
 });
+
+describe("Writing Studio Word replies", () => {
+	const prompt = "Studio · Question · Is this too soon?";
+	function returned(withScene = true) {
+		return zip({
+			"word/document.xml": body(heading(withScene ? "Scene 2 · scn_deadbeef" : "Scene 2"), para('<w:commentRangeStart w:id="9"/>', run("Come here."), '<w:commentRangeEnd w:id="9"/>')),
+			"word/comments.xml": `<w:comments><w:comment w:id="4" w:author="${ED}"><w:p w14:paraId="00000ABA">${run("Wait until morning.")}</w:p></w:comment><w:comment w:id="9" w:author="${AUTHOR}"><w:p w14:paraId="00000001">${run(prompt)}</w:p><w:p w14:paraId="00000002">${run("In this scene?")}</w:p></w:comment></w:comments>`,
+			"word/commentsExtended.xml": '<w15:commentsEx><w15:commentEx w15:paraId="00000aba" w15:paraIdParent="00000002"/></w15:commentsEx>',
+		});
+	}
+	it("pairs a range-less reply with the author prompt and passage, without importing the prompt", async () => {
+		const doc = await readWordDocument(returned());
+		expect(listWordAuthors(doc)).toEqual([{ name: ED, changes: 0, comments: 1 }]);
+		expect(convert(doc, AUTHOR).memos).toBe(0);
+		const result = convert(doc);
+		expect(result.memos).toBe(1);
+		expect(result.text).toContain("SceneId: scn_deadbeef");
+		expect(result.text).toContain("On “Come here.”: " + prompt + " In this scene? — Reply: Wait until morning.");
+		expect(result.placements[0]?.commentIds).toEqual(["4"]);
+		expect(result.placements[0]?.studioReply).toEqual({ prompt: prompt + " In this scene?", reply: "Wait until morning.", passage: "Come here." });
+	});
+	it("does not broadcast a reply when its scene is unknown", async () => {
+		const result = convert(await readWordDocument(returned(false)));
+		expect(result.memos).toBe(0);
+		expect(result.skipped.unplacedComments).toBe(1);
+	});
+});

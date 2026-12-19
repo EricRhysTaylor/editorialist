@@ -26,6 +26,7 @@ function fixture() {
 	const events: string[] = [];
 	const receipts: StudioReceipt[] = [];
 	const host: StudioHost = {
+		previewWord: async () => { events.push("preview"); },
 		refresh: async () => {}, scope: () => ({ label: "Book", sourceFolder: "Book" }),
 		paths: () => new Set([edit.path]), sceneId: () => edit.sceneId,
 		inspect: raw => engine.inspectBatch(raw),
@@ -43,6 +44,14 @@ function fixture() {
 }
 
 describe("Writing Studio bridge", () => {
+	it("checks the active book before previewing a returned file without importing it", async () => {
+		const { events, bridge } = fixture();
+		const file = new File([], "Return.docx");
+		await expect(bridge.importWord("Elsewhere", file)).rejects.toThrow(/same book/);
+		expect(events).toEqual([]);
+		await bridge.importWord("Book/", file);
+		expect(events).toEqual(["preview"]);
+	});
 	it("validates before writing either destination and reports cancellation", async () => {
 		const { host, bridge, events, linked } = fixture();
 		await expect(bridge.send({ ...pass, folder: "Other" }, linked)).rejects.toThrow(/same book/);

@@ -73,7 +73,7 @@ export async function writeWordReplies(
 	const idsRoot = read(IDS_PART);
 	const extensibleRoot = read(EXTENSIBLE_PART);
 
-	const conversion = convertWordTrackedChanges({ body, comments: readWordComments(commentsRoot) }, { author: options.editor, reviewerType: "copy-editor" });
+	const conversion = convertWordTrackedChanges({ body, comments: readWordComments(commentsRoot, extendedRoot) }, { author: options.editor, reviewerType: "copy-editor" });
 	const parents = parentMap(documentRoot);
 	const commentElements = new Map(findAll(commentsElement, "comment").map((comment) => [attribute(comment, "id") ?? "", comment]));
 	const usedParaIds = new Set([documentRoot, commentsRoot].flatMap((root) => findAll(root, "p")).map((paragraph) => attribute(paragraph, "paraId")).filter((id): id is string => Boolean(id)));

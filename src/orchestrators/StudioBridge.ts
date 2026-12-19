@@ -4,6 +4,7 @@ import type { ReviewImportBatch } from "../models/ReviewImport";
 import type { ReviewSuggestion } from "../models/ReviewSuggestion";
 
 export interface StudioHost {
+	previewWord(file: File): Promise<void>;
 	refresh(): Promise<void>;
 	scope(): { label: string | null; sourceFolder: string | null };
 	paths(): Set<string>;
@@ -55,6 +56,13 @@ function sceneReader(host: StudioHost) {
 
 export function createStudioBridge(host: StudioHost): StudioBridge {
 	return {
+		importWord: async (folder, file) => {
+			await host.refresh();
+			if (!folder || host.scope().sourceFolder?.replace(/\/$/, "") !== folder.replace(/\/$/, "")) {
+				throw new Error("Select the same book in Writing Studio and Editorialist before importing replies.");
+			}
+			await host.previewWord(file);
+		},
 		isCleaned: receipt => receipt.type === "batch" && host.batchStatus(receipt.key) === "cleaned",
 		send: async (pass, linked) => {
 			await host.refresh();

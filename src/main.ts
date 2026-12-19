@@ -776,7 +776,7 @@ export default class EditorialistPlugin extends Plugin {
 		await this.sessionOrchestrator.parseCurrentNote(options);
 	}
 
-	async openEditorialistModal(): Promise<void> {
+	async openEditorialistModal(wordFile?: File): Promise<void> {
 		const context = this.getActiveNoteContext();
 		const selectedText = this.getActiveEditorSelection();
 		const launchState = this.getEditorialistLaunchState(context);
@@ -796,6 +796,7 @@ export default class EditorialistPlugin extends Plugin {
 			note: noteRouteName(file, names.get(file.basename.toLowerCase()) ?? []),
 		})).sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
 		new EditorialistModal(this.app, {
+			wordFile,
 			activeBookLabel: this.registry.getActiveBookScopeInfo().label,
 			activeNoteLabel: context?.view.file?.basename,
 			currentNoteHasReviewBlock: launchState.currentNoteHasReviewBlock,
@@ -1441,6 +1442,7 @@ export default class EditorialistPlugin extends Plugin {
 
 	/** Local, versioned handoff. Writing Studio remains usable without this plugin. */
 	readonly writingStudioV1 = createStudioBridge({
+		previewWord: file => this.openEditorialistModal(file),
 		refresh: () => this.refreshActiveBookScope(),
 		scope: () => this.getActiveBookScopeInfo(),
 		paths: () => new Set(this.getManuscriptFiles().map(file => file.path)),

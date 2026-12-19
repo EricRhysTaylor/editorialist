@@ -14,6 +14,7 @@ import { NotAZipError, readZipEntries, ZipLimitError } from "./Zip";
 import { attribute, childElements, firstChild, localName, parseXml, type XmlElement } from "./Xml";
 
 export interface WordComment {
+	parentId?: string;
 	author: string;
 	text: string;
 }
@@ -55,6 +56,7 @@ export interface WordConversion {
 // cut with its tracked changes and the editor's comments on them, or a
 // comment imported as a memo, whose original is the memo's text.
 export interface WordPlacement {
+	studioReply?: { prompt: string; reply: string; passage: string };
 	operation: "edit" | "cut" | "memo";
 	// The scene heading it sits under, when the document has them.
 	sceneId?: string;
@@ -65,6 +67,7 @@ export interface WordPlacement {
 }
 
 const DOCUMENT_PART = "word/document.xml";
+const EXTENDED_PART = "word/commentsExtended.xml";
 const COMMENTS_PART = "word/comments.xml";
 // Radial Timeline writes each scene's id into its heading when exporting for an
 // editor, so the changes below a heading belong to that scene.
@@ -82,7 +85,7 @@ export const WORD_FILE_TOO_LARGE = "This Word file looks damaged or unusually la
 export async function readWordDocument(bytes: Uint8Array): Promise<WordDocument> {
 	let parts: Map<string, Uint8Array>;
 	try {
-		parts = await readZipEntries(bytes, [DOCUMENT_PART, COMMENTS_PART]);
+		parts = await readZipEntries(bytes, [DOCUMENT_PART, COMMENTS_PART, EXTENDED_PART]);
 	} catch (error) {
 		if (error instanceof NotAZipError) throw new Error("This isn't a Word document. Choose a .docx file.");
 		if (error instanceof ZipLimitError) throw new Error(WORD_FILE_TOO_LARGE);
@@ -94,18 +97,51 @@ export async function readWordDocument(bytes: Uint8Array): Promise<WordDocument>
 	const body = findDescendant(parseXml(decoder.decode(documentXml)), "body");
 	if (!body) throw new Error("This Word document has no body text.");
 	const commentsXml = parts.get(COMMENTS_PART);
-	return { body, comments: commentsXml ? readWordComments(parseXml(decoder.decode(commentsXml))) : new Map() };
+	const extended = parts.get(EXTENDED_PART);
+	return { body, comments: commentsXml ? readWordComments(parseXml(decoder.decode(commentsXml)), extended ? parseXml(decoder.decode(extended)) : undefined) : new Map() };
 }
 
-export function readWordComments(root: XmlElement): Map<string, WordComment> {
+export function readWordComments(root: XmlElement, extended?: XmlElement | null): Map<string, WordComment> {
 	const comments = new Map<string, WordComment>();
+	// Word links the LAST paragraph of a reply to the last paragraph of
+	// its parent. Neither file order nor the display name identifies a thread.
+	const ids = new Map<string, string | null>();
 	for (const comment of descendants(root, "comment")) {
 		const id = attribute(comment, "id");
 		if (id === undefined) continue;
 		const text = descendants(comment, "p").map((paragraph) => runText(paragraph).trim()).filter(Boolean).join(" ");
+		const para = descendants(comment, "p").pop();
+		const key = para && attribute(para, "paraId")?.toUpperCase();
+		if (key) ids.set(key, ids.has(key) ? null : id);
 		comments.set(id, { author: attribute(comment, "author") ?? "", text });
 	}
+	if (extended) for (const link of descendants(extended, "commentEx")) {
+		const child = ids.get(attribute(link, "paraId")?.toUpperCase() ?? "");
+		const parent = ids.get(attribute(link, "paraIdParent")?.toUpperCase() ?? "");
+		if (child && parent && child !== parent) {
+			const reply = comments.get(child);
+			if (reply) reply.parentId = parent;
+		}
+	}
 	return comments;
+}
+
+// The visible prefix is part of the Studio review copy. The author's
+// prompts are context, never suggestions from the returning editor.
+function studioPrompt(comment?: WordComment): boolean {
+	return !!comment && /^Studio · [^·]+ · /u.test(comment.text);
+}
+
+function studioParent(document: WordDocument, comment: WordComment): string | undefined {
+	let id = comment.parentId;
+	const seen = new Set<string>();
+	while (id && !seen.has(id)) {
+		seen.add(id);
+		const parent = document.comments.get(id);
+		if (studioPrompt(parent)) return id;
+		id = parent?.parentId;
+	}
+	return undefined;
 }
 
 // Everyone who tracked a change or left a comment, most changes first.
@@ -121,7 +157,7 @@ export function listWordAuthors(document: WordDocument): WordAuthor[] {
 			if (firstChild(change, "r")) entry(attribute(change, "author") ?? "").changes++;
 		}
 	}
-	for (const comment of document.comments.values()) entry(comment.author).comments++;
+	for (const comment of document.comments.values()) if (!studioPrompt(comment)) entry(comment.author).comments++;
 	return [...authors.values()]
 		.filter((author) => author.changes + author.comments > 0)
 		.sort((a, b) => b.changes - a.changes || b.comments - a.comments || a.name.localeCompare(b.name));
@@ -289,7 +325,11 @@ export function convertWordTrackedChanges(document: WordDocument, options: { aut
 		previous = { original, sceneId, tail, segments: paragraph.segments, windows, entryStart };
 	}
 
-	const authored = (id: string): boolean => document.comments.get(id)?.author === options.author;
+	const authored = (id: string): boolean => {
+		const comment = document.comments.get(id);
+		// A reply is its own memo even when it overlaps a tracked change.
+		return comment?.author === options.author && !studioPrompt(comment) && !studioParent(document, comment);
+	};
 	const usedComments = new Set<string>();
 	const blocks: string[] = [];
 	const placements: WordPlacement[] = [];
@@ -316,8 +356,14 @@ export function convertWordTrackedChanges(document: WordDocument, options: { aut
 
 	let memos = 0;
 	for (const [id, comment] of document.comments) {
-		if (comment.author !== options.author || usedComments.has(id) || !comment.text) continue;
-		const scene = commentScene.get(id);
+		if (comment.author !== options.author || usedComments.has(id) || !comment.text || studioPrompt(comment)) continue;
+		const parent = studioParent(document, comment);
+		const anchor = parent && commentScene.has(parent) ? parent : id;
+		const scene = commentScene.get(anchor);
+		if (parent && (!scene || (commentScene.get(id) && commentScene.get(id) !== scene))) {
+			skipped.unplacedComments++;
+			continue;
+		}
 		// A memo without a scene is copied to every scene in the batch. That is
 		// right for a note above the first scene heading, which is on the whole
 		// pass; without scene headings it would be a passage note sent everywhere.
@@ -326,10 +372,14 @@ export function convertWordTrackedChanges(document: WordDocument, options: { aut
 			skipped.unplacedComments++;
 			continue;
 		}
-		const quote = general ? "" : (commentQuote.get(id) ?? "").replace(/\s+/g, " ").trim();
-		const body = quote ? `On “${truncate(quote, QUOTE_LENGTH)}”: ${comment.text}` : comment.text;
+		const quote = general ? "" : (commentQuote.get(anchor) ?? "").replace(/\s+/g, " ").trim();
+		const prompt = parent && document.comments.get(parent)?.text;
+		const message = prompt ? `${prompt} — Reply: ${comment.text}` : comment.text;
+		const body = quote ? `On “${truncate(quote, QUOTE_LENGTH)}”: ${message}` : message;
 		blocks.push(["=== MEMO ===", ...(scene ? [`SceneId: ${scene}`] : []), `Body: ${body}`].join("\n"));
-		placements.push({ operation: "memo", sceneId: scene, original: body, revised: "", commentIds: [id], changes: [] });
+		placements.push({ operation: "memo", sceneId: scene, original: body, revised: "", commentIds: [id], changes: [],
+			...(prompt ? { studioReply: { prompt, reply: comment.text, passage: truncate(quote, QUOTE_LENGTH) } } : {}),
+		});
 		memos++;
 	}
 
