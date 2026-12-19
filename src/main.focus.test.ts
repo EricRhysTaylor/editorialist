@@ -84,3 +84,28 @@ it("refreshes Pending edits on a Radial Timeline book change while leaving the p
 		vi.unstubAllGlobals();
 	}
 });
+
+it("opens a Studio edit in its own tab once and reuses that scene on subsequent jumps", async () => {
+	const path = "Book/3 First Ball.md";
+	const leaf = (file: string) => ({ getViewState: () => ({ state: { file } }) });
+	const existing = leaf(path);
+	const leaves = [leaf("Other book/3 First Ball.md")];
+	const workspace = {
+		getLeavesOfType: () => leaves,
+		revealLeaf: vi.fn(), setActiveLeaf: vi.fn(),
+		openLinkText: vi.fn(async () => { leaves.push(existing); }),
+	};
+	const selectSuggestion = vi.fn();
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+	Object.assign(plugin, {
+		app: { workspace }, sessionOrchestrator: { parseReviewContext: vi.fn() },
+		getNoteContextByPath: () => ({ filePath: path }), reviewActions: { selectSuggestion },
+		getCurrentReviewSession: () => ({ notePath: path, suggestions: [{ id: "edit" }] }),
+	});
+	await plugin.openReviewSuggestion(path, "edit", "studio");
+	await plugin.openReviewSuggestion(path, "edit", "studio");
+	expect(workspace.openLinkText).toHaveBeenCalledExactlyOnceWith(path, "", true);
+	expect(workspace.revealLeaf).toHaveBeenCalledWith(existing);
+	expect(workspace.setActiveLeaf).toHaveBeenCalledWith(existing, { focus: true });
+	expect(selectSuggestion).toHaveBeenCalledTimes(2);
+});

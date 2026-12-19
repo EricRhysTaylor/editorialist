@@ -1,3 +1,4 @@
+import { localDate } from "./planning/RevisionPlan";
 import { buildAnchorFragments, formatAnchorBody } from "./EditorialismParser";
 import { sceneNumberFromName } from "./SceneRelevance";
 import { REVIEW_BLOCK_FENCE } from "./ReviewBlockFormat";
@@ -68,19 +69,24 @@ export function findDirective(document: Editorialism, item: StudioItem) {
 	return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function studioAgenda(pass: StudioPass, book: string, items: StudioItem[], suffix: string) {
+export function studioAgenda(pass: StudioPass, book: string, items: StudioItem[]) {
+	const now = new Date();
+	const day = localDate(now);
+	const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, "0")).join(".");
+	const suffix = day + " " + time;
 	const title = line(pass.title) + " · " + suffix;
 	const lines = ["---", "type: editorialism", "title: " + JSON.stringify(title), "book: " + JSON.stringify(book),
 		"reviewer: " + JSON.stringify(pass.author), "reviewer_type: author", "status: in-progress",
-		"created: " + new Date().toISOString().slice(0, 10), "---", "", "# " + title, "", "## Writing Studio"];
+		"created: " + day, "---", "", "# " + title, "", "## Writing Studio"];
 	for (const item of items) {
 		const scene = numberOf(item);
+		if (!scene) throw new Error(`“${item.path.split("/").pop()}” needs a scene number for Studio comments and questions. Number the scene or keep the note in Studio.`);
 		const tags = item.tags.map(line).filter(Boolean);
-		lines.push("- [ ] " + directiveText(item) + " [scope:: " + (scene ?? "general") + "] [studio:: " + item.id + "]" +
+		lines.push("- [ ] " + directiveText(item) + " [scope:: " + scene + "] [studio:: " + item.id + "]" +
 			(tags.length ? " [tags:: " + tags.join(", ") + "]" : ""));
 		if (item.quote) {
 			const fragments = buildAnchorFragments(item.quote.replace(/^["“]+|["”]+$/g, ""));
-			if (!fragments || !scene) throw new Error("This passage needs a numbered scene and a locatable quotation. Keep it in Studio or adjust the selection.");
+			if (!fragments) throw new Error("This passage needs a locatable quotation. Keep it in Studio or adjust the selection.");
 			lines.push("  - [ ] " + formatAnchorBody(scene, fragments));
 		}
 	}
@@ -119,7 +125,8 @@ export function verifyStudioBatch(batch: ReviewImportBatch, items: StudioItem[],
 			const item = items[index];
 			return !item || result.resolvedPath !== item.path || result.routeStrategy !== "declared_scene_id" ||
 				!["exact", "advisory"].includes(result.verificationStatus) ||
-				result.suggestion.contributor.displayName !== author || result.suggestion.contributor.reviewerType !== "author" ||
+				// Verify what Studio sent. The directory may resolve an alias or keep a different profile role.
+				result.suggestion.contributor.raw.rawName !== author.trim() || result.suggestion.contributor.raw.rawType !== "author" ||
 				result.suggestion.source.studioId !== item.id || !sameEdit(result.suggestion, item);
 		})) throw new Error("An edit could not be matched exactly. Check the author, scene, formatting and quoted text in Studio.");
 }

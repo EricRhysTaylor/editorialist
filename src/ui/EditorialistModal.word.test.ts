@@ -7,10 +7,10 @@ vi.mock("obsidian", () => import("../../tests/mocks/obsidianDom"));
 
 const NONE = { formatting: 0, headings: 0, paragraphBreaks: 0, unplacedComments: 0, unconverted: 0 };
 
-function preview(options: { skipped?: Partial<typeof NONE>; hasSceneIds?: boolean; authors?: string[]; studio?: boolean } = {}): HTMLElement {
+function preview(options: { skipped?: Partial<typeof NONE>; hasSceneIds?: boolean; authors?: string[]; studio?: boolean; commentCount?: number; prompt?: string; unmatched?: boolean } = {}): HTMLElement {
 	const modal = new EditorialistModal({} as never, { noteUnitLabel: "scene" } as never);
 	const conversion = { text: "Reviewer: Morgan Lee", edits: 5, cuts: 1, memos: options.studio ? 1 : 0,
-		placements: options.studio ? [{ studioReply: { passage: "Wait.", prompt: "Studio · Question · Too soon?", reply: "I would wait." } }] : [],
+		placements: options.studio ? [{ sceneId: "scn_a", studioReply: { passage: "Wait.", prompt: options.prompt ?? "Studio · Question · Too soon?", reply: "I would wait." } }] : [],
 		hasSceneIds: options.hasSceneIds ?? true, skipped: { ...NONE, ...options.skipped } };
 	Object.assign(modal, {
 		clipboardState: "empty", showManualPaste: true, manualText: conversion.text,
@@ -20,6 +20,18 @@ function preview(options: { skipped?: Partial<typeof NONE>; hasSceneIds?: boolea
 			author: "Morgan Lee", reviewerType: "copy-editor", conversion,
 		},
 	});
+	if (options.commentCount) {
+		const n = options.commentCount;
+		Object.assign(conversion, { edits: 0, cuts: 0, memos: n });
+		Object.assign(modal, {
+			manualValidationState: "ok",
+			manualBatch: { results: [], groups: [
+				{ isReady: true, fileName: "Other scene", memos: [{ routing: { sceneId: "scn_b" } }], suggestions: [] },
+				{ isReady: true, fileName: "Jane’s Admiration", memos: options.unmatched ? [] : [{ routing: { sceneId: "scn_a" } }], suggestions: [] },
+			], unroutedMemos: options.unmatched ? [{ memo: { routing: { sceneId: "scn_a" } } }] : [],
+				summary: { totalSuggestions: 0, totalMemos: n, totalRoutedMemos: n, totalMatchedScenes: n, totalUnresolvedMatches: 0, totalExactMatches: 0 } },
+		});
+	}
 	(Reflect.get(modal, "render") as () => void).call(modal);
 	return modal.contentEl;
 }
@@ -110,18 +122,46 @@ describe("Word import preview", () => {
 	});
 	it("names the editor, shows the file, and counts only what came in", () => {
 		const el = preview();
-		expect(el.querySelector(".editorialist-control-modal__description")?.textContent).toBe("Check the tracked changes and comments before starting your review.");
-		expect(el.querySelector(".editorialist-control-modal__word-file")?.getAttribute("aria-label")).toBe("Word file: Chapters 1-12 edits.docx");
-		expect(el.querySelector(".editorialist-control-modal__section-title")?.textContent).toBe("Morgan Lee's tracked changes");
-		expect([...el.querySelectorAll(".editorialist-stat")].map((chip) => chip.textContent)).toEqual(["5edits", "1cut"]);
+		expect(el.querySelector(".editorialist-dialog__bar .editorialist-control-modal__word-file")?.getAttribute("aria-label")).toBe("Word file: Chapters 1-12 edits.docx");
+		expect(el.querySelector(".editorialist-control-modal__word-controls")?.textContent).toContain("Morgan Lee’s tracked changes");
+		expect(el.querySelector(".editorialist-control-modal__word-counts")?.textContent).toBe("5 edits · 1 cut");
 	});
 
-	it("shows the author prompt and the editor reply before import", () => {
-		const el = preview({ studio: true });
-		const previewText = el.querySelector("details")?.textContent;
-		expect(previewText).toContain("Replies to your Studio notes (1)");
-		expect(previewText).toContain("Studio · Question · Too soon?");
-		expect(previewText).toContain("Morgan Lee · I would wait.");
+	it("pairs the passage, question and reply with the routed scene, regardless of group order", () => {
+		const el = preview({ studio: true, commentCount: 2 });
+		const thread = el.querySelector(".editorialist-control-modal__word-thread")!;
+		expect(thread.querySelector(".editorialist-control-modal__word-source")?.textContent).toBe("Jane’s Admiration“Wait.”");
+		expect([...thread.querySelectorAll(".editorialist-control-modal__word-line")].map(row => row.textContent))
+			.toEqual(["You askedToo soon?", "Morgan LeeI would wait."]);
+		expect(el.textContent).not.toContain("Studio ·");
+		expect([...el.querySelectorAll(".editorialist-dialog__footer button")].map(b => b.textContent))
+			.toEqual(["Back", "Preview scenes", "Import and start review"]);
+		expect(el.querySelector(".editorialist-control-modal__word-hint")?.textContent).toContain("leaves your Studio notes open");
+	});
+
+	it("retains the replacement and the complete reason for a suggested edit", () => {
+		const el = preview({ studio: true, prompt: "Studio · Suggest edit · Stop. · Shorter · More urgent." });
+		expect(el.querySelector(".editorialist-control-modal__word-line")?.textContent).toBe("You suggested“Stop.” · Shorter · More urgent.");
+		expect(el.querySelector(".editorialist-control-modal__word-counts")?.textContent).toBe("5 edits · 1 cut · 1 comment");
+	});
+
+	it("keeps unknown kinds and all prompt text when a scene cannot be placed", () => {
+		const el = preview({ studio: true, prompt: "Studio · Nota · Wait · really?", unmatched: true, commentCount: 2 });
+		const row = el.querySelector(".editorialist-control-modal__word-thread")!;
+		expect(row.textContent).toContain("Scene not matched");
+		expect(row.textContent).not.toContain("Other scene");
+		expect(row.textContent).toContain("NotaWait · really?");
+		expect(el.querySelector(".editorialist-control-modal__validation-warn")?.textContent).toContain("1 comment");
+	});
+
+	it.each([0, 2])("keeps Word diagnostics about the file when no scenes match (%i comments)", count => {
+		const modal = new EditorialistModal({} as never, {} as never);
+		Object.assign(modal, { manualText: "Word", wordImport: { conversion: { text: "Word" } } });
+		const error = Reflect.get(modal, "diagnoseManualBatch").call(modal, {
+			summary: { totalSuggestions: 0, totalMemos: count, totalRoutedMemos: 0 }, groups: [],
+		});
+		expect(error.headline).toBe(count ? "No matching scenes for this Word file" : "No edits or comments to import");
+		expect(JSON.stringify(error)).not.toMatch(/\bAI\b|paste|template/i);
 	});
 
 	it("offers the author picker only when the file has several authors", () => {
@@ -171,4 +211,13 @@ it.each([["scene", "Preview scenes"], ["note", "Preview notes"]])("labels clipbo
 	const buttons = [...root.querySelectorAll("button")].map(button => button.textContent);
 	expect(buttons).toContain(previewLabel);
 	expect(buttons).toContain("Paste AI feedback");
+});
+
+it.each([1, 2])("gives a single comment count for a Word reply batch (%i)", count => {
+	const el = preview({ studio: true, commentCount: count });
+	const text = el.textContent!;
+	const label = count === 1 ? "1 comment" : "2 comments";
+	expect(text.split(label)).toHaveLength(2);
+	expect(text).toContain(label + " ready");
+	expect(text).not.toMatch(/memo/i);
 });

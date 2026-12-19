@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
 import { createMockApp } from "../../tests/mocks/vault";
+import { passReviewerType } from "../core/ContributorIdentity";
 import { ImportEngine } from "../core/ImportEngine";
 import { MatchEngine } from "../core/MatchEngine";
 import { SuggestionParser } from "../core/SuggestionParser";
@@ -18,9 +19,9 @@ const edit: StudioItem = {
 const note: StudioItem = { ...edit, kind: "question", id: "b515e8ae-8e71-428c-a053-a0417cfcbe71", replacement: "", note: "Is this too abrupt?" };
 const pass = { author: "June", title: "First pass", folder: "Book", items: [edit, note] };
 
-function fixture() {
+function fixture(directory = new ContributorDirectory()) {
 	const app = createMockApp([{ path: edit.path, body: edit.quote, frontmatter: { Class: "Scene", id: edit.sceneId } }]);
-	const parser = new SuggestionParser(new ContributorDirectory());
+	const parser = new SuggestionParser(directory);
 	const engine = new ImportEngine(app as unknown as App, parser, new MatchEngine());
 	const files = new Map<string, string>();
 	const events: string[] = [];
@@ -44,6 +45,39 @@ function fixture() {
 }
 
 describe("Writing Studio bridge", () => {
+	it.each(["Morgan Lee", "morgan lee", "M. Lee"])("keeps %s as the pass author without changing an existing editor profile", async author => {
+		const directory = new ContributorDirectory();
+		const existing = directory.resolveContributor({ rawName: "M. Lee", rawType: "copy-editor" });
+		directory.updateProfile(existing.id, { displayName: "Morgan Lee", reviewerType: "copy-editor", roles: ["copy-editor", "beta-reader"], strengths: [] });
+		const { bridge, host, linked, events } = fixture(directory);
+		await bridge.send({ ...pass, author }, linked);
+		expect(events).toEqual(["import", "batch", "save", "file"]);
+		const [saved] = await host.suggestions(edit.path);
+		expect(saved!.contributor.id).toBe(existing.id);
+		expect(passReviewerType(saved!.contributor)).toBe("author");
+		expect(saved!.source.studioId).toBe(edit.id);
+		expect(directory.getProfiles()).toMatchObject([{ displayName: "Morgan Lee", reviewerType: "copy-editor", roles: ["copy-editor", "beta-reader"] }]);
+	});
+
+	it("refuses a scene note without a number before importing even the valid edits", async () => {
+		const { bridge, host, linked, events } = fixture();
+		const prologue = { ...note, path: "Book/Prologue.md", sceneId: "scn_aabcdef2", quote: "" };
+		host.paths = () => new Set([edit.path, prologue.path]);
+		host.sceneId = path => path === edit.path ? edit.sceneId : prologue.sceneId;
+		await expect(bridge.send({ ...pass, items: [edit, prologue] }, linked)).rejects.toThrow(/Prologue.*number/i);
+		expect(events).toEqual([]);
+	});
+
+	it("retains the author and role checks on the incoming block", async () => {
+		for (const field of ["Reviewer: Someone else", "ReviewerType: copy-editor"]) {
+			const { host, bridge, linked, events } = fixture();
+			const inspect = host.inspect;
+			host.inspect = raw => inspect(raw.replace(field.startsWith("Reviewer:") ? "Reviewer: June" : "ReviewerType: author", field));
+			await expect(bridge.send(pass, linked)).rejects.toThrow("matched exactly");
+			expect(events).toEqual([]);
+		}
+	});
+
 	it("checks the active book before previewing a returned file without importing it", async () => {
 		const { events, bridge } = fixture();
 		const file = new File([], "Return.docx");
