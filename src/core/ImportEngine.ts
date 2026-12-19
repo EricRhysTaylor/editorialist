@@ -797,7 +797,9 @@ export class ImportEngine {
 	}
 
 	private classifyVerification(suggestion: ReviewSuggestion): { reason: string; status: ReviewImportSuggestionResult["verificationStatus"] } {
-		if (suggestion.executionMode === "advisory") {
+		// Execution mode only controls whether a change can be applied.
+		// A quoted target still has to be verified, even without a replacement.
+		if (suggestion.executionMode === "advisory" && !getSuggestionPrimaryTarget(suggestion)) {
 			return {
 				status: "advisory",
 				reason: "Advisory-only suggestion.",

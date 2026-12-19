@@ -46,7 +46,9 @@ export interface ImportReadiness {
 
 export function assessImportReadiness(batch: ReviewImportBatch): ImportReadiness {
 	const suggestions = batch.summary.totalSuggestions;
-	const unmatched = batch.summary.totalUnresolvedMatches;
+	const fallbackAdvice = batch.summary.totalExactMatches === 0 && batch.summary.totalAdvisoryOnly === suggestions
+		&& batch.results.some(result => result.routeStrategy === "fallback_active_note");
+	const unmatched = fallbackAdvice ? suggestions : batch.summary.totalUnresolvedMatches;
 	// Advice without a quoted passage cannot confirm the destination of other edits.
 	const state = unmatched === 0 ? "ready" : batch.summary.totalExactMatches > 0 ? "partial" : "unverified";
 	return { state, suggestions, unmatched };
@@ -82,6 +84,13 @@ export function describeImportReadiness(batch: ReviewImportBatch, entries: strin
 	const { state, suggestions, unmatched } = assessImportReadiness(batch);
 	if (state === "ready") {
 		return { ok: true, text: `${entries} ready · ${matchedScenes}` };
+	}
+	const repeated = batch.results.filter(result => result.verificationStatus === "multiple").length;
+	if (repeated) {
+		const count = repeated === 1 ? "One passage appears" : repeated + " passages appear";
+		const missing = unmatched - repeated;
+		const rest = missing > 0 ? " " + missing + " other " + (missing === 1 ? "suggestion needs" : "suggestions need") + " attention." : "";
+		return { ok: false, text: count + " more than once." + rest + " Check the destinations before importing." };
 	}
 	if (state === "unverified" && unmatched < suggestions) {
 		const count = unmatched === 1 ? "1 suggestion needs" : `${unmatched} suggestions need`;

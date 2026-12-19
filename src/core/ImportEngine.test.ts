@@ -671,3 +671,19 @@ describe("ImportEngine — a pass keeps the role it was sent in", () => {
 		expect(parser.parse(app.peek(path)).suggestions[0]?.contributor.reviewerType).toBe("developmental-editor");
 	});
 });
+
+describe("Advice without replacement text", () => {
+	it.each(["CONDENSE", "EXPAND"])("checks the target of %s before offering import", async operation => {
+		const app = createMockApp([{ path: SCENE_PATH, body: SCENE_BODY, frontmatter: { Class: "Scene" } }]);
+		const engine = createImportEngine(app);
+		const check = (target: string) => engine.inspectBatch(
+			"Reviewer: Pat\n\n=== " + operation + " ===\nTarget: " + target + "\nWhy: Check pacing.\n",
+			{ activeNotePath: SCENE_PATH });
+		const missing = await check("The lighthouse keeper counted the ships.");
+		expect(missing.results[0]?.routeStrategy).toBe("fallback_active_note");
+		expect(assessImportReadiness(missing).state).toBe("unverified");
+		const found = await check(SCENE_BODY.split("\n")[0]!);
+		expect(found.results[0]?.suggestion.executionMode).toBe("advisory");
+		expect(assessImportReadiness(found).state).toBe("ready");
+	});
+});

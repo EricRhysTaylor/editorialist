@@ -1520,7 +1520,8 @@ export class EditorialistModal extends Modal {
 		const readyForNote = localNoteBatch && !nothingMatched;
 		const readyGroups = this.hasImportReadyGroup(activeBatch) && !nothingMatched;
 		const hasSceneMatches = this.hasAnySceneMatch(activeBatch);
-		const unmatchedSuffix = readiness.state === "partial" ? ` · ${readiness.unmatched} did not match` : "";
+		const repeated = activeBatch.results.some(result => result.verificationStatus === "multiple");
+		const unmatchedSuffix = readiness.state === "partial" ? repeated ? " · Check repeated passages" : ` · ${readiness.unmatched} did not match` : "";
 		return [{
 			actionHint: readyGroups
 				? "→ Import and start review"
@@ -1533,7 +1534,7 @@ export class EditorialistModal extends Modal {
 			id: "active-book",
 			label,
 			description: nothingMatched
-				? `AI reply found, but none of its text matches ${localNoteBatch ? "this note" : "your manuscript"}`
+				? repeated ? "A quoted passage appears more than once. Check the destinations." : `AI reply found, but none of its text matches ${localNoteBatch ? "this note" : "your manuscript"}`
 				: localNoteBatch
 					? `AI reply found, ready for this note${unmatchedSuffix}`
 					: readyGroups

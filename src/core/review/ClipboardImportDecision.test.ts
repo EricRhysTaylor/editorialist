@@ -165,3 +165,18 @@ describe("a batch whose text is not in the manuscript", () => {
 		});
 	});
 });
+
+it("requires preview for fallback advice with no verified passage", () => {
+	const input = batch({ results: [{ resolvedPath: "open.md" }], groups: [{ isReady: true }], advisory: 1 });
+	input.results[0]!.routeStrategy = "fallback_active_note";
+	expect(decideClipboardImport(input)).toBe("preview");
+	expect(importButtonLabel(input)).toBe("Import anyway");
+	expect(describeImportReadiness(input, "1 suggestion", "1 scene").ok).toBe(false);
+});
+
+it("distinguishes a repeated passage from a missing one", () => {
+	const input = batch({ results: [{ resolvedPath: "open.md" }], groups: [{ isReady: true }], unmatched: 1 });
+	input.results[0]!.verificationStatus = "multiple";
+	expect(describeImportReadiness(input, "1 suggestion", "1 scene").text).toContain("more than once");
+	expect(decideClipboardImport(input)).toBe("preview");
+});
