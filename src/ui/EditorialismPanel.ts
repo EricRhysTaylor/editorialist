@@ -182,11 +182,8 @@ export class EditorialismPanel extends ItemView {
 		}
 		const paths = new Set(this.summaries.map((item) => item.filePath));
 		const deliveries = this.plugin.getEditorialDeliveries().filter((delivery) => delivery.files.some((path) => paths.has(path)));
-		const reviewers = (item: EditorialismSummary): string[] => {
-			const names = [item.reviewer, deliveries.find((delivery) => delivery.files.includes(item.filePath))?.reviewer].filter((name): name is string => Boolean(name));
-			return names.length ? names : ["Unattributed"];
-		};
-		const names = [...new Set(this.summaries.flatMap(reviewers))].sort();
+		const reviewer = (item: EditorialismSummary): string => item.reviewer || "Unattributed";
+		const names = [...new Set(this.summaries.map(reviewer))].sort();
 		if (!deliveries.length || (this.deliveryFilter !== "unassigned" && !deliveries.some((delivery) => delivery.id === this.deliveryFilter))) this.deliveryFilter = "all";
 		if (names.length < 2 || !names.includes(this.reviewerFilter)) this.reviewerFilter = "all";
 		if (deliveries.length || names.length > 1) {
@@ -214,7 +211,7 @@ export class EditorialismPanel extends ItemView {
 			const delivery = deliveries.find((value) => value.files.includes(item.filePath));
 			return (this.activityFilter === "all" || isEditorialismActive(item) === (this.activityFilter === "active")) &&
 				(this.deliveryFilter === "all" || (this.deliveryFilter === "unassigned" ? !delivery : delivery?.id === this.deliveryFilter)) &&
-				(this.reviewerFilter === "all" || reviewers(item).includes(this.reviewerFilter));
+				(this.reviewerFilter === "all" || reviewer(item) === this.reviewerFilter);
 		}).sort((a, b) => {
 			const date = (item: EditorialismSummary): string => deliveries.find((value) => value.files.includes(item.filePath))?.received ?? (isDate(item.created?.slice(0, 10)) ? item.created.slice(0, 10) : "");
 			return date(b).localeCompare(date(a)) || a.title.localeCompare(b.title);
@@ -235,13 +232,10 @@ export class EditorialismPanel extends ItemView {
 			meta.createSpan({
 				text: `${summary.totalItems} ${summary.totalItems === 1 ? "item" : "items"} · ${summary.totalItems - summary.doneItems - (summary.deferredItems ?? 0)} to do${summary.deferredItems ? ` · ${summary.deferredItems} deferred` : ""}${summary.remainingMinutes ? ` · ~${formatEffortDuration(summary.remainingMinutes)}` : ""}`,
 			});
-			const attribution = formatAttribution(summary) || deliveries.find((delivery) => delivery.files.includes(summary.filePath))?.reviewer || "Unattributed";
-			if (attribution) {
-				meta.createSpan({
-					cls: "editorialist-editorialism-panel__list-reviewer",
-					text: attribution,
-				});
-			}
+			meta.createSpan({
+				cls: "editorialist-editorialism-panel__list-reviewer",
+				text: formatAttribution(summary),
+			});
 			if (summary.status && !["in-progress", "active", "inactive"].includes(summary.status.toLowerCase())) {
 				meta.createSpan({
 					cls: "editorialist-editorialism-panel__list-status",
@@ -267,6 +261,9 @@ export class EditorialismPanel extends ItemView {
 		if (isDate(created)) meta.createDiv({ text: `Created ${deliveryDate(created)}` });
 		if (delivery) {
 			meta.createDiv({ text: `Linked delivery · ${delivery.title}` });
+			if (delivery.reviewer && delivery.reviewer !== document.reviewer) {
+				meta.createDiv({ text: "Delivery reviewer · " + delivery.reviewer });
+			}
 			if (delivery.received) meta.createDiv({ text: `Delivery received ${deliveryDate(delivery.received)}` });
 			if (delivery.due) meta.createDiv({ text: `Delivery due ${deliveryDate(delivery.due)}` });
 		}
@@ -361,13 +358,10 @@ export class EditorialismPanel extends ItemView {
 				text: editorialism.status,
 			});
 		}
-		const attribution = formatAttribution(editorialism) || this.plugin.getEditorialDeliveries().find((delivery) => delivery.files.includes(editorialism.filePath))?.reviewer || "Unattributed";
-		if (attribution) {
-			subtitle.createSpan({
-				cls: "editorialist-editorialism-panel__detail-meta-chip",
-				text: attribution,
-			});
-		}
+		subtitle.createSpan({
+			cls: "editorialist-editorialism-panel__detail-meta-chip",
+			text: formatAttribution(editorialism),
+		});
 		const sourceTarget = editorialism.source ? extractLinkTarget(editorialism.source) : null;
 		if (editorialism.source) {
 			// The source is the editor's own wording, which matters most when a
@@ -744,14 +738,10 @@ export class EditorialismPanel extends ItemView {
 	}
 }
 
-// "Marla Quist · Developmental editor", "Marla Quist", "Developmental editor",
-// or null when the agenda is unattributed — never a guessed author.
-function formatAttribution(attribution: EditorialismAttribution): string | null {
-	const role = attribution.reviewerType ? formatReviewerTypeLabel(attribution.reviewerType) : null;
-	if (attribution.reviewer && role) {
-		return `${attribution.reviewer} · ${role}`;
-	}
-	return attribution.reviewer ?? role;
+// Delivery membership does not identify the author of a feedback file.
+function formatAttribution(attribution: EditorialismAttribution): string {
+	const name = attribution.reviewer || "Unattributed";
+	return attribution.reviewerType ? name + " · " + formatReviewerTypeLabel(attribution.reviewerType) : name;
 }
 
 // `[[Note]]`, `[[Note|Alias]]`, or a bare note name → the link target.
