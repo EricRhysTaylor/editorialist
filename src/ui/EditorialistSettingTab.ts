@@ -307,7 +307,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 
 		const list = body.createEl("ul", { cls: "editorialist-settings__folders" });
 		for (const [folder, purpose] of [
-			[EDITORIALISM_FOLDER_NAME, "Editorialisms: the structural notes from an editor's letter"],
+			[EDITORIALISM_FOLDER_NAME, "Editorialisms with detailed feedback from readers, editors or AI"],
 			[WORD_FILES_FOLDER, "A copy of each Word file an editor sent you"],
 			[RESPONSES_FOLDER, "Your responses to editors, as letters or in their Word file"],
 			[BACKUPS_FOLDER, "Backups you save from the Contributors tab"],

@@ -1096,7 +1096,7 @@
 .editorialist-matrix__scene {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 3px;
+	gap: 5px;
 }
 
 .editorialist-matrix__dot,
@@ -1137,8 +1137,8 @@
 
 	display: block;
 	flex: 0 0 auto;
-	width: 10px;
-	height: 10px;
+	width: 14px;
+	height: 14px;
 	min-height: 0;
 	margin: 0;
 	padding: 0;
@@ -1152,7 +1152,7 @@
 
 .editorialist-matrix .editorialist-matrix__grid .editorialist-matrix__scene button.editorialist-matrix__dot:hover,
 .editorialist-matrix .editorialist-matrix__grid .editorialist-matrix__scene button.editorialist-matrix__dot:focus-visible {
-	transform: scale(1.45);
+	transform: scale(1.2);
 }
 
 .editorialist-matrix .editorialist-matrix__grid .editorialist-matrix__scene button.editorialist-matrix__dot.is-done,
@@ -1168,19 +1168,13 @@
 	background: color-mix(in srgb, var(--editorialist-matrix-color) 30%, transparent);
 }
 
-/* A model's work: a centre mark in the dot, contrasting with its fill. These
-   follow the fills above, whose background shorthand would clear the mark. */
+/* Shape identifies AI independently of the colour and the status fill.
+   Rotate the mark inside its box so hover and keyboard scaling still apply. */
 .editorialist-matrix .editorialist-matrix__grid .editorialist-matrix__scene button.editorialist-matrix__dot.is-ai,
 .editorialist-matrix .editorialist-matrix__states .editorialist-matrix__dot.is-sample.is-ai {
-	background-image: radial-gradient(circle, var(--editorialist-matrix-color) 0 1.5px, transparent 2px);
-
-	/* One mark, centred: repeated, it shows at the edges of a borderless dot. */
-	background-repeat: no-repeat;
-	background-position: center;
-}
-
-.editorialist-matrix .editorialist-matrix__grid .editorialist-matrix__scene button.editorialist-matrix__dot.is-done.is-ai {
-	background-image: radial-gradient(circle, var(--background-primary) 0 1.5px, transparent 2px);
+	border-radius: 2px;
+	rotate: 45deg;
+	scale: 0.86;
 }
 
 .editorialist-matrix__legend {
@@ -1216,11 +1210,15 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.editorialist-matrix .editorialist-panel__review-state-title {
+	flex-shrink: 0;
+}
+
 .editorialist-matrix__states {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 4px 12px;
-	color: var(--text-faint);
+	gap: 5px 10px;
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
@@ -1231,8 +1229,8 @@
 }
 
 .editorialist-matrix__dot.is-sample {
-	width: 8px;
-	height: 8px;
+	width: 11px;
+	height: 11px;
 	cursor: default;
 }
 
@@ -1531,8 +1529,8 @@
 }
 
 .editorialist-matrix__tray-dot {
-	width: 10px;
-	height: 10px;
+	width: 14px;
+	height: 14px;
 	border: 2px solid color-mix(in srgb, var(--text-faint) 55%, transparent);
 	border-radius: 50%;
 }
@@ -6508,7 +6506,7 @@ button.editorialist-panel__contributors-row:focus-visible {
 }
 
 /* The shell owns list spacing; child margins otherwise stack with its gap. */
-.editorialist-editorialism-panel__shell > :is(.editorialist-panel__header, .editorialist-editorialism-panel__deliveries, .editorialist-editorialism-panel__filters, .editorialist-editorialism-panel__source-filters, .editorialist-plan__hint) {
+.editorialist-editorialism-panel__shell > :is(.editorialist-panel__header, .editorialist-editorialism-panel__filters, .editorialist-editorialism-panel__source-filters, .editorialist-plan__hint) {
 	margin: 0;
 }
 
@@ -8251,6 +8249,10 @@ button.editorialist-panel__contributors-row:focus-visible {
 	margin: 0;
 }
 
+.editorialist-editorialism-panel__filters button[aria-pressed] {
+	padding-inline: 7px;
+}
+
 .editorialist-editorialism-panel__filters button[aria-pressed="true"] {
 	background: var(--interactive-accent);
 	color: var(--text-on-accent);
@@ -8265,10 +8267,6 @@ button.editorialist-panel__contributors-row:focus-visible {
 
 .editorialist-editorialism-panel__timing {
 	margin-top: 8px;
-}
-
-.editorialist-editorialism-panel__deliveries {
-	margin-bottom: 12px;
 }
 
 .editorialist-editorialism-panel__source-filters,

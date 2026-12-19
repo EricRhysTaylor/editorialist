@@ -40,7 +40,7 @@ The edit grid shows a round of edits as dots, one for each edit, grouped by scen
 
 - **The color shows the kind of work:** a copy edit, an edit from an editorial pass, a directive from an Editorialism agenda, or a pending edit, in yellow.
 - **The fill is where it stands.** A hollow dot is still to do, a solid one is done (accepted or rewritten), and a faint one was declined. A directive you deferred is faint too.
-- **A small mark in the center means an AI made it.** The legend counts what is left of each kind and how many an AI made, for example *11 of 22 to do · 3 AI*.
+- **A diamond marks AI work.** Other edits use circles. Both shapes use the same fills. The legend counts what is left of each kind and how many an AI made, for example *11 of 22 to do · 3 AI*.
 
 Hover a dot to see a card with its kind of work, whether it came from your editor's Word file or from an AI, where it stands, its scene or agenda, and the edit itself. Click the dot to go to it: an edit opens its scene's review with that edit selected, a directive opens its agenda in the Editorialisms panel, and a pending edit opens the review of that scene's pending edits.
 

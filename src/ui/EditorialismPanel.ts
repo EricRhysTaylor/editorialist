@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { bindMenuAction } from "./util/bindMenuAction";
 import { deliveryDate } from "../core/EditorialDeliveries";
@@ -8,6 +9,7 @@ import { renderPanelHeader } from "./primitives/PanelHeader";
 import { DropdownComponent, Menu, Notice, ItemView, TFile, setIcon, type WorkspaceLeaf } from "obsidian";
 import type EditorialistPlugin from "../main";
 import { EDITORIALIST_ICON_ID } from "./EditorialistLogoIcon";
+import { editorialismItems } from "./primitives/EditMatrix";
 import { EditMatrixSlot } from "./EditMatrixSlot";
 import { formatEffortDuration } from "../core/EffortEstimate";
 import { formatReviewerTypeLabel } from "../core/ContributorIdentity";
@@ -116,13 +118,13 @@ export class EditorialismPanel extends ItemView {
 		if (!this.activeEditorialism) {
 			this.activeFilePath = null;
 			this.render();
-			new Notice("That agenda is no longer in the vault.");
+			new Notice("That Editorialism file is no longer in the vault.");
 			return;
 		}
 		this.render();
 		const row = this.contentEl.querySelector<HTMLElement>(`[data-line-index="${lineIndex}"]`);
 		if (!row) {
-			new Notice("That directive is no longer in the agenda.");
+			new Notice("That item is no longer in the file.");
 			return;
 		}
 		for (let open = row.parentElement?.closest("details"); open; open = open.parentElement?.closest("details")) open.open = true;
@@ -154,23 +156,17 @@ export class EditorialismPanel extends ItemView {
 	private render(): void {
 		this.contentEl.empty();
 		const shell = this.contentEl.createDiv({ cls: "editorialist-editorialism-panel__shell" });
-		this.renderHeader(shell);
+		renderPanelHeader(shell, this.plugin, EDITORIALISM_PANEL_VIEW_TYPE, "Editorialisms");
 		if (this.activeEditorialism) {
 			this.renderDetail(shell, this.activeEditorialism);
 		} else {
-			// Every active agenda's directives as dots.
+			shell.createEl("p", { cls: "editorialist-plan__hint", text: t("editorialism.overview") });
+			const active = this.summaries.filter(isEditorialismActive).map((item) => item.filePath);
 			this.editMatrix.mount(shell.createDiv({ cls: "editorialist-matrix-slot" }), {
-				subset: { title: "Editorialisms", keep: (_scene, dot) => dot.source === "editorialism" },
+				subset: editorialismItems("Feedback items", active),
 			});
 			this.renderList(shell);
 		}
-	}
-
-	private renderHeader(parent: HTMLElement): void {
-		renderPanelHeader(parent, this.plugin, EDITORIALISM_PANEL_VIEW_TYPE, "Editorialisms");
-		if (this.activeEditorialism) return;
-		const manage = parent.createEl("button", { text: "Editorial deliveries", cls: "editorialist-editorialism-panel__deliveries", attr: { type: "button" } });
-		manage.addEventListener("click", () => this.plugin.openEditorialDeliveries());
 	}
 
 	private renderList(parent: HTMLElement): void {
@@ -184,26 +180,35 @@ export class EditorialismPanel extends ItemView {
 			const button = filters.createEl("button", { text: `${label} (${count})`, attr: { type: "button", "aria-pressed": String(this.activityFilter === value) } });
 			button.addEventListener("click", () => { this.activityFilter = value; this.render(); });
 		}
-		parent.createEl("p", { cls: "editorialist-plan__hint", text: "Deactivate older files to hide their items from available work. Files and progress stay in your vault." });
-		const deliveries = this.plugin.getEditorialDeliveries();
-		const controls = parent.createDiv({ cls: "editorialist-editorialism-panel__source-filters" });
-		const deliverySelect = controls.createEl("select");
-		setAccessibleLabel(deliverySelect, "Filter by delivery");
-		deliverySelect.createEl("option", { value: "all", text: "All deliveries" });
-		deliverySelect.createEl("option", { value: "unassigned", text: "Unassigned" });
-		for (const delivery of deliveries) deliverySelect.createEl("option", { value: delivery.id, text: delivery.title });
-		deliverySelect.value = this.deliveryFilter;
-		deliverySelect.addEventListener("change", () => { this.deliveryFilter = deliverySelect.value; this.render(); });
-		const reviewerSelect = controls.createEl("select");
-		setAccessibleLabel(reviewerSelect, "Filter by reviewer");
-		reviewerSelect.createEl("option", { value: "all", text: "All reviewers" });
+		const paths = new Set(this.summaries.map((item) => item.filePath));
+		const deliveries = this.plugin.getEditorialDeliveries().filter((delivery) => delivery.files.some((path) => paths.has(path)));
 		const reviewers = (item: EditorialismSummary): string[] => {
 			const names = [item.reviewer, deliveries.find((delivery) => delivery.files.includes(item.filePath))?.reviewer].filter((name): name is string => Boolean(name));
 			return names.length ? names : ["Unattributed"];
 		};
-		for (const name of [...new Set(this.summaries.flatMap(reviewers))].sort()) reviewerSelect.createEl("option", { value: name, text: name });
-		reviewerSelect.value = this.reviewerFilter;
-		reviewerSelect.addEventListener("change", () => { this.reviewerFilter = reviewerSelect.value; this.render(); });
+		const names = [...new Set(this.summaries.flatMap(reviewers))].sort();
+		if (!deliveries.length || (this.deliveryFilter !== "unassigned" && !deliveries.some((delivery) => delivery.id === this.deliveryFilter))) this.deliveryFilter = "all";
+		if (names.length < 2 || !names.includes(this.reviewerFilter)) this.reviewerFilter = "all";
+		if (deliveries.length || names.length > 1) {
+			const controls = parent.createDiv({ cls: "editorialist-editorialism-panel__source-filters" });
+			if (names.length > 1) {
+				const reviewerSelect = controls.createEl("select");
+				setAccessibleLabel(reviewerSelect, "Filter by reviewer");
+				reviewerSelect.createEl("option", { value: "all", text: "All reviewers" });
+				for (const name of names) reviewerSelect.createEl("option", { value: name, text: name });
+				reviewerSelect.value = this.reviewerFilter;
+				reviewerSelect.addEventListener("change", () => { this.reviewerFilter = reviewerSelect.value; this.render(); });
+			}
+			if (deliveries.length) {
+				const deliverySelect = controls.createEl("select");
+				setAccessibleLabel(deliverySelect, "Filter by linked delivery");
+				deliverySelect.createEl("option", { value: "all", text: "All files" });
+				deliverySelect.createEl("option", { value: "unassigned", text: "Standalone files" });
+				for (const delivery of deliveries) deliverySelect.createEl("option", { value: delivery.id, text: delivery.title });
+				deliverySelect.value = this.deliveryFilter;
+				deliverySelect.addEventListener("change", () => { this.deliveryFilter = deliverySelect.value; this.render(); });
+			}
+		}
 		const list = parent.createDiv({ cls: "editorialist-editorialism-panel__list" });
 		const visible = this.summaries.filter((item) => {
 			const delivery = deliveries.find((value) => value.files.includes(item.filePath));
@@ -228,7 +233,7 @@ export class EditorialismPanel extends ItemView {
 			title.createSpan({ text: summary.title });
 			const meta = main.createDiv({ cls: "editorialist-editorialism-panel__list-meta" });
 			meta.createSpan({
-				text: `${summary.totalItems} ${summary.totalItems === 1 ? "item" : "items"} · ${summary.totalItems - summary.doneItems} remaining${summary.deferredItems ? ` · ${summary.deferredItems} deferred` : ""}${summary.remainingMinutes ? ` · ~${formatEffortDuration(summary.remainingMinutes)}` : ""}`,
+				text: `${summary.totalItems} ${summary.totalItems === 1 ? "item" : "items"} · ${summary.totalItems - summary.doneItems - (summary.deferredItems ?? 0)} to do${summary.deferredItems ? ` · ${summary.deferredItems} deferred` : ""}${summary.remainingMinutes ? ` · ~${formatEffortDuration(summary.remainingMinutes)}` : ""}`,
 			});
 			const attribution = formatAttribution(summary) || deliveries.find((delivery) => delivery.files.includes(summary.filePath))?.reviewer || "Unattributed";
 			if (attribution) {
@@ -256,15 +261,15 @@ export class EditorialismPanel extends ItemView {
 
 	private renderTiming(parent: HTMLElement, document: Editorialism | EditorialismSummary): void {
 		const delivery = this.plugin.getEditorialDeliveries().find((item) => item.files.includes(document.filePath));
-		const meta = parent.createDiv({ cls: "editorialist-editorialism-panel__timing" });
-		if (delivery) {
-			meta.createDiv({ text: delivery.title });
-			if (delivery.reviewer && document.reviewer && delivery.reviewer !== document.reviewer) meta.createDiv({ text: `From ${delivery.reviewer}` });
-		}
-		meta.createDiv({ text: delivery?.received ? `Received ${deliveryDate(delivery.received)}` : "Received date unknown" });
 		const created = document.created?.slice(0, 10);
-		if (!delivery?.received && isDate(created)) meta.createDiv({ text: `Created ${deliveryDate(created)}` });
-		if (delivery?.due) meta.createDiv({ text: `Due ${deliveryDate(delivery.due)}` });
+		if (!delivery && !isDate(created)) return;
+		const meta = parent.createDiv({ cls: "editorialist-editorialism-panel__timing" });
+		if (isDate(created)) meta.createDiv({ text: `Created ${deliveryDate(created)}` });
+		if (delivery) {
+			meta.createDiv({ text: `Linked delivery · ${delivery.title}` });
+			if (delivery.received) meta.createDiv({ text: `Delivery received ${deliveryDate(delivery.received)}` });
+			if (delivery.due) meta.createDiv({ text: `Delivery due ${deliveryDate(delivery.due)}` });
+		}
 		const file = this.app.vault.getAbstractFileByPath(document.filePath);
 		const modified = "mtime" in document ? document.mtime : file instanceof TFile ? file.stat.mtime : null;
 		if (modified) setHoverLabel(meta, `Last updated ${new Date(modified).toLocaleString()}`);
@@ -275,7 +280,9 @@ export class EditorialismPanel extends ItemView {
 		const bar = parent.createDiv({ cls: "editorialist-editorialism-panel__activation" });
 		bar.createSpan({ text: active ? "Active" : "Inactive" });
 		const button = bar.createEl("button", { text: active ? "Deactivate" : "Activate", attr: { type: "button" } });
-		setAccessibleLabel(button, `${active ? "Deactivate" : "Activate"} ${document.title}`);
+		setHoverLabel(button, active
+			? `Deactivate “${document.title}” to hide its items from available work. Your file and progress stay in the vault.`
+			: `Activate “${document.title}” to include its items in available work again.`);
 		const changeActivity = async (): Promise<void> => {
 			button.disabled = true;
 			try { await this.plugin.setEditorialismActive(document.filePath, !active); await this.refresh(); }
@@ -288,14 +295,14 @@ export class EditorialismPanel extends ItemView {
 		const empty = parent.createDiv({ cls: "editorialist-editorialism-panel__empty" });
 		empty.createDiv({
 			cls: "editorialist-editorialism-panel__empty-title",
-			text: "No Editorialisms yet",
+			text: "No files found for this book",
 		});
 		const folder = this.plugin.getEditorialismFolder();
 		const book = this.plugin.getActiveBookScopeInfo().label;
 		const path = book ? `${folder}/${book}/` : `${folder}/<book>/`;
 		empty.createDiv({
 			cls: "editorialist-editorialism-panel__empty-copy",
-			text: `Paste an AI reply containing an editorialism file into the review launcher and Editorialist saves it here automatically. You can also create a markdown file under ${path} by hand with frontmatter type: editorialism.`,
+			text: `In Revision notes, paste feedback in Editorialism format and choose Import editorialism. Or save a Markdown file in ${path} with the property type: editorialism.`,
 		});
 	}
 
@@ -330,7 +337,7 @@ export class EditorialismPanel extends ItemView {
 				type: "button",
 			},
 		});
-		setHoverLabel(openSource, "Open agenda");
+		setHoverLabel(openSource, "Open Editorialism file");
 		const openIcon = openSource.createSpan({ cls: "editorialist-editorialism-panel__detail-open-icon" });
 		setIcon(openIcon, "external-link");
 		openSource.addEventListener("click", () => {
@@ -379,7 +386,7 @@ export class EditorialismPanel extends ItemView {
 
 		// This agenda's directives as dots.
 		this.editMatrix.mount(detail.createDiv({ cls: "editorialist-matrix-slot" }), {
-			subset: { title: "Directives", keep: (scene, dot) => dot.source === "editorialism" && scene.notePath === editorialism.filePath },
+			subset: editorialismItems("Directives", [editorialism.filePath]),
 		});
 		const sceneContext = this.plugin.getSceneRelevanceContext();
 		this.lastRelevanceSceneNumber = sceneContext?.sceneNumber ?? null;

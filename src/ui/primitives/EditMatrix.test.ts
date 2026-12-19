@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import type { EditDot, EditMatrixScene } from "../../core/review/EditMatrix";
-import { renderEditMatrix, type EditMatrixRound } from "./EditMatrix";
+import { editorialismItems, renderEditMatrix, type EditMatrixRound } from "./EditMatrix";
 
 interface Choice { title: string; disabled: boolean; select: () => void }
 const state = vi.hoisted(() => ({ menus: [] as { choices: Choice[] }[] }));
@@ -80,6 +80,26 @@ describe("Edit matrix", () => {
 		expect(empty.hasChildNodes()).toBe(false);
 	});
 
+	it("shows only live items from the selected files while Today retains round history", () => {
+		const ai = dot("5", "editorialism", "done", "accepted", "Check pace", true, false, true);
+		const history = dot("6", "editorialism", "declined", "rejected", "Cut paragraph", false);
+		const file = "Editorialist/Book/Pace.md";
+		const round = { scenes: [
+			{ notePath: file, title: "Pace", dots: [ai, history] },
+			{ notePath: "Editorialist/Book/Tone.md", title: "Tone", dots: [ai] },
+		], startedAt: 0, rounds: [] };
+		const { root, actions } = render(round);
+		expect(root.querySelectorAll("button.editorialist-matrix__dot")).toHaveLength(3);
+		const panel = document.createElement("div");
+		renderEditMatrix(panel, round, actions, editorialismItems("Directives", [file]));
+		expect(panel.querySelectorAll("button.editorialist-matrix__dot")).toHaveLength(1);
+		expect(panel.querySelector("button.is-ai.is-done")?.getAttribute("aria-label")).toContain("AI · done");
+		expect(panel.querySelector(".is-sample.is-ai")).not.toBeNull();
+		const empty = document.createElement("div");
+		renderEditMatrix(empty, round, actions, editorialismItems("Directives", []));
+		expect(empty.hasChildNodes()).toBe(false);
+	});
+
 	it("shows an edit in a popover while the pointer is over its dot", () => {
 		vi.useFakeTimers();
 		const directive = dot("5", "editorialism", "open", "pending", "**C16** — Review FP06 in the final batch.", true, false, true);
@@ -93,7 +113,7 @@ describe("Edit matrix", () => {
 		const card = document.querySelector(".editorialist-dot-popover")!;
 		const text = (part: string) => card.querySelector(`.editorialist-dot-popover__${part}`)?.textContent;
 		expect([text("kind"), text("tag"), text("state"), text("title"), text("summary")]).toEqual(["Editorialism", "AI", "To do", "Stage 2 Handoff", "Review FP06 in the final batch."]);
-		expect(text("hint")).toBe("Click to open it in its agenda · Hold Shift to find the scene");
+		expect(text("hint")).toBe("Click to open the Editorialism file · Hold Shift to find the scene");
 		button.dispatchEvent(new PointerEvent("pointerleave"));
 		expect(document.querySelector(".editorialist-dot-popover")).toBeNull();
 		root.remove();
@@ -142,7 +162,7 @@ describe("Edit matrix", () => {
 		expect(root.querySelector(".editorialist-matrix__tray-title")?.textContent).toBe("Ready for the next round");
 		expect(root.querySelector(".editorialist-matrix__tray-last")?.textContent).toBe("Last round · Oct 2 – Nov 11 · 60 edits, 54 done");
 		const buttons = [...root.querySelectorAll<HTMLButtonElement>(".editorialist-matrix__tray-actions button")];
-		expect(buttons.map((button) => button.textContent)).toEqual(["Bring in edits", "Start an agenda"]);
+		expect(buttons.map((button) => button.textContent)).toEqual(["Bring in edits", "Open Editorialisms"]);
 		buttons[0]!.click();
 		buttons[1]!.click();
 		expect(actions.bringIn).toHaveBeenCalledTimes(1);

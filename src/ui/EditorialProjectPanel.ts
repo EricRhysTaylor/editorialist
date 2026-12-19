@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { buildDialog } from "./primitives/Dialog";
 import { renderWordLimit } from "./primitives/WordLimitBar";
 import { setHoverLabel } from "./primitives/AccessibleLabel";
@@ -122,9 +123,9 @@ export class EditorialProjectPanel {
 			const expectedReturn = field(form, "Expected editor return", project?.expectedReturn ?? "", "date");
 			const actual = field(form, "Actual editor return", project ? engagementReturned(project, this.host.deliveries).date ?? "" : "", "date");
 			const questions = field(form, "Days for questions after return", String(project?.questionsDays ?? 10), "number"); questions.min = "0"; questions.max = "365"; questions.step = "1"; questions.required = true;
-			const delivery = select(form, "Returned feedback", [["", "No feedback linked"], ...this.host.deliveries.map((item): [string, string] => [item.id, `${item.title} · ${item.reviewer}`])], project?.deliveryId ?? "");
-			if (project?.deliveryId && !this.host.deliveries.some((item) => item.id === project.deliveryId)) { delivery.createEl("option", { value: project.deliveryId, text: "Linked feedback unavailable" }); delivery.value = project.deliveryId; }
-			form.createEl("p", { cls: "editorialist-project__hint", text: "Keep agreed dates and your own activity records here. Prepare and exchange files directly with your editor through your collaboration. Once feedback is linked, its actual return date is the date that feedback was received, and changing it here changes it there." });
+			const delivery = select(form, "Returned manuscript", [["", "No delivery linked"], ...this.host.deliveries.map((item): [string, string] => [item.id, `${item.title} · ${item.reviewer}`])], project?.deliveryId ?? "");
+			if (project?.deliveryId && !this.host.deliveries.some((item) => item.id === project.deliveryId)) { delivery.createEl("option", { value: project.deliveryId, text: "Linked delivery unavailable" }); delivery.value = project.deliveryId; }
+			form.createEl("p", { cls: "editorialist-project__hint", text: t("engagement.returnHelp") });
 			return async () => {
 				if (!editor.value.trim() || !title.value.trim() || !isDate(start.value)) throw new Error("Enter the editor, engagement title and start date.");
 				const reviewer = this.host.getReviewers().find((item) => item.id === editor.value && isProjectEditorProfile(item));
@@ -155,7 +156,7 @@ export class EditorialProjectPanel {
 		const project = this.host.plan.project;
 		if (!project) {
 			const empty = root.createDiv({ cls: "editorialist-project__hero" }); empty.createEl("h2", { text: "Work with an editor" });
-			empty.createEl("p", { text: "Track what to send, when it’s due and when to expect feedback." });
+			empty.createEl("p", { text: t("engagement.overview") });
 			button(empty, "Create engagement", () => this.setup()).addClass("mod-cta"); return;
 		}
 		const hero = root.createDiv({ cls: "editorialist-project__hero" }), editor = projectEditor(project, this.host.getReviewers());
@@ -188,7 +189,7 @@ export class EditorialProjectPanel {
 		// what moves them, and which feedback came back.
 		if (project.expectedReturn && !returned) hero.createEl("p", { cls: "editorialist-project__hint", text: `You have ${project.questionsDays} ${project.questionsDays === 1 ? "day" : "days"} for questions after the editor returns the manuscript.` });
 		if (returned) hero.createEl("p", { cls: "editorialist-project__hint", text: `Returned ${dayLabel(returned)} · questions due ${dayLabel(shiftDate(returned, project.questionsDays))}.` });
-		if (project.deliveryId) hero.createEl("p", { cls: "editorialist-project__hint", text: `Feedback: ${this.host.deliveries.find((item) => item.id === project.deliveryId)?.title ?? "Linked feedback unavailable"}` });
+		if (project.deliveryId) hero.createEl("p", { cls: "editorialist-project__hint", text: `Linked delivery · ${this.host.deliveries.find((item) => item.id === project.deliveryId)?.title ?? "Linked delivery unavailable"}` });
 		// Two actions: the engagement's own details, and the editor's site.
 		// Activity is recorded in History, where it is listed.
 		const actions = hero.createDiv({ cls: "editorialist-project__actions" }); button(actions, "Engagement details", () => this.setup());

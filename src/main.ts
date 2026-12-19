@@ -1245,7 +1245,7 @@ export default class EditorialistPlugin extends Plugin {
 					candidates.push(...directiveWork(document, effortParamsFromSettings(this.getEffortSettings())));
 				}
 			}
-		} catch { warnings.push("Some editorial agendas could not be loaded. Refresh before relying on the backlog."); held.push({ kind: "directive" }); }
+		} catch { warnings.push("Some Editorialism files could not be loaded. Refresh before relying on the backlog."); held.push({ kind: "directive" }); }
 		const activeBatches = this.getSweepRegistryEntries().filter((batch) => batch.status !== "cleaned" && batch.status !== "ended_early");
 		const paths = new Set(activeBatches.flatMap((batch) => batch.importedNotePaths).filter((path) => eligible.has(path)));
 		// Who sent each batch, to give a person's pass a response task.
@@ -1446,9 +1446,9 @@ export default class EditorialistPlugin extends Plugin {
 		const result = await this.editorialismService.saveEditorialismFile(extracted, async (details) => {
 			const choice = await openEditorialistChoiceModal(this.app, {
 				title: "Update existing editorialism?",
-				description: "This agenda already exists. Progress on unchanged instructions and anchors stays intact. Review additions and removals before updating.",
+				description: "This Editorialism file already exists. Review the changes before updating. Unchanged items keep their progress and anchors.",
 				details,
-				choices: [{ label: "Cancel", value: "cancel" }, { label: "Update agenda", value: "update", cta: true }],
+				choices: [{ label: "Cancel", value: "cancel" }, { label: "Update file", value: "update", cta: true }],
 			});
 			return choice === "update";
 		});

@@ -1,10 +1,12 @@
-Editorialisms is the manuscript-wide commentary mode. Where [Line edits](Line-Edits) handles scene-level batches with line edits and [Pending Edits](Pending-Edits) handles author / Inquiry follow-ups, Editorialisms manages **Editorialism documents** — separate structural guidance files that span scenes, subplots, or the whole manuscript. It is for general feedback, not line edits.
+An **Editorialism** is a standalone Markdown file of detailed feedback. It can come from a reader, a human editor or AI. Use it to track changes that span scenes, subplots or the whole manuscript. You can also write your own.
+
+Use [Editor engagement](Editor-Engagement) to track your work with a human editor and the return of your Word manuscript. Import tracked changes and comments from Word in **Revision notes** and review them in [Line edits](Line-Edits).
 
 <p align="center"><img src="images/panel-editorialisms.png" alt="Editorialisms library with active and inactive filters, reviewer attribution, received dates, and per-file progress" width="460"></p>
 
 ## What an Editorialism is
 
-An Editorialism is a plain markdown file in your vault — a themed checklist of editorial directives. It is not a review batch and it is not appended to scene notes. Examples of work that belongs here rather than in a review block:
+Each file groups revision tasks by theme. You might use one for any of the following.
 
 - A development edit's structural agenda ("compress the middle act", "thread the antagonist earlier")
 - Design intent and doctrine the manuscript should conform to
@@ -39,8 +41,8 @@ Files without `type: editorialism` are ignored. The full file format — section
 ## The panel
 
 - **Header** — the active book label (or "No active book selected").
-- **Editorialisms** — a grid above the list with one dot for each directive in every active agenda; an agenda's details show its own under **Directives**. Click a dot to open its directive. See [The edit grid](Line-Edits#the-edit-grid).
-- **Document list** — files for the active book, filtered by activity, delivery, and reviewer; each shows remaining work, attribution, dates, and completion.
+- **Feedback items** shows the current items in active Editorialism files. Diamonds indicate AI feedback. Open a file to see its own items under **Directives**. Select a mark to open that item. See [The edit grid](Line-Edits#the-edit-grid).
+- **Document list** shows the files for this book, who wrote them and how much work remains. You can filter by reviewer when there are several. A delivery filter appears only when a file is linked.
 - **Detail view** — select a document to see its items grouped by section. A dropdown above the items shows **Open items** (the default), **This scene** (open items scoped to the scene you are in), or **All items**, including finished ones.
 
 <p align="center"><img src="images/panel-editorialism-detail.png" alt="Editorialism detail with the delivery's received and due dates, reviewer attribution, the original letter, an effort estimate, and the Hand off to AI card" width="460"></p>
