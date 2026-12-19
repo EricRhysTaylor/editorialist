@@ -284,10 +284,14 @@ export class EditorialistModal extends Modal {
 	}
 
 	private render(): void {
-		const { body: shell, footer } = buildDialog(this, "Revision notes", "large", this.options.activeNoteLabel ?? "");
+		const word = this.showManualPaste && this.activeWordImport();
+		const { body: shell, context, footer } = buildDialog(this, "Revision notes", "large", word ? "" : this.options.activeNoteLabel ?? "");
 		shell.addClass("editorialist-control-modal__content");
-		if (this.showManualPaste && this.activeWordImport()) {
-			shell.createDiv({ cls: "editorialist-control-modal__description", text: "Check the tracked changes and comments before starting your review." });
+		if (word) {
+			context.addClass("editorialist-control-modal__word-file");
+			setHoverLabel(context, `Word file: ${word.fileName}`);
+			setIcon(context.createSpan({ cls: "editorialist-control-modal__word-file-icon" }), "file-text");
+			context.createSpan({ cls: "editorialist-control-modal__word-file-name", text: word.fileName });
 		}
 		// A paste or Word file being checked takes the launcher over until it is
 		// imported or set aside.
@@ -549,34 +553,9 @@ export class EditorialistModal extends Modal {
 		this.render();
 	}
 
-	// Who sent what, then the two choices that shape it, then anything that did
-	// not come in, most important first.
 	private renderWordSummary(parent: HTMLElement, word: WordImport): void {
 		const { conversion } = word;
 		const name = word.author.trim() || "Unknown reviewer";
-		const file = parent.createDiv({ cls: "editorialist-control-modal__word-file" });
-		setHoverLabel(file, `Word file: ${word.fileName}`);
-		setIcon(file.createSpan({ cls: "editorialist-control-modal__word-file-icon" }), "file-text");
-		file.createSpan({ cls: "editorialist-control-modal__word-file-name", text: word.fileName });
-		const replies = conversion.placements.flatMap(item => item.studioReply ? [item.studioReply] : []);
-		parent.createDiv({ cls: "editorialist-control-modal__section-title", text: replies.length ? `${name}’s feedback` : `${name}'s tracked changes` });
-		const counts: Array<[number, string]> = [[conversion.edits, "edit"], [conversion.cuts, "cut"], [conversion.memos, "comment"]];
-		if (counts.some(([count]) => count > 0)) {
-			const stats = parent.createDiv({ cls: "editorialist-stats" });
-			for (const [count, noun] of counts) {
-				if (!count) continue;
-				const chip = stats.createDiv({ cls: "editorialist-stat" });
-				chip.createSpan({ cls: "editorialist-stat__value", text: String(count) });
-				chip.createSpan({ text: count === 1 ? noun : `${noun}s` });
-			}
-		}
-		parent.createDiv({
-			cls: "editorialist-control-modal__section-copy",
-			text: counts.some(([count]) => count > 0)
-				? replies.length ? "Replies arrive as comments in the matching scenes. Your Studio marks stay open. You decide which edits to apply." : "Nothing in your manuscript changes until you accept each one."
-				: `Nothing by ${name} could be brought in.`,
-		});
-
 		const controls = parent.createDiv({ cls: "editorialist-control-modal__word-controls" });
 		if (word.authors.length > 1) {
 			const label = controls.createEl("label", { cls: "editorialist-control-modal__word-field" });
@@ -589,9 +568,14 @@ export class EditorialistModal extends Modal {
 				word.author = value;
 				this.showWordConversion();
 			});
+		} else {
+			controls.createDiv({
+				cls: "editorialist-control-modal__section-title",
+				text: conversion.memos ? `${name}’s feedback` : `${name}’s tracked changes`,
+			});
 		}
 		const roleLabel = controls.createEl("label", { cls: "editorialist-control-modal__word-field" });
-		roleLabel.createSpan({ cls: "editorialist-control-modal__word-field-label", text: "Their role" });
+		roleLabel.createSpan({ cls: "editorialist-control-modal__word-field-label", text: "Role" });
 		const roles = new DropdownComponent(roleLabel);
 		for (const [value, text] of WORD_REVIEWER_ROLES) roles.addOption(value, text);
 		roles.setValue(word.reviewerType).onChange((value) => {
@@ -599,17 +583,12 @@ export class EditorialistModal extends Modal {
 			this.showWordConversion();
 		});
 
-		if (replies.length) {
-			const details = parent.createEl("details", { cls: "editorialist-control-modal__word-notes" });
-			details.open = replies.length <= 3;
-			details.createEl("summary", { text: `Replies to your Studio notes (${replies.length})` });
-			for (const item of replies) {
-				const row = details.createDiv({ cls: "editorialist-control-modal__word-callout" });
-				const text = row.createDiv();
-				if (item.passage) text.createDiv({ text: `“${item.passage}”` });
-				text.createDiv({ text: item.prompt });
-				text.createDiv({ cls: "editorialist-control-modal__word-callout-title", text: `${name} · ${item.reply}` });
-			}
+		if (conversion.edits || conversion.cuts) {
+			const counts = [countLabel(conversion.edits, "edit"), countLabel(conversion.cuts, "cut"), countLabel(conversion.memos, "comment")];
+			parent.createDiv({ cls: "editorialist-control-modal__word-counts", text: counts.filter(Boolean).join(" · ") });
+			parent.createDiv({ cls: "editorialist-control-modal__section-copy", text: "Nothing in your manuscript changes until you accept each edit." });
+		} else if (!conversion.memos) {
+			parent.createDiv({ cls: "editorialist-control-modal__section-copy", text: `Nothing by ${name} could be brought in.` });
 		}
 
 		const { skipped } = conversion;
@@ -644,6 +623,45 @@ export class EditorialistModal extends Modal {
 		}
 	}
 
+	// Match by the routing of the actual imported comments. Word order and
+	// manuscript order can differ, and a missing scene must never inherit a title.
+	private renderWordReplies(parent: HTMLElement, word: WordImport): void {
+		const scenes = new Map<string, string>();
+		for (const group of this.manualBatch?.groups ?? []) {
+			for (const memo of group.memos) {
+				if (memo.routing?.sceneId) scenes.set(memo.routing.sceneId, group.fileName);
+			}
+		}
+		const pending = this.manualValidationState === "pending";
+		for (const { sceneId, studioReply } of word.conversion.placements) {
+			if (!studioReply) continue;
+			const { passage, prompt, reply } = studioReply;
+			const thread = parent.createDiv({ cls: "editorialist-control-modal__word-thread" });
+			const source = thread.createDiv({ cls: "editorialist-control-modal__word-source" });
+			setIcon(source.createSpan(), "book-open");
+			const scene = sceneId && scenes.get(sceneId);
+			source.createSpan({ text: scene || (pending ? "Checking scene…" : "Scene not matched") });
+			if (passage) source.createSpan({ cls: "editorialist-control-modal__word-quote", text: `“${passage}”` });
+
+			// Only the preview unpacks the Studio prefix. Preserve the original
+			// prompt and any additional separators in the imported Word comment.
+			const [, kind, ...parts] = prompt.split(" · ");
+			const suggested = kind === "Suggest edit" || kind === "Edit";
+			const question = thread.createDiv({ cls: "editorialist-control-modal__word-line" });
+			question.createSpan({ text: suggested ? "You suggested" : kind === "Question" ? "You asked" : kind });
+			const copy = question.createSpan();
+			if (suggested && parts.length) {
+				copy.createSpan({ text: `“${parts.shift()}”` });
+				if (parts.length) copy.createSpan({ cls: "editorialist-control-modal__word-reason", text: ` · ${parts.join(" · ")}` });
+			} else {
+				copy.setText(parts.join(" · "));
+			}
+			const answer = thread.createDiv({ cls: "editorialist-control-modal__word-line is-reply" });
+			answer.createSpan({ text: word.author.trim() || "Unknown reviewer" });
+			answer.createSpan({ text: reply });
+		}
+	}
+
 	// Set the paste or Word file aside and return to the two steps.
 	private renderBackToSteps(parent: HTMLElement): void {
 		const back = parent.createEl("button", { cls: "editorialist-control-modal__back" });
@@ -667,9 +685,9 @@ export class EditorialistModal extends Modal {
 	}
 
 	private renderManualPaste(parent: HTMLElement, footer: HTMLElement): void {
-		const section = parent.createDiv({ cls: "editorialist-control-modal__manual" });
-		if (this.manualText.trim()) this.renderBackToSteps(section);
 		const word = this.activeWordImport();
+		const section = parent.createDiv({ cls: word ? "editorialist-control-modal__word" : "editorialist-control-modal__manual" });
+		if (this.manualText.trim()) this.renderBackToSteps(word ? footer : section);
 		if (word) {
 			this.renderWordSummary(section, word);
 		} else {
@@ -705,14 +723,22 @@ export class EditorialistModal extends Modal {
 		const remaining = editorialism ? this.manualText.replace(editorialism.content, "") : this.manualText;
 		const hasBatchText = /===\s*(?:EDIT|MEMO|CUT|CONDENSE|EXPAND|MOVE|QUERY)\s*===|```editorialist-review|^Reviewer:/m.test(remaining);
 		const onlyEditorialism = hasEditorialism && !hasBatchText;
+		// Keep problems above long reply lists. A clean import ends with one
+		// readiness line right next to the footer.
+		const replies = word && !this.showAssignments ? word : null;
+		const batch = this.manualValidationState === "ok" ? this.manualBatch : null;
+		const repliesFirst = replies && batch && !this.manualImportError && !batch.unroutedMemos.length
+			&& !corrections.length && assessImportReadiness(batch).state === "ready";
+		if (repliesFirst) this.renderWordReplies(section, replies);
 		if (this.manualImportError && !onlyEditorialism) {
 			this.renderManualImportError(section, this.manualImportError);
 		} else if (corrections.length > 0) {
 			this.renderProposedCorrections(section, corrections);
 			return;
-		} else if (this.manualValidationState === "ok" && this.manualBatch) {
-			this.renderManualValidationOk(section, this.manualBatch);
+		} else if (batch) {
+			this.renderManualValidationOk(section, batch);
 		}
+		if (replies && !repliesFirst) this.renderWordReplies(section, replies);
 
 		const hasText = Boolean(this.manualText.trim());
 		const importDisabled = !hasText
@@ -774,7 +800,7 @@ export class EditorialistModal extends Modal {
 				if (await this.ensureManualBatch()) this.showAssignments = true;
 			},
 		});
-		const buttons = previewFirst ? [previewButton, importButton] : [importButton, previewButton];
+		const buttons = previewFirst || word ? [previewButton, importButton] : [importButton, previewButton];
 
 		if (onlyEditorialism) buttons.splice(0, buttons.length);
 		if (hasEditorialism) {
@@ -808,7 +834,7 @@ export class EditorialistModal extends Modal {
 	private getImportButtonLabel(): string {
 		switch (this.manualValidationState) {
 			case "pending":
-				return "Checking paste…";
+				return this.activeWordImport() ? "Checking scenes…" : "Checking paste…";
 			case "error":
 				return "Can't import — see issues above";
 			default:
@@ -833,6 +859,10 @@ export class EditorialistModal extends Modal {
 			cls: `editorialist-control-modal__validation-${tone}-text`,
 			text: readiness.text,
 		});
+		const word = this.activeWordImport();
+		if (readiness.ok && word?.conversion.placements.some(item => item.studioReply)) {
+			banner.createSpan({ cls: "editorialist-control-modal__word-hint", text: "Import adds comments and leaves your Studio notes open." });
+		}
 		this.renderUnroutedMemoWarning(parent, batch);
 	}
 
@@ -1195,7 +1225,7 @@ export class EditorialistModal extends Modal {
 		try {
 			batch = await this.options.onInspectBatch(rawText);
 		} catch {
-			this.setManualImportError({
+			this.setManualImportError(this.activeWordImport() ? wordInspectionError() : {
 				headline: "Could not parse the pasted text",
 				details: [
 					"Editorialist tried to read the paste as formatted revision notes but the parser threw an error.",
@@ -1274,7 +1304,7 @@ export class EditorialistModal extends Modal {
 			}
 			this.manualBatch = null;
 			this.manualValidationState = "error";
-			this.manualImportError = {
+			this.manualImportError = this.activeWordImport() ? wordInspectionError() : {
 				headline: "Could not parse the pasted text",
 				details: [
 					"Editorialist tried to read the paste as formatted revision notes but the parser threw an error.",
@@ -1304,6 +1334,19 @@ export class EditorialistModal extends Modal {
 	}
 
 	private diagnoseManualBatch(batch: ReviewImportBatch): ManualImportError | null {
+		if (this.activeWordImport()) {
+			if (!batch.summary.totalSuggestions && !batch.summary.totalMemos) {
+				return { headline: "No edits or comments to import", details: ["Check the selected reviewer and the changes in Word."] };
+			}
+			if (!hasImportableEntries(batch.summary) || !hasImportReadyGroup(batch)) {
+				return {
+					headline: "No matching scenes for this Word file",
+					details: ["Check that the returned file belongs to the active manuscript."],
+					hint: "Choose Back to select another file.",
+				};
+			}
+			return null;
+		}
 		if (batch.summary.totalSuggestions === 0 && batch.summary.totalMemos === 0) {
 			return {
 				headline: "No formatted revision notes detected",
@@ -1752,6 +1795,10 @@ export class EditorialistModal extends Modal {
 	}
 
 
+}
+
+function wordInspectionError(): ManualImportError {
+	return { headline: "Could not check the Word feedback", details: ["Choose Back and try opening the returned file again."] };
 }
 
 function countLabel(count: number, noun: string): string {
