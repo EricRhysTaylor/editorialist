@@ -39,6 +39,8 @@ Each card in the queue shows its kind, title, context, and its date and estimate
 
 Marking a session **Done** completes only the planning session: it does not accept a batch suggestion, check off an Editorialism, or remove a Pending edit. Resolve those in their source workflow. Source completion can also make its planned work complete. A batch is complete once every suggestion in it is decided; its memos ride along. A batch holding only memos has nothing to decide, so it stays open until you finish its session.
 
+To clear a date, open **Schedule & options** and choose **Unschedule** beside **Day**. This also clears **Keep this date**. The session keeps its estimate, progress and place in the work plan. If you were viewing just that day, choose **Show all** to see the unscheduled session.
+
 The options hold the date, effort range, required flag, lock, prerequisite, and removal controls. For work with no date of its own the flag reads **Required by the schedule deadline**. An engagement task's session says that its target date and document are set on the task, with **Edit task** to change them. **Remove from plan** preserves the source feedback, and the session that waited on the removed one takes its place in the order. **Keep this date** protects the session during regeneration; manual editing remains available.
 
 If an instruction changes or goes missing, its task asks to be relinked. Once the plan has refreshed, choose the replacement and click **Relink**. Its date and estimate are preserved. Keep unchanged agenda wording, scope, and section headings stable to avoid unnecessary relinking. A planned batch whose review blocks are cleaned away while progress is being tracked counts as complete rather than asking to be relinked.

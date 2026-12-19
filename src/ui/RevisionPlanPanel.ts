@@ -743,8 +743,8 @@ export class RevisionPlanPanel extends ItemView {
 		options.addClass("clickable-icon", "editorialist-plan__icon-action"); setHoverLabel(options, "Schedule & options"); setIcon(options, "sliders-horizontal");
 
 		details.createEl("p", { cls: "editorialist-plan__hint", text: this.author ? "The check records this work period as finished. Mark complete on the goal when its outcome is ready." : "The check finishes this session in your plan only. It does not accept edits or resolve the source instruction." });
+		this.renderSessionDate(details, entry);
 		const fields = details.createDiv({ cls: "editorialist-plan__fields" });
-		this.input(fields, "Day", "date", entry.day ?? "", (value) => { void this.edit(entry.id, (item) => { item.day = isDate(value) ? value : null; }); });
 		this.input(fields, "Low minutes", "number", entry.lowMinutes === null ? "" : String(entry.lowMinutes), (value) => { void this.edit(entry.id, (item) => { item.lowMinutes = value === "" ? null : Number(value); }); });
 		this.input(fields, "High minutes", "number", entry.highMinutes === null ? "" : String(entry.highMinutes), (value) => { void this.edit(entry.id, (item) => { item.highMinutes = value === "" ? null : Number(value); }); });
 		if (resolved.state === "ready" && resolved.candidate.suggestedMinutes !== undefined) details.createEl("p", { cls: "editorialist-plan__hint", text: `Suggested estimate: about ${Math.round(resolved.candidate.suggestedMinutes)} min. Enter your own range; this is not measured editing time.` });
@@ -759,7 +759,8 @@ export class RevisionPlanPanel extends ItemView {
 		const required = this.input(details, deadline?.schedule || !deadline ? "Required by the schedule deadline" : "Required work", "checkbox", "", () => { void this.edit(entry.id, (item) => { item.required = required.checked; }); });
 		required.checked = entry.required;
 		const locked = this.input(details, "Keep this date", "checkbox", "", () => { void this.edit(entry.id, (item) => { item.locked = locked.checked; }); });
-		locked.checked = entry.locked === true;
+		locked.checked = Boolean(entry.day && entry.locked);
+		locked.disabled = this.busy || !entry.day;
 		const label = details.createEl("label", { text: "After", cls: "editorialist-plan__field" });
 		const select = label.createEl("select", { cls: "dropdown" });
 		setAccessibleLabel(select, "Prerequisite task");
@@ -784,6 +785,18 @@ export class RevisionPlanPanel extends ItemView {
 			this.sourceButton(controls, "Relink", () => { const candidate = this.available().find((item) => sourceKey(item) === relink.value); if (candidate) void this.edit(entry.id, (item) => { item.source = { kind: candidate.kind, path: candidate.path, locator: candidate.locator }; item.title = candidate.title; }); }, this.stale);
 		}
 	}
+	private renderSessionDate(parent: HTMLElement, entry: PlanEntry): void {
+		const row = parent.createDiv({ cls: "editorialist-plan__session-date" });
+		const setDay = (value: string) => {
+			void this.edit(entry.id, item => {
+				item.day = isDate(value) ? value : null;
+				if (!item.day) delete item.locked;
+			});
+		};
+		this.input(row, "Day", "date", entry.day ?? "", setDay);
+		if (entry.day) this.button(row, "Unschedule", () => setDay(""));
+	}
+
 	private edit(id: string, update: (entry: PlanEntry) => void): Promise<void> {
 		return this.change((plan) => { const entry = plan.entries.find((item) => item.id === id); if (entry) update(entry); });
 	}

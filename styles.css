@@ -7918,6 +7918,24 @@ button.editorialist-panel__contributors-row:focus-visible {
 	list-style-position: inside;
 }
 
+.editorialist-plan__session-date {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: flex-end;
+	margin-top: 8px;
+}
+
+.editorialist-plan__session-date .editorialist-plan__field {
+	flex: 1 1 118px;
+	min-width: 0;
+	margin: 0;
+}
+
+.editorialist-plan__session-date button {
+	font-size: var(--font-ui-smaller);
+}
+
 .editorialist-plan__fields {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
