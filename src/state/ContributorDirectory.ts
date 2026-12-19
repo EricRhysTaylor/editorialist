@@ -308,24 +308,6 @@ export class ContributorDirectory {
 		return profile;
 	}
 
-	setReviewerType(reviewerId: string, reviewerType: ReviewerType): ContributorProfile | null {
-		const profile = this.getProfileById(reviewerId);
-		if (!profile) {
-			return null;
-		}
-
-		if (profile.reviewerType === reviewerType && contributorRoles(profile).includes(reviewerType)) {
-			return profile;
-		}
-
-		if (profile.roles) profile.roles = [...new Set([reviewerType, ...profile.roles])];
-		profile.reviewerType = reviewerType;
-		profile.kind = reviewerTypeToKind(reviewerType);
-		profile.updatedAt = Date.now();
-		this.didChange = true;
-		return profile;
-	}
-
 	toggleStar(reviewerId: string): ContributorProfile | null {
 		const profile = this.getProfileById(reviewerId);
 		if (!profile) {

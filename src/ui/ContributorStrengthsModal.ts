@@ -23,7 +23,7 @@ export interface ContributorStrengthsModalResult {
 	displayName: string;
 	strengths: ContributorStrength[];
 	reviewerType: ReviewerType;
-	roles: ReviewerType[];
+	roles?: ReviewerType[];
 	// null = "Auto": clear any stored override and derive the avatar from
 	// kind + provider/model brand detection.
 	avatar: ContributorAvatarOverride | null;
@@ -93,7 +93,10 @@ class ContributorStrengthsModal extends PromiseModal<ContributorStrengthsModalRe
 			displayName: name.value.trim(),
 			// Keep the existing pass fallback while it is selected or the list is blank.
 			reviewerType: roles.has(profile.reviewerType) ? profile.reviewerType : [...roles][0] ?? profile.reviewerType,
-			roles: options.map(({ value }) => value).filter((value) => roles.has(value)),
+			// An unchanged inferred role must remain open to refinement on a later pass.
+			roles: roles.size === initial.length && initial.every(value => roles.has(value))
+				? profile.roles
+				: options.map(({ value }) => value).filter((value) => roles.has(value)),
 			avatar: avatars.find(([value]) => value === avatar.value)?.[0] ?? null,
 			strengths: [...strengths],
 		});
