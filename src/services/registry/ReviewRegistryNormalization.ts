@@ -186,6 +186,8 @@ export function normalizeSweepRegistry(
 					currentNotePath: entry?.currentNotePath,
 					sceneOrder: [...(entry?.sceneOrder ?? [])],
 					status: normalizeSweepStatus(entry?.status),
+					...(Array.isArray(entry?.studioAcceptedIds)
+						? { studioAcceptedIds: entry.studioAcceptedIds.filter(id => typeof id === "string") } : {}),
 					totalSuggestions: entry?.totalSuggestions ?? 0,
 					updatedAt: entry?.updatedAt ?? Date.now(),
 					// Frozen historical decision counts: preserve across reload.

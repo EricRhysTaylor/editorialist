@@ -267,6 +267,8 @@ export class SuggestionParser {
 		}
 		const fields = this.collectFields(section.lines);
 		const source: ReviewSourceRef = this.sourceRefFor(section, blockIndex, metadata);
+		const studioId = fields.get("studioid")?.[0]?.trim();
+		if (studioId && /^[a-f0-9-]{36}$/.test(studioId)) source.studioId = studioId;
 		const suggestionId = `review-${blockIndex + 1}-${section.entryIndex}`;
 		const suggestion = this.sectionParsers[section.kind](fields, suggestionId, source, metadata);
 		const context = parseContextRefs(fields.get("context"));
@@ -347,8 +349,8 @@ export class SuggestionParser {
 		source: ReviewSourceRef,
 		metadata: BlockMetadata,
 	): EditSuggestion | null {
-		const original = this.cleanField(fields.get("original"));
-		const revised = this.cleanField(fields.get("revised"));
+		const original = this.proseField(fields.get("original"), source);
+		const revised = this.proseField(fields.get("revised"), source);
 		if (!original || !revised) {
 			return null;
 		}
@@ -376,7 +378,7 @@ export class SuggestionParser {
 		source: ReviewSourceRef,
 		metadata: BlockMetadata,
 	): MoveSuggestion | null {
-		const target = this.cleanField(fields.get("target"));
+		const target = this.proseField(fields.get("target"), source);
 		const before = this.cleanField(fields.get("before"));
 		const after = this.cleanField(fields.get("after"));
 		if (!target || (!before && !after) || (before && after)) {
@@ -413,7 +415,7 @@ export class SuggestionParser {
 		source: ReviewSourceRef,
 		metadata: BlockMetadata,
 	): CutSuggestion | null {
-		const target = this.cleanField(fields.get("target")) ?? this.cleanField(fields.get("original"));
+		const target = this.proseField(fields.get("target"), source) ?? this.proseField(fields.get("original"), source);
 		if (!target) {
 			return null;
 		}
@@ -440,8 +442,8 @@ export class SuggestionParser {
 		source: ReviewSourceRef,
 		metadata: BlockMetadata,
 	): CondenseSuggestion | null {
-		const rawTarget = this.cleanField(fields.get("target")) ?? this.cleanField(fields.get("original"));
-		const suggestion = this.cleanField(fields.get("suggestion")) ?? this.cleanField(fields.get("revised"));
+		const rawTarget = this.proseField(fields.get("target"), source) ?? this.proseField(fields.get("original"), source);
+		const suggestion = this.cleanField(fields.get("suggestion")) ?? this.proseField(fields.get("revised"), source);
 		if (!rawTarget) {
 			return null;
 		}
@@ -481,8 +483,8 @@ export class SuggestionParser {
 		source: ReviewSourceRef,
 		metadata: BlockMetadata,
 	): ExpandSuggestion | null {
-		const target = this.cleanField(fields.get("target")) ?? this.cleanField(fields.get("original"));
-		const suggestion = this.cleanField(fields.get("suggestion")) ?? this.cleanField(fields.get("revised"));
+		const target = this.proseField(fields.get("target"), source) ?? this.proseField(fields.get("original"), source);
+		const suggestion = this.cleanField(fields.get("suggestion")) ?? this.proseField(fields.get("revised"), source);
 		if (!target) {
 			return null;
 		}
@@ -527,6 +529,16 @@ export class SuggestionParser {
 		}
 
 		return fields;
+	}
+
+	// Only Studio writes JSON string literals. Keep AI quote unwrapping for ordinary imports.
+	private proseField(lines: string[] | undefined, source: ReviewSourceRef): string | undefined {
+		if (!source.studioId) return this.cleanField(lines);
+		if (!lines) return undefined;
+		try {
+			const value: unknown = JSON.parse(lines.join("\n"));
+			return typeof value === "string" ? value : undefined;
+		} catch { return undefined; }
 	}
 
 	private cleanField(lines?: string[]): string | undefined {

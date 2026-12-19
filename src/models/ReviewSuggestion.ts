@@ -54,6 +54,7 @@ export interface ReviewContributor {
 }
 
 export interface ReviewSourceRef {
+	studioId?: string;
 	blockIndex: number;
 	entryIndex: number;
 	startOffset?: number;

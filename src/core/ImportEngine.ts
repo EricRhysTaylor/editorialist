@@ -1122,28 +1122,32 @@ export class ImportEngine {
 				lines.push(`Path: ${routing.path}`);
 			}
 
+			// Preserve literal dialogue and field-like paragraph starts when the note is reopened.
+			const { studioId } = result.suggestion.source;
+			if (studioId) lines.push(`StudioId: ${studioId}`);
+			const prose = (value: string) => studioId ? JSON.stringify(value) : value;
 			switch (result.suggestion.operation) {
 				case "edit":
-					lines.push(`Original: ${result.suggestion.payload.original}`);
-					lines.push(`Revised: ${result.suggestion.payload.revised}`);
+					lines.push(`Original: ${prose(result.suggestion.payload.original)}`);
+					lines.push(`Revised: ${prose(result.suggestion.payload.revised)}`);
 					break;
 				case "cut":
-					lines.push(`Target: ${result.suggestion.payload.target}`);
+					lines.push(`Target: ${prose(result.suggestion.payload.target)}`);
 					break;
 				case "condense":
-					lines.push(`Target: ${result.suggestion.payload.target}`);
+					lines.push(`Target: ${prose(result.suggestion.payload.target)}`);
 					if (result.suggestion.payload.suggestion) {
 						lines.push(`Suggestion: ${result.suggestion.payload.suggestion}`);
 					}
 					break;
 				case "expand":
-					lines.push(`Target: ${result.suggestion.payload.target}`);
+					lines.push(`Target: ${prose(result.suggestion.payload.target)}`);
 					if (result.suggestion.payload.suggestion) {
 						lines.push(`Suggestion: ${result.suggestion.payload.suggestion}`);
 					}
 					break;
 				case "move":
-					lines.push(`Target: ${result.suggestion.payload.target}`);
+					lines.push(`Target: ${prose(result.suggestion.payload.target)}`);
 					lines.push(
 						`${result.suggestion.payload.placement === "after" ? "After" : "Before"}: ${result.suggestion.payload.anchor}`,
 					);

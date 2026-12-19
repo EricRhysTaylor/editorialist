@@ -31,6 +31,7 @@ export interface StudioReceipt {
 }
 
 export interface StudioBridge {
+	isCleaned?(receipt: StudioReceipt): boolean;
 	send(pass: StudioPass, linked: (receipt: StudioReceipt, ids: string[]) => Promise<void>): Promise<void>;
 	status(receipt: StudioReceipt, items: StudioItem[]): Promise<Record<string, string>>;
 	open(receipt: StudioReceipt, item: StudioItem): Promise<void>;
@@ -70,7 +71,7 @@ export function studioAgenda(pass: StudioPass, book: string, items: StudioItem[]
 		lines.push("- [ ] " + directiveText(item) + " [scope:: " + (scene ?? "general") + "] [studio:: " + item.id + "]" +
 			(tags.length ? " [tags:: " + tags.join(", ") + "]" : ""));
 		if (item.quote) {
-			const fragments = buildAnchorFragments(item.quote);
+			const fragments = buildAnchorFragments(item.quote.replace(/^["“]+|["”]+$/g, ""));
 			if (!fragments || !scene) throw new Error("This passage needs a numbered scene and a locatable quotation. Keep it in Studio or adjust the selection.");
 			lines.push("  - [ ] " + formatAnchorBody(scene, fragments));
 		}
@@ -85,15 +86,16 @@ export function studioBatch(pass: StudioPass, edits: StudioItem[]): string {
 		if (!item.quote.trim() || (item.kind === "edit" && !item.replacement.trim()) || isDirective(item)) {
 			throw new Error("An edit needs a passage and a replacement or an operation.");
 		}
-		lines.push("", "=== " + item.kind.toUpperCase() + " ===", "SceneId: " + item.sceneId,
-			(item.kind === "edit" ? "Original: " : "Target: ") + item.quote);
-		if (item.kind === "edit") lines.push("Revised: " + item.replacement);
+		lines.push("", "=== " + item.kind.toUpperCase() + " ===", "SceneId: " + item.sceneId, "StudioId: " + item.id,
+			(item.kind === "edit" ? "Original: " : "Target: ") + JSON.stringify(item.quote));
+		if (item.kind === "edit") lines.push("Revised: " + JSON.stringify(item.replacement));
 		lines.push("Why: " + [line(pass.title), line(item.note), ...item.tags.map(line)].filter(Boolean).join(" · "));
 	}
 	return [...lines, fence].join("\n");
 }
 
 export function sameEdit(suggestion: ReviewSuggestion, item: StudioItem): boolean {
+	if (suggestion.source.studioId && suggestion.source.studioId !== item.id) return false;
 	if (suggestion.operation !== item.kind) return false;
 	return suggestion.operation === "edit"
 		? suggestion.payload.original === item.quote && suggestion.payload.revised === item.replacement
@@ -110,6 +112,6 @@ export function verifyStudioBatch(batch: ReviewImportBatch, items: StudioItem[],
 			return !item || result.resolvedPath !== item.path || result.routeStrategy !== "declared_scene_id" ||
 				!["exact", "advisory"].includes(result.verificationStatus) ||
 				result.suggestion.contributor.displayName !== author || result.suggestion.contributor.reviewerType !== "author" ||
-				!sameEdit(result.suggestion, item);
+				result.suggestion.source.studioId !== item.id || !sameEdit(result.suggestion, item);
 		})) throw new Error("An edit could not be matched exactly. Check the author, scene, formatting and quoted text in Studio.");
 }

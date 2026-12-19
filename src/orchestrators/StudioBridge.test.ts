@@ -1,0 +1,96 @@
+import { describe, expect, it, vi } from "vitest";
+import type { App } from "obsidian";
+import { createMockApp } from "../../tests/mocks/vault";
+import { ImportEngine } from "../core/ImportEngine";
+import { MatchEngine } from "../core/MatchEngine";
+import { SuggestionParser } from "../core/SuggestionParser";
+import { ContributorDirectory } from "../state/ContributorDirectory";
+import { parseEditorialism } from "../core/EditorialismParser";
+import type { StudioItem, StudioReceipt } from "../core/StudioReview";
+import { ReviewDecisionIndex } from "../services/registry/ReviewDecisionIndex";
+import { normalizeReviewDecisionIndex } from "../services/registry/ReviewRegistryNormalization";
+import { createStudioBridge, type StudioHost } from "./StudioBridge";
+
+const edit: StudioItem = {
+	kind: "edit", path: "Book/2 Departure.md", sceneId: "scn_aabcdef1", quote: '"Come here."', replacement: '"Come back."',
+	note: "Voice", tags: ["Character arc"], id: "b515e8ae-8e71-428c-a053-a0417cfcbe70",
+};
+const note: StudioItem = { ...edit, kind: "question", id: "b515e8ae-8e71-428c-a053-a0417cfcbe71", replacement: "", note: "Is this too abrupt?" };
+const pass = { author: "June", title: "First pass", folder: "Book", items: [edit, note] };
+
+function fixture() {
+	const app = createMockApp([{ path: edit.path, body: edit.quote, frontmatter: { Class: "Scene", id: edit.sceneId } }]);
+	const parser = new SuggestionParser(new ContributorDirectory());
+	const engine = new ImportEngine(app as unknown as App, parser, new MatchEngine());
+	const files = new Map<string, string>();
+	const events: string[] = [];
+	const receipts: StudioReceipt[] = [];
+	const host: StudioHost = {
+		refresh: async () => {}, scope: () => ({ label: "Book", sourceFolder: "Book" }),
+		paths: () => new Set([edit.path]), sceneId: () => edit.sceneId,
+		inspect: raw => engine.inspectBatch(raw),
+		importBatch: async batch => { events.push("import"); await engine.importBatch(batch); return true; },
+		save: async agenda => { events.push("save"); files.set("file.md", agenda.content); return { filePath: "file.md" }; },
+		attribute: async () => {}, redraw: () => {},
+		load: async path => files.has(path) ? parseEditorialism(path, files.get(path)!) : null,
+		candidates: () => [...files.keys()],
+		batchStatus: () => "in_progress", decision: () => undefined,
+		suggestions: async () => parser.parse(await app.vault.read(app.vault.getMarkdownFiles()[0]!)).suggestions,
+		openDirective: vi.fn(async () => {}), openEdit: vi.fn(async () => {}),
+	};
+	const linked = async (receipt: StudioReceipt) => { events.push(receipt.type); receipts.push(receipt); };
+	return { bridge: createStudioBridge(host), host, events, files, receipts, linked };
+}
+
+describe("Writing Studio bridge", () => {
+	it("validates before writing either destination and reports cancellation", async () => {
+		const { host, bridge, events, linked } = fixture();
+		await expect(bridge.send({ ...pass, folder: "Other" }, linked)).rejects.toThrow(/same book/);
+		await expect(bridge.send({ ...pass, items: [note, { ...edit, quote: "missing" }] }, linked)).rejects.toThrow(/matched/);
+		host.importBatch = async () => false;
+		await expect(bridge.send(pass, linked)).rejects.toThrow(/cancelled/);
+		expect(events).toEqual([]);
+	});
+	it("links the batch before a failed file save and reuses it on retry", async () => {
+		const { host, bridge, events, linked } = fixture();
+		const save = host.save;
+		host.save = async () => { throw new Error("file conflict"); };
+		await expect(bridge.send(pass, linked)).rejects.toThrow("file conflict");
+		expect(events).toEqual(["import", "batch"]);
+		host.save = save;
+		await bridge.send(pass, linked);
+		expect(events).toEqual(["import", "batch", "batch", "save", "file"]);
+	});
+	it("recovers a lost receipt without importing a second block", async () => {
+		const { bridge, events, linked } = fixture();
+		await expect(bridge.send(pass, async () => { throw new Error("receipt"); })).rejects.toThrow("receipt");
+		await bridge.send(pass, linked);
+		expect(events).toEqual(["import", "batch", "save", "file"]);
+	});
+	it("finds a renamed file by mark id but refuses two possible copies", async () => {
+		const { host, bridge, files, receipts, linked } = fixture();
+		await bridge.send(pass, linked);
+		const path = "Elsewhere/renamed.md";
+		files.set(path, files.get("file.md")!.replace("- [ ]", "- [x]"));
+		files.delete("file.md");
+		expect((await bridge.status(receipts[1]!, [note]))[note.id]).toBe("done");
+		await bridge.open(receipts[1]!, note);
+		expect(host.openDirective).toHaveBeenCalledWith(path, expect.any(Number));
+		files.set("copy.md", files.get(path)!);
+		expect((await bridge.status(receipts[1]!, [note]))[note.id]).toBe("unavailable");
+	});
+	it("reads a decision after cleanup and registry reload without reading scene bodies", async () => {
+		const { host, bridge, receipts, linked } = fixture();
+		await bridge.send(pass, linked);
+		const index = new ReviewDecisionIndex({ noteIdentitiesOf: path => [path] });
+		const records = normalizeReviewDecisionIndex(undefined);
+		index.persist(records, edit.path, (await host.suggestions(edit.path))[0]!, "accepted");
+		const saved = normalizeReviewDecisionIndex(records);
+		host.batchStatus = () => "cleaned";
+		host.suggestions = async () => { throw new Error("unexpected read"); };
+		host.decision = (path, batch, id) => saved[index.studioKeys(path, batch, id)[0]!]?.status;
+		expect((await bridge.status(receipts[0]!, [edit]))[edit.id]).toBe("accepted");
+		host.decision = () => undefined;
+		expect((await bridge.status(receipts[0]!, [edit]))[edit.id]).toBe("cleaned");
+	});
+});
