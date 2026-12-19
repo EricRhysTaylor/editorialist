@@ -84,6 +84,7 @@ export function isAnchorRetired(status: EditorialismItemStatus): boolean {
 }
 
 export interface EditorialismItem {
+	studioId?: string;
 	lineIndex: number;
 	status: EditorialismItemStatus;
 	text: string;

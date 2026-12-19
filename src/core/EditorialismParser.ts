@@ -463,7 +463,9 @@ export function parseEditorialism(filePath: string, contents: string): Editorial
 		if (!currentSection) {
 			currentSection = ensureSection("Items");
 		}
+		const studioId = body.match(/\[studio::\s*([a-f0-9-]{36})\]/)?.[1];
 		const item: EditorialismItem = {
+			...(studioId ? { studioId } : {}),
 			lineIndex,
 			status,
 			text: parsed.text,

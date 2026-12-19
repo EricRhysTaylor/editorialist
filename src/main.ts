@@ -97,6 +97,7 @@ import { ReviewStore, type GuidedSweepState } from "./state/ReviewStore";
 import { DebouncedSaver } from "./state/DebouncedSaver";
 import { TrailingDebouncer } from "./state/TrailingDebouncer";
 import { ContributorDirectory } from "./state/ContributorDirectory";
+import { findDirective, isDirective, sameEdit, studioAgenda, studioBatch, verifyStudioBatch, type StudioBridge } from "./core/StudioReview";
 import { EditorialismService, RESPONSES_FOLDER, WORD_FILES_FOLDER } from "./services/EditorialismService";
 import { extractEditorialismFileFromText } from "./core/EditorialismImport";
 import { migratePluginData } from "./services/PluginDataMigration";
@@ -1423,6 +1424,79 @@ export default class EditorialistPlugin extends Plugin {
 	detectEditorialismInText(rawText: string): boolean {
 		return extractEditorialismFileFromText(rawText) !== null;
 	}
+
+	/** Local, versioned handoff. Writing Studio remains usable without this plugin. */
+	readonly writingStudioV1: StudioBridge = {
+		send: async (pass, linked) => {
+			await this.refreshActiveBookScope();
+			const scope = this.getActiveBookScopeInfo();
+			const folder = scope.sourceFolder?.replace(/\/$/, "");
+			const checkScope = () => {
+				if (!folder || folder !== pass.folder.replace(/\/$/, "") || this.getActiveBookScopeInfo().sourceFolder !== scope.sourceFolder) {
+					throw new Error("Select the same book in Writing Studio and Editorialist before sending.");
+				}
+			};
+			checkScope();
+			const files = new Set(this.getManuscriptFiles(scope).map(file => file.path));
+			if (!scope.label || new Set(pass.items.map(item => item.id)).size !== pass.items.length || !pass.author.trim() || /[\r\n]/.test(pass.author) || !pass.items.length ||
+				pass.items.some(item => !files.has(item.path) || !/^[a-f0-9-]{36}$/.test(item.id) ||
+					!/^scn_[a-f0-9]{8,10}$/.test(item.sceneId) || this.registry.getSceneIdForNotePath(item.path) !== item.sceneId ||
+					[item.quote, item.note, item.replacement, pass.author, pass.title, ...item.tags].some(value => /`{3}|~{3}|^===/m.test(value)))) {
+				throw new Error("Check the book, scene IDs and review fields. Code fences and review delimiters cannot be sent.");
+			}
+			const edits = pass.items.filter(item => !isDirective(item));
+			const directives = pass.items.filter(isDirective);
+			const agenda = directives.length ? studioAgenda(pass, scope.label, directives, crypto.randomUUID().slice(0, 8)) : null;
+			const batch = edits.length ? await this.batchProcessor.inspectReviewBatch(studioBatch(pass, edits)) : null;
+			if (batch) {
+				verifyStudioBatch(batch, edits, pass.author);
+				checkScope();
+				if (!await this.batchProcessor.importReviewBatch(batch, false)) return;
+				await linked({ type: "batch", key: batch.batchId }, edits.map(item => item.id));
+			}
+			if (agenda) {
+				checkScope();
+				const result = await this.editorialismService.saveEditorialismFile(agenda, async () => false);
+				if (result.cancelled) throw new Error("An Editorialism with that name already exists. No file was replaced.");
+				await linked({ type: "file", key: result.filePath }, directives.map(item => item.id));
+				this.reviewerDirectory.resolveContributor({ rawName: pass.author, rawType: "author" });
+				await this.persistContributorProfilesIfNeeded();
+
+			}
+			this.refreshReviewPanel();
+		},
+		status: async (receipt, items) => {
+			const result: Record<string, string> = {};
+			if (receipt.type === "file") {
+				const doc = await this.loadEditorialism(receipt.key);
+				for (const item of items) result[item.id] = (doc && findDirective(doc, item)?.status) ?? "unavailable";
+			} else {
+				const data = await this.collectBatchScenes(receipt.key);
+				for (const item of items) {
+					const matches = data?.scenes.filter(scene => scene.sceneId === item.sceneId)
+						.flatMap(scene => scene.suggestions.filter(edit => edit.source.batchId === receipt.key && sameEdit(edit, item)));
+					result[item.id] = matches?.length === 1 ? matches[0]!.status : "unavailable";
+				}
+			}
+			return result;
+		},
+		open: async (receipt, item) => {
+			if (receipt.type === "file") {
+				const doc = await this.loadEditorialism(receipt.key);
+				const row = doc && findDirective(doc, item);
+				if (row) return this.openEditorialismItem(receipt.key, String(row.lineIndex));
+			} else {
+				const data = await this.collectBatchScenes(receipt.key);
+				const scene = data?.scenes.find(s => s.sceneId === item.sceneId);
+				const matches = scene?.suggestions.filter(edit => edit.source.batchId === receipt.key && sameEdit(edit, item));
+				if (scene && matches?.length === 1 && this.isManuscriptTargetPath(scene.notePath)) {
+					await this.app.workspace.openLinkText(scene.notePath, "", true);
+					return this.openReviewSuggestion(scene.notePath, matches[0]!.id);
+				}
+			}
+			throw new Error("The linked review is unavailable. Check its file or batch in Editorialist.");
+		},
+	};
 
 	// True when the editorialism in pasted text is already saved and unchanged,
 	// so the launcher can show that part of a two-part paste as done.
