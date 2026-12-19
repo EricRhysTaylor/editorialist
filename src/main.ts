@@ -71,6 +71,7 @@ import {
 	type NoteReviewBlockState,
 } from "./core/ReviewBlockFormat";
 import { ReviewEngine } from "./core/ReviewEngine";
+import type { ReviewSource } from "./core/ReviewFile";
 import { buildReviewTemplate, type ReviewTemplateContext } from "./core/ReviewTemplate";
 import {
 	getFrontmatterStringValues,
@@ -766,6 +767,21 @@ export default class EditorialistPlugin extends Plugin {
 		const context = this.getActiveNoteContext();
 		const selectedText = this.getActiveEditorSelection();
 		const launchState = this.getEditorialistLaunchState(context);
+		const scope = this.getActiveBookScopeInfo();
+		const key = manuscriptScopeKey(scope);
+		const files = scope.sourceFolder || scope.target ? this.getManuscriptFiles(scope) : [];
+		// Compare only namesakes when resolving duplicate note names in large vaults.
+		const names = new Map<string, TFile[]>();
+		for (const file of files) {
+			const name = file.basename.toLowerCase();
+			const group = names.get(name) ?? [];
+			group.push(file);
+			names.set(name, group);
+		}
+		const sources: ReviewSource[] = files.map(file => ({
+			path: file.path, title: file.basename, sceneId: getSceneIdForFile(this.app, file),
+			note: noteRouteName(file, names.get(file.basename.toLowerCase()) ?? []),
+		})).sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
 		new EditorialistModal(this.app, {
 			activeBookLabel: this.registry.getActiveBookScopeInfo().label,
 			activeNoteLabel: context?.view.file?.basename,
@@ -776,8 +792,20 @@ export default class EditorialistPlugin extends Plugin {
 			isReviewPanelOpen: this.isReviewPanelOpen(),
 			nextNoteLabel: launchState.nextNoteLabel,
 			noteUnitLabel: launchState.noteUnitLabel,
-			onCopyTemplate: async () => {
-				await this.copyReviewTemplateToClipboard(selectedText);
+			reviewSources: {
+				sources, selectedText, currentPath: context?.filePath,
+				allowManuscript: Boolean(scope.sourceFolder),
+				read: async source => {
+					const file = this.app.vault.getFileByPath(source.path);
+					if (!file || manuscriptScopeKey(this.getActiveBookScopeInfo()) !== key
+						|| !this.isManuscriptTargetPath(source.path) || getSceneIdForFile(this.app, file) !== source.sceneId) {
+						throw new Error("The manuscript changed. Reopen Revision notes to check the scenes.");
+					}
+					return this.resolveOpenNoteText(source.path) ?? await this.app.vault.read(file);
+				},
+			},
+			onCopyTemplate: async (routes, passage) => {
+				await this.copyReviewTemplateToClipboard(routes ? passage : selectedText, routes);
 			},
 			detectEditorialism: (rawText) => this.detectEditorialismInText(rawText),
 			onSaveEditorialism: async (rawText) => this.saveEditorialismFromText(rawText),
@@ -3985,8 +4013,8 @@ export default class EditorialistPlugin extends Plugin {
 		);
 	}
 
-	private async copyReviewTemplateToClipboard(selectedText?: string): Promise<void> {
-		const context = this.gatherReviewTemplateContext();
+	private async copyReviewTemplateToClipboard(selectedText?: string, routes?: ReviewTemplateContext): Promise<void> {
+		const context = routes ?? this.gatherReviewTemplateContext();
 		const template = buildReviewTemplate(selectedText, context);
 		await this.copyTextToClipboard(template, "Review template copied", "Could not copy the review template.");
 	}
