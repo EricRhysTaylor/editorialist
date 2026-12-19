@@ -136,3 +136,15 @@ describe("Word import preview", () => {
 		expect(el.querySelector("details")).toBeNull();
 	});
 });
+
+it.each(["clipboardBatch", "clipboardEditorialism"])("keeps preparation available with %s present", key => {
+	const source = { path: "A.md", title: "A", note: "A" };
+	const modal = new EditorialistModal({} as never, {
+		reviewSources: { sources: [source], currentPath: source.path, allowManuscript: true },
+	} as never);
+	Object.assign(modal, { [key]: {} });
+	const root = document.body.createDiv();
+	Reflect.get(modal, "renderSendStep").call(modal, root);
+	expect(root.textContent).toContain("Prepare for AI");
+	expect(root.querySelector("select")?.value).toBe("current");
+});

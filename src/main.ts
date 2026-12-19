@@ -71,6 +71,7 @@ import {
 	type NoteReviewBlockState,
 } from "./core/ReviewBlockFormat";
 import { ReviewEngine } from "./core/ReviewEngine";
+import { disposeReviewAttachments, removeAbandonedReviewAttachments } from "./ui/primitives/ReviewAttachment";
 import type { ReviewSource } from "./core/ReviewFile";
 import { buildReviewTemplate, type ReviewTemplateContext } from "./core/ReviewTemplate";
 import {
@@ -537,7 +538,17 @@ export default class EditorialistPlugin extends Plugin {
 		movePassToContributor: (batchId, reviewerId) => this.movePassToContributor(batchId, reviewerId),
 	});
 
+	private readonly reviewLifetime = new AbortController();
+
+	private closeReviewFiles(): Promise<void> {
+		this.reviewLifetime.abort();
+		return disposeReviewAttachments();
+	}
+
 	async onload(): Promise<void> {
+		this.registerEvent(this.app.workspace.on("quit", tasks => tasks.add(() => this.closeReviewFiles())));
+		this.registerDomEvent(window, "pagehide", () => { void this.closeReviewFiles(); });
+		void removeAbandonedReviewAttachments(window).catch(() => undefined);
 		// First, before any panel draws: hover help starts in a window when a
 		// label is written there, and only once this has been called.
 		startHoverHelp();
@@ -737,6 +748,7 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		void this.closeReviewFiles();
 		// Obsidian submission guideline: do NOT detach leaves of your own view type here —
 		// Obsidian restores workspace state on reload, and registerView() already handles cleanup.
 		this.toolbarOverlay.destroy();
@@ -793,7 +805,7 @@ export default class EditorialistPlugin extends Plugin {
 			nextNoteLabel: launchState.nextNoteLabel,
 			noteUnitLabel: launchState.noteUnitLabel,
 			reviewSources: {
-				sources, selectedText, currentPath: context?.filePath,
+				sources, selectedText, currentPath: context?.filePath, signal: this.reviewLifetime.signal,
 				allowManuscript: Boolean(scope.sourceFolder),
 				read: async source => {
 					const file = this.app.vault.getFileByPath(source.path);

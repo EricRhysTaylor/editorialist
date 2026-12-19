@@ -1,3 +1,15 @@
+## Preparing a review file
+
+In **Revision notes**, choose a passage, a scene or the scenes you want to share. Choose **Prepare for AI** and drag the Markdown file into your chat. Keep the dialog open until it attaches. These controls stay available while an earlier reply is on the clipboard.
+
+Check the file summary for omitted fenced blocks. If you meant to include a letter or another passage inside a code fence, review the prepared file before sending it. A selection can start with a section break. If a comment is missing its closing marker, Editorialist names the scene so you can fix it before trying again.
+
+**Change**, closing the dialog, disabling Editorialist or quitting Obsidian removes the temporary attachment. After an interruption, Editorialist checks for its abandoned attachments the next time it loads. Copies already attached to a chat are outside Editorialist.
+
+## Bringing notes back
+
+Check **Preview destinations** if a passage is missing or appears more than once. This also applies to advice without replacement text. **Import anyway** can place unmatched feedback in the open note.
+
 This page documents what can come back from a reviewer or AI, where each object goes, and how a review batch gets into your vault.
 
 The formats are written for an AI to produce. For an AI review, paste the formatting instructions into the conversation along with your prose. When the feedback comes from a human — margin notes on a printed page, a marked-up document, an email — hand their notes to an AI together with these same instructions, and it shapes them into Editorialist-ready output with your human reviewer credited as the contributor. A human never works from this format directly.

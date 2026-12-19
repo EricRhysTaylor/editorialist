@@ -12,25 +12,37 @@ export interface ReviewFile {
 	name: string;
 	content: string;
 	words: number;
+	omittedBlocks: number;
 	context: ReviewTemplateContext;
 }
 
 export function reviewProse(raw: string): string {
+	return extractProse(raw, false).text;
+}
+
+function extractProse(raw: string, passage: boolean) {
+	let omittedBlocks = 0;
 	let text = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-	if (/^---[ \t]*\n/.test(text)) {
+	if (!passage && /^---[ \t]*\n/.test(text)) {
 		const header = /^---[ \t]*\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\n|$)/m.exec(text);
 		if (!header) throw new Error("Check the closing line of the note properties.");
 		text = text.slice(header[0].length);
 	}
 	// Remove private annotations before parsing review syntax. Never expand embeds.
-	text = text.replace(/%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g, "")
+	text = text.replace(/%%[\s\S]*?(?:(%%)|$)|<!--[\s\S]*?(?:(-->)|$)/g, (_, percent, html) => {
+		if (!percent && !html) throw new Error("Close the unfinished comment before preparing this scene.");
+		return "";
+	})
 		.replace(/!\[\[[^\]\n]*\]\]/g, "")
-		.replace(/^ *(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?^ *\1[ \t]*$/gm, "");
+		.replace(/^ *(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?^ *\1[ \t]*$/gm, () => {
+			omittedBlocks++;
+			return "";
+		});
 	text = stripAllReviewBlocks(text).text;
 	if (/^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist|BatchId:)/im.test(text)) {
 		throw new Error("Check the review block or code fence before preparing this scene.");
 	}
-	return text.replace(/\n{3,}/g, "\n\n").trim();
+	return { text: text.replace(/\n{3,}/g, "\n\n").trim(), omittedBlocks };
 }
 
 export function reviewContext(book: string, sources: ReviewSource[]): ReviewTemplateContext {
@@ -58,12 +70,21 @@ export async function buildReviewFile(
 	}
 	const parts: string[] = [];
 	let words = 0;
+	let omittedBlocks = 0;
 	for (const source of sources) {
-		const clean = reviewProse(await read(source));
-		const body = selection === undefined ? clean : reviewProse(selection);
-		// A selection inside YAML, a private comment or a review block has no delimiters of its own.
-		if (selection !== undefined && !clean.includes(body)) throw new Error("Select a passage in the scene text and try again.");
-		if (!body) throw new Error("No manuscript text found in " + source.title + ".");
+		let body: string;
+		try {
+			const clean = extractProse(await read(source), false);
+			// A selection can begin at a scene break. Only the full note can have properties.
+			const part = selection === undefined ? clean : extractProse(selection, true);
+			body = part.text;
+			if (!body) throw new Error("No manuscript text found.");
+			// Reject selections inside private sections that lack their own delimiters.
+			if (selection !== undefined && !clean.text.includes(body)) throw new Error("Select a passage in the scene text and try again.");
+			omittedBlocks += part.omittedBlocks;
+		} catch (error) {
+			throw new Error("“" + source.title + "” — " + (error instanceof Error ? error.message : "Could not read this scene."));
+		}
 		words += body.split(/\s+/u).length;
 		const route = source.sceneId ? "SceneId: " + source.sceneId : "Note: " + source.note;
 		parts.push("## " + source.title + "\n\n" + route + "\n\n" + body);
@@ -71,5 +92,5 @@ export async function buildReviewFile(
 	const label = sources.length === 1 ? sources[0]!.title : book;
 	const stem = label.replace(/[\\/:*?"<>|]/g, "-").replace(/^[. ]+/, "").slice(0, 64).trim() || "Manuscript";
 	const name = stem + (selection === undefined ? " — Review.md" : " — Passage.md");
-	return { name, content: parts.join("\n\n") + "\n", words, context: reviewContext(book, sources) };
+	return { name, content: parts.join("\n\n") + "\n", words, omittedBlocks, context: reviewContext(book, sources) };
 }

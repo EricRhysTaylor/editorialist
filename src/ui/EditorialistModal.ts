@@ -362,10 +362,10 @@ export class EditorialistModal extends Modal {
 	}
 
 	private renderSendStep(parent: HTMLElement): void {
-		// With notes already back, this step is done for now: one line.
-		const notesBack = Boolean(this.clipboardBatch || this.clipboardEditorialism);
+		// The previous reply can still be on the clipboard when preparing the next scene.
+		const notesBack = !this.reviewFile && Boolean(this.clipboardBatch || this.clipboardEditorialism);
 		const step = this.renderStep(parent, 1, "Send your scenes out", notesBack);
-		if (!notesBack && this.reviewFile) {
+		if (this.reviewFile) {
 			this.reviewFile.mount(step);
 		} else if (!notesBack) {
 			step.createDiv({
@@ -381,7 +381,7 @@ export class EditorialistModal extends Modal {
 					icon: "copy",
 					subtle: notesBack,
 					onClick: async () => {
-						const scope = !notesBack ? this.reviewFile?.instructions() : undefined;
+						const scope = this.reviewFile?.instructions();
 						await this.options.onCopyTemplate(scope?.context, scope?.passage);
 					},
 				}),
