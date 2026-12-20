@@ -23,7 +23,7 @@ Editorialist registers these commands in the command palette:
 | **Open review launcher** | Opens the launcher modal to import a review batch or start a pending-edits review |
 | **Open editor engagement** | Opens [Editor Engagement](Editor-Engagement), with dates, milestones, history, and a revision schedule |
 | **Open author planner** | Opens [Author Planner](Author-Planner) for vault-wide writing goals and schedules |
-| **Open editorial project in workspace** | Opens the active book’s engagement in a full workspace tab |
+| **Open editorial project in sidebar** | Opens the active book’s engagement in the sidebar |
 | **Open line edits** | Opens [Line edits](Line-Edits) in the sidebar |
 | **Open editorialism panel** | Opens the [Editorialisms Panel](Editorialisms-Panel) in the sidebar |
 | **Open pending edits panel** | Opens the [Pending Edits](Pending-Edits) panel in the sidebar |
@@ -87,7 +87,7 @@ When every suggestion is resolved, the pass completes and the batch is recorded:
 
 ## Plan your revision
 
-Open **Editor engagement → Schedule** (or the schedule shown before an engagement is created) to see progress across the whole book and schedule what remains. On an empty plan, **Auto-plan all N open items** spreads every open batch, directive, and pending edit across your working days up to your finish date. You can also add items by hand from **Available work**.
+Run **Open editor engagement** and choose **Open schedule** under **Next up**. If you haven’t set up an engagement, the schedule is already visible. **Add work from this book** opens on an empty plan. Choose **+** beside an item to add it yourself or **Auto-plan all N open items** to spread the work across your working days. Expand **Book progress** to see how much you’ve finished.
 
 For one editor's larger handoff, import line-level work as batches and structural tasks as Editorialisms. Open **… → Editorial deliveries** to add a return deadline. A named editor's line edits can join the delivery automatically. Select individual files under **Related Editorialisms (optional)** if you want to include them. Choose **Plan this delivery** to preview a schedule for just that handoff, using your working capacity and preferred preset. The [Revision Plan](Revision-Plan) page explains triage, estimates, locks, and sessions.
 

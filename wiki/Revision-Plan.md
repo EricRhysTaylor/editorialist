@@ -1,12 +1,12 @@
-The **Schedule** section of [Editor Engagement](Editor-Engagement) brings personal engagement tasks, pending edits, scene batches, Editorialism checklist items, and your responses to editors into one ordered work queue. Run **Open editor engagement**, then choose **Schedule** when an engagement exists. Without an engagement, the revision schedule remains directly available.
+Run **Open editor engagement**. If the book has an [editor engagement](Editor-Engagement), choose **Open schedule** under **Next up**. Otherwise the schedule is already visible. The **Work plan** lists your engagement tasks, pending edits, line edits, Editorialisms and responses in priority order.
 
-This page retains the scheduling reference and its original URL for existing links. For vault-wide personal writing goals, use [Author Planner](Author-Planner).
+For writing goals across books, use [Author Planner](Author-Planner).
 
-<p align="center"><img src="images/panel-revision-plan.png" alt="Schedule tab of an editor engagement: Queue and Days, then Your days from Nov 16 to Jan 3 with the line This week, 6.5 h done, 8.3 of 12 h planned. Last week's days are shaded by the sessions done, a thin bar sits over each day of this week, today is ringed, days due have amber rings, the editor's start has a red ring and the weeks with the editor are purple. 10 sessions planned and the Fill my days button are at the bottom" width="460"></p>
+<p align="center"><img src="images/panel-revision-plan.png" alt="The calendar shows a session on Dec 21 and the editor’s start on Jan 4. Work plan lists the pending edit for Netherfield Dinner above Add work from this book, Book progress and Deadline &amp; capacity." width="460"></p>
 
 ## Progress across the book
 
-The **Progress across the book** card leads the plan. It shows how much work is done and how much is still to go, with a bar, and how many items you finished today and in the last 7 days. Below that are separate totals for **Line edits**, **Editorialisms**, **Notes** (pending edits), and **Responses**. When your Editorialisms contain directives that ask you to choose something, **Decisions** shows how many you have made out of those needed. A recorded decision counts there rather than as done: the directive stays open until its passages are carried through.
+Expand **Book progress** below **Add work from this book** to see **Progress across the book**. It shows how much work is done and how much is still to go, with a bar, and how many items you finished today and in the last 7 days. Below that are separate totals for **Line edits**, **Editorialisms**, **Notes** (pending edits), and **Responses**. When your Editorialisms contain directives that ask you to choose something, **Decisions** shows how many you have made out of those needed. A recorded decision counts there rather than as done: the directive stays open until its passages are carried through.
 
 Progress covers the whole book, not only the work in your plan. Finishing work anywhere counts as done on the day it happens: a batch whose suggestions are all decided or whose review blocks are cleaned away, a line removed from a scene's Pending Edits property, a directive marked done. Totals run from the day tracking began, shown beside the card's title, and work already finished before then is never claimed. An Editorialism you switch to inactive is set aside rather than counted as done, and work you reopen goes back to the to-go count. If a source fails to load, or an Editorialism has no book assigned, its work stays in the to-go count instead of being read as finished, and the rest of the book keeps moving. Progress updates whenever this planner or **Today** refreshes, so a batch you clean leaves Today without opening the planner.
 
@@ -17,9 +17,9 @@ The plan refreshes itself a few seconds after your sources change, waits while y
 ## Build a plan
 
 1. Set your schedule deadline, working minutes for each weekday, and **Finish early by (days)** in **Deadline & capacity**. Zero minutes means a day off. Your working minutes are the same for every book and for your goals in the [Author Planner](Author-Planner): change them in one place and they change everywhere. **Finish early by** starts at 14 days: work due to your editor is planned to be ready that many days before its deadline, so a slow week or a sick day doesn't make you late.
-2. Bring in work. To take in every open item at once, use [Auto-plan](#auto-plan-the-whole-book). To choose by hand, find work in **Available work**: search by scene or instruction, and filter by Notes, Line edits, Editorialisms, Responses, or delivery. Add items one at a time with **+**, or choose **Add all N to the plan** to add everything the current filter shows, with suggested estimates.
+2. **Add work from this book** opens automatically on an empty plan. Use [Auto-plan](#auto-plan-the-whole-book) to schedule everything, or search for a scene or instruction. If several types of work or deliveries are available, use the filters to narrow the list. Choose **+** beside one item or **Add all N to the plan** to add the matches with suggested estimates.
 3. Drag to prioritize, or use **Move up** and **Move down** in **Schedule & options**.
-4. Set a day and a low/high effort range. Switch between **Queue** and **Days** to review the order or daily workload; tasks can also be dragged onto a day.
+4. Set a day and a low and high time estimate. Choose **Show calendar** to drag a session onto a day. Click a day to see its sessions and available time. Choose **Show all** to return to the full plan.
 
 A session still open past its day shows a red edge and an **Overdue** date chip wherever it sits in the queue, so a reordered queue keeps every missed day in view.
 
@@ -47,7 +47,7 @@ If an instruction changes or goes missing, its task asks to be relinked. Once th
 
 ## Auto-plan the whole book
 
-Auto-plan schedules every open review batch, Editorialism directive, and pending edit in the active book across your working days. An empty plan offers **Auto-plan all N open items**. Once the plan has work, the summary offers **Auto-plan N more open items**, followed by your deadline when one is set, whenever the book has open work not yet in the plan. Either opens **Plan all open work**. Work already in your plan keeps its place; only the new items are scheduled.
+Under **Add work from this book**, choose **Auto-plan all N open items** to open **Plan all open work**. On an empty plan the button appears above the available work. If you already have sessions, look below the list. Clear any search or filters that hide items to see the button. Editorialist spreads the remaining work over your working days and keeps existing sessions in place.
 
 The planner's first screen asks for your start date, finish date, and availability. The finish date starts at your book deadline, or 30 days out without one. Estimates are suggested automatically. Open **Ordering & estimates** only when you want to change the preset, session length, or individual estimates. Available presets:
 
@@ -57,7 +57,7 @@ The planner's first screen asks for your start date, finish date, and availabili
 
 Phase suggestions use words in the instruction, not an AI assessment of your manuscript. **Ordering & estimates → Review ordering & estimates** lets you change phases, enter effort ranges, or leave individual items out. Unknown phases or effort appear under **Needs attention** with a shortcut to adjust the item.
 
-Set your planning window, session length, working minutes for each weekday, and **Finish early by (days)**. **Preview plan** previews the proposed sessions without saving. Scheduling uses the upper estimate, subtracts existing commitments, including the time your goals and other books already hold on each day, and never schedules past the finish date or the item’s own deadline, such as a delivery's return date, the engagement start, or a milestone. Your schedule deadline applies only to required work with no date of its own. Work due to your editor is fitted by its aim date first and uses the days of your cushion only when it will not fit otherwise; the preview lists those sessions under **Inside your cushion**, so you can add working time or start sooner. Existing dated work without an estimate reserves its entire day. Work that cannot fit stays unscheduled; work lacking a phase or valid estimate stays in Available work.
+Set your planning window, session length, working minutes for each weekday, and **Finish early by (days)**. **Preview plan** previews the proposed sessions without saving. Scheduling uses the upper estimate, subtracts existing commitments, including the time your goals and other books already hold on each day, and never schedules past the finish date or the item’s own deadline, such as a delivery's return date, the engagement start, or a milestone. Your schedule deadline applies only to required work with no date of its own. Work due to your editor is fitted by its aim date first and uses the days of your cushion only when it will not fit otherwise; the preview lists those sessions under **Inside your cushion**, so you can add working time or start sooner. Existing dated work without an estimate reserves its entire day. Work that cannot fit stays unscheduled; work lacking a phase or valid estimate stays under **Add work from this book**.
 
 Suggested effort is a starting assumption: existing Editorialism heuristics, or five minutes per remaining batch suggestion and fifteen per memo, with a ±25% range. Replace these with your own ranges when known. Large tasks split into numbered sessions that keep their original source link. Marking a session **Done** completes only that planning session; it does not check off an Editorialism or accept suggestions.
 
@@ -67,7 +67,7 @@ Suggested effort is a starting assumption: existing Editorialism heuristics, or 
 
 ## Group an editor's delivery
 
-Each pass from a person adds a **Write your response to** *(editor)* task. It shares the pass's delivery and return date, Auto-plan places it after that pass's changes, **Start** opens the response window, and it is done once you save a response, as a letter or in their Word file. Passes from an AI have none.
+Each pass from a human reviewer adds a **Write your response to** *(editor)* task. It shares the pass's delivery and return date, Auto-plan places it after that pass's changes, **Start** opens the response window, and it is done once you save a response, as a letter or in their Word file. AI passes have no response task. Your own edits, including edits from Writing Studio, stay in the work list without a delivery or a response task.
 
 A named human reviewer's line edits join their open delivery for that role or start a new one (see [Importing Reviews](Importing-Reviews#after-import-deliveries-and-planning)). Editorialisms stay standalone unless you select them under **Related Editorialisms (optional)**. Open **Editorial deliveries** from the panel's **…** menu to choose files, add the return deadline and optional source note, rename the handoff, or change which batches belong to it.
 

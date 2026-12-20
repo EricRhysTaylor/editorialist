@@ -31,7 +31,7 @@ The count is the folder’s total, so cutting words lowers it, and moving a note
 
 ## Fill my days
 
-**Fill my days**, under the squares, plans your goals and what is due to your editor together, so the two never claim the same hour. It also opens from the **Schedule** tab of an [editor engagement](Editor-Engagement). It opens on the plan itself, already worked out, and **Use this plan** saves it. You don't have to fill anything in: the hours are the ones you last set, and each piece of work comes with a time.
+**Fill my days**, under the squares, plans your goals and what is due to your editor together, so the two never claim the same hour. In an [editor engagement](Editor-Engagement), choose **Open schedule**, then **Show calendar** to find **Fill my days** below the calendar. It opens on the plan itself, already worked out, and **Use this plan** saves it. You don't have to fill anything in: the hours are the ones you last set, and each piece of work comes with a time.
 
 - A goal with a word count gets the words still to write at your **Drafting rate**, from Editorialist's settings. 25,000 words at 750 an hour is 33.5 hours. The time falls as you write.
 - An engagement task gets an hour, until you give it a time of your own.
@@ -54,7 +54,7 @@ The four steps above the plan change an answer in it. Click one to open it; noth
 
 Goals are planned to their own dates; the cushion kept before an editor's deadline does not apply to them. A book's feedback work, its review batches, Editorialism directives and pending edits, is planned from that book's own schedule; Fill my days leaves those sessions where they are and plans around them.
 
-**Sessions**, below your goals, lists what is planned as a **Queue** or by **Days**. Target dates influence ordering; hard deadlines constrain placement. Sessions for the same goal stay ordered, while unrelated goals can still be scheduled if another goal cannot fit. Work that does not fit remains visible as unscheduled.
+Expand **Sessions** below your goals to see **Planned sessions** in priority order. Click a date in **Your days** to see that day’s sessions. Choose **Show all** to return to the full list. Target dates help order the work. Hard deadlines limit when the work can fit. Sessions for the same goal stay ordered, while unrelated goals can still be scheduled if another goal cannot fit. Work that does not fit remains visible as unscheduled.
 
 Marking a session **Done** from its circle records work on that session. Use **Mark complete** on the goal when its outcome is achieved. Your goals and each book keep their own sessions, but they share one set of hours, and each planner leaves alone the time the others already hold. **Today** adds them up: when the day's sessions need more time than you set aside for that day, it says so, so you can move some to another day.
 

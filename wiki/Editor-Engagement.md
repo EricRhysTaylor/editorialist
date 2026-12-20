@@ -1,17 +1,17 @@
-Keep an editor’s agreed dates, the documents you send, your tasks, shared milestones, and activity history together for the active book. Run **Open editor engagement**, or choose **Editor engagement** from the panel’s mode selector. The view has three tabs: **Overview**, **Schedule**, and **History**. **Open engagement in workspace**, in the panel's **⋯** menu, opens the same plan in a full workspace tab.
+Run **Open editor engagement** or choose **Editor engagement** in the sidebar to see the active book’s dates, documents, tasks and milestones. Choose **Open schedule** under **Next up** to plan the work. Choose **Engagement** to return to the overview.
 
-<p align="center"><img src="images/panel-editor-engagement.png" alt="Editor engagement overview for Morgan Lee: the Overview, Schedule and History tabs, the start date 16 days away, the engagement bar with your preparation, the editor's stretch and your questions, the day to aim for, and Next up with the next session and the next date due" width="460"></p>
+<p align="center"><img src="images/panel-editor-engagement.png" alt="Morgan Lee’s copy edit starts Jan 4. Next up shows a pending edit for Netherfield Dinner and the Open schedule button. Activity records and Engagement history appear below the milestones." width="460"></p>
 
 ## Create an engagement
 
 1. Choose **Create engagement**. Select an existing human contributor, or enter an editor’s name when no human profiles exist.
 2. Enter the engagement title and **Agreed start date**. The collaboration link, expected and actual return dates, and delivery for the returned manuscript are optional.
 3. Set **Days for questions after return**. Once you record the actual return date, the overview shows the questions due date.
+4. Save, then add your documents, tasks, and milestones. New engagements start with empty lists.
 
 When you import tracked changes from your editor’s Word document, Editorialist can link the matching delivery to the engagement as its **Returned manuscript**. The delivery’s receipt date and the engagement’s actual return date then stay in sync. If you already entered a return date, it carries over to the delivery.
 
 Importing an Editorialism leaves the engagement and its dates unchanged, even when the same editor wrote it. To include a file, open **… → Editorial deliveries**, edit the returned manuscript’s delivery and select it under **Related Editorialisms (optional)**.
-4. Save, then add your documents, tasks, and milestones. New engagements start with empty lists.
 
 Click your editor's name on the overview to open a window about them. It says that feedback you import from them is filed under their name. Its choices are **Edit profile**, **Choose a different editor**, **Credit an imported file to someone else** and **Merge with a duplicate name**, each with a line saying what it does. If the saved profile becomes unavailable, relink it in **Engagement details**. AI contributors are excluded from the editor selector.
 
@@ -35,9 +35,11 @@ The chat icon in the corner of the editor's card opens **Engagement notes**, the
 
 ### Next up
 
-**Next up** names the book's next session by the same rule Today uses: a session left from an earlier day or scheduled for today comes first, then the first session of the next scheduled day, then the first unscheduled item in your work queue. Today also counts your writing goals, so when a goal session comes first there, Today names it and this card still names the book's. Click an engagement task's circle and choose **Done** to finish it right there, or **Open** to reopen it; any other kind of work shows what it is, when it is scheduled, and an **Open** button. A session whose day has passed says **Overdue** and its day in red, with a red edge on the card, as Today and the work queue mark it. The card also shows the next open milestone, marked overdue in amber once its date passes, and **Open schedule**. When the queue is empty, it says so and points you to the **Schedule** tab.
+**Next up** shows the book’s next session. Overdue work and today’s sessions come first, followed by the next scheduled day and then unscheduled work. **Today** also considers writing goals, so it can show a different session.
 
-Below it, **Documents**, **Other tasks**, and **Milestones** follow as sections you can collapse; each remembers whether you left it open or closed. Each thing appears once, with one status: a task is done or open, a document is sent or not, and a milestone is met by what is due on it. Quiet icon actions sit at the right of each row.
+For an engagement task, click its circle and choose **Done** or **Open**. For other work, choose **Open** to go to the source. A red edge and date mark an overdue session. The next open milestone turns amber when overdue. **Open schedule** is available even before you add your first session.
+
+Expand **Documents**, **Tasks**, **Milestones**, **Activity records** or **Engagement history** for details. When you have documents, the **Tasks** section is called **Other tasks**. Each section remembers whether you left it open or closed.
 
 ## Documents
 
@@ -69,7 +71,7 @@ Sent a revised version? **Record another send…** under a document's sends adds
 
 ## Due dates and milestones
 
-A task or document can be due on a date of its own, when the engagement starts, or on a milestone. A task with no date of its own is due with its document. A date due when the engagement starts is a promise to your editor, so Editorialist aims to have it ready your cushion of days early, set under **Finish early by** in **Schedule**; your own dates are aimed at as set. The schedule’s own deadline stays independently editable, and the start date does not cut off work after an editor returns.
+A task or document can be due on a date of its own, when the engagement starts, or on a milestone. A task with no date of its own is due with its document. A date due when the engagement starts is a promise to your editor, so Editorialist aims to have it ready your cushion of days early, set under **Deadline & capacity** in the schedule; your own dates are aimed at as set. The schedule’s own deadline stays independently editable, and the start date does not cut off work after an editor returns.
 
 Milestones are dates you share with your editor, such as an approval or a call. They have no circle of their own. Make tasks and documents due on a milestone, and it reads **Done** once its tasks are done and its documents sent; until then it names what is still open, and turns red once its date passes. A milestone with nothing due on it reads **Passed** once its date has gone by. Moving a milestone's date moves everything due on it.
 
@@ -79,15 +81,19 @@ Prepare and exchange files through your editor’s collaboration service, email,
 
 ## Schedule the work
 
-Open **Schedule** to see the book's days as squares, a week to a row, as the [Author Planner](Author-Planner) draws them for all your books. The calendar starts a week back, so you can see the week gone by: a past day fills with the sessions you marked done. From today on, a square fills with the time planned that day against the time you set aside, turns red past it, and is tinted while the manuscript is with your editor. An amber ring marks a day something is due, a red ring marks the agreed start, and today has a ring of its own. Above the calendar, **This week** gives the hours done and planned against the hours you set aside, and a thin bar over each day of this week fills with that day's share. Hover a square for the day's sessions, done or not, and click it to open that day in **Days**. In the side panel the days are short, wide tiles, up to six weeks ahead. **Fill my days**, under the squares, plans this engagement's tasks together with your writing goals; see [Author Planner](Author-Planner#fill-my-days). Below them are the ordered **Queue**, daily **Days** view, deadline, weekday capacity, and how many days early to finish work due to your editor. Personal tasks join imported review batches, Editorialism directives, and pending edits. Review a schedule preview before applying it, then resolve feedback in its own workflow. Marking a scheduled session **Done** records the planning session; finishing the feedback itself is separate.
+Choose **Open schedule** under **Next up**. The **Work plan** lists your sessions in priority order. If the plan is empty, **Add work from this book** opens so you can choose individual items or let Editorialist schedule all the open work. Set your hours and finish date under **Deadline & capacity**.
 
-<p align="center"><img src="images/panel-revision-plan.png" alt="Schedule tab of an editor engagement: Queue and Days, then Your days from Nov 16 to Jan 3 with the line This week, 6.5 h done, 8.3 of 12 h planned. Last week's days are shaded by the sessions done, a thin bar sits over each day of this week, today is ringed, days due have amber rings, the editor's start has a red ring and the weeks with the editor are purple. 10 sessions planned and the Fill my days button are at the bottom" width="460"></p>
+Choose **Show calendar** to see **Your days** above the list. Last week shows the sessions you finished. From today on, each square shows how much of that day’s time you’ve planned. Red means you’ve planned more than the time available. An amber ring marks a due date and a red ring marks the agreed start. Shaded days show when your editor has the manuscript.
+
+Hover over a day to see its sessions. Click it to see just that day’s work, then choose **Show all** to return to the full list. **Fill my days** below the calendar plans engagement tasks alongside your [writing goals](Author-Planner#fill-my-days). Mark a session **Done** when you finish that session. Resolve the feedback itself in the review.
+
+<p align="center"><img src="images/panel-revision-plan.png" alt="The calendar shows a session on Dec 21 and the editor’s start on Jan 4. Work plan lists the pending edit for Netherfield Dinner above Add work from this book, Book progress and Deadline &amp; capacity." width="460"></p>
 
 See [Revision Plan](Revision-Plan) for estimates, automatic planning, delivery scheduling, prerequisites, and preserved dates.
 
 ## History and optional archives
 
-Choose **Record activity** to record something sent, something received, or a note. A date and description are required; the document, the file, and file names are optional. Sends you record in a document's details appear here too, with the document's name. Record events that have happened; put future work in the schedule. Records can be corrected or deleted later.
+On the overview, expand **Activity records** and choose **Record activity** to record something sent, something received, or a note. A date and description are required; the document, the file, and file names are optional. Sends you record in a document's details appear here too, with the document's name. Record events that have happened; put future work in the schedule. Records can be corrected or deleted later.
 
 <p align="center"><img src="images/engagement-history.png" alt="Activity records with a sent record and a note, each with its kind icon and an edit action, and Record activity below" width="460"></p>
 
