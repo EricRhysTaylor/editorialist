@@ -279,15 +279,16 @@ interface ReviewLaunchTarget {
 
 export type { PendingEditsSummary };
 
-// Resolved source for a "Backup to cut file" action: either a manual editor
-// selection or a cut/condense suggestion's target, plus the scene file both
-// belong to so text and destination never drift apart.
-// The reviewer named on a batch: the first named contributor among the imported
-// suggestions and memos. Null when the paste named no reviewer.
-function firstNamedContributor(groups: ReviewImportNoteGroup[]): ReviewContributor | null {
+// Studio edits are the author's own work, even if their profile also lists
+// an editor role. Keep the edits in the plan without a delivery or reply.
+function isOutsideReview(item: Pick<ReviewSuggestion, "source" | "contributor">): boolean {
+	return !item.source.studioId && passReviewerType(item.contributor) !== "author";
+}
+
+function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor | null {
 	for (const group of groups) {
-		for (const contributor of [...group.suggestions.map((result) => result.suggestion.contributor), ...group.memos.map((memo) => memo.contributor)]) {
-			if (contributor.raw.rawName?.trim()) return contributor;
+		for (const item of [...group.suggestions.map(result => result.suggestion), ...group.memos]) {
+			if (item.contributor.raw.rawName?.trim() && isOutsideReview(item)) return item.contributor;
 		}
 	}
 	return null;
@@ -387,8 +388,8 @@ export default class EditorialistPlugin extends Plugin {
 		findDuplicateSweep: (batch) => this.registry.findDuplicateSweep(batch),
 		recordImportedBatch: async (batch, groups, status, currentNotePath) => {
 			await this.registry.recordImportedBatch(batch, groups, status, currentNotePath);
-			const contributor = firstNamedContributor(groups);
-			await this.linkBatchToDelivery(batch.batchId, contributor?.displayName, contributor ? formatReviewerTypeLabel(passReviewerType(contributor)) : "", contributor?.kind === "ai");
+			const contributor = firstNamedReviewer(groups);
+			if (contributor) await this.linkBatchToDelivery(batch.batchId, contributor.displayName, formatReviewerTypeLabel(passReviewerType(contributor)), contributor.kind === "ai");
 		},
 		getSweepRegistryEntry: (batchId) => this.getSweepRegistryEntry(batchId),
 		updateSweepRegistry: (batchId, updates, options) =>
@@ -1270,7 +1271,7 @@ export default class EditorialistPlugin extends Plugin {
 				const text = this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
 				const session = this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null));
 				for (const item of [...session.suggestions, ...session.memos]) {
-					if (item.source.batchId && !senders.has(item.source.batchId)) senders.set(item.source.batchId, item.contributor);
+					if (item.source.batchId && !senders.has(item.source.batchId) && isOutsideReview(item)) senders.set(item.source.batchId, item.contributor);
 				}
 				candidates.push(...batchWork(session).filter((item) => activeBatches.some((batch) => batch.batchId === item.locator)).map((item) => {
 					const importedAt = activeBatches.find((batch) => batch.batchId === item.locator)?.importedAt;

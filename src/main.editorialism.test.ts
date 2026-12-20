@@ -1,3 +1,4 @@
+import { TFile } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import EditorialistPlugin from "./main";
 
@@ -59,5 +60,37 @@ describe("Editorialist sidebar placement", () => {
 		await plugin.openAuthorPlanner();
 		expect(workspace.revealLeaf).toHaveBeenCalledWith(side === "main" ? fallback : previous);
 		expect(previous.detach).toHaveBeenCalledTimes(side === "main" ? 1 : 0);
+	});
+});
+
+describe("planning an imported pass", () => {
+	it.each([
+		["author", undefined, false],
+		["copy-editor", "studio-edit", false],
+		["copy-editor", undefined, true],
+	] as const)("routes %s, Studio ID %s, to the right work", async (role, studioId, external) => {
+		const plugin = new EditorialistPlugin({} as never, {} as never);
+		const path = "Book/1.md";
+		const file = Object.assign(new TFile(), { path });
+		const batch = { batchId: "pass", importedAt: Date.now(), importedNotePaths: [path], status: "in_progress" };
+		// The author's profile can have an editor role from another pass.
+		const contributor = { kind: "human", displayName: "June", reviewerType: "copy-editor", raw: { rawType: role, rawName: "June" } };
+		const suggestion = { contributor, source: { batchId: batch.batchId, studioId }, status: "pending" };
+		const groups = [{ suggestions: [{ suggestion }], memos: [] }];
+		const recordImportedBatch = vi.fn();
+		const linkBatchToDelivery = vi.fn();
+		Object.assign(plugin, {
+			app: { vault: { getAbstractFileByPath: () => file } },
+			registry: { recordImportedBatch, applyPersistedReviewState: (value: unknown) => value },
+			linkBatchToDelivery, getRevisionPlan: () => ({}), manuscriptPathSet: () => new Set([path]),
+			listEditorialismsForActiveBook: () => [], getSweepRegistryEntries: () => [batch], getEditorialDeliveries: () => [],
+			resolveOpenNoteText: () => "Scene", reviewEngine: { buildSession: () => ({ notePath: path, suggestions: [suggestion], memos: [] }) },
+		});
+		await plugin["batchProcessor"]["host"].recordImportedBatch(batch as never, groups as never, "in_progress");
+		expect(recordImportedBatch).toHaveBeenCalledOnce();
+		expect.soft(linkBatchToDelivery).toHaveBeenCalledTimes(external ? 1 : 0);
+		const work = await plugin["collectBookWork"]({ label: "Book", sourceFolder: "Book", structured: false }, null);
+		expect(work.warnings).toEqual([]);
+		expect(work.candidates.map(item => item.kind)).toEqual(external ? ["batch", "response"] : ["batch"]);
 	});
 });
