@@ -124,6 +124,8 @@ export function createReviewToolbarElement(
 	// `el.ownerDocument.body`, which is how popout windows get their own toolbar.
 	const overlay = activeDocument.body.createDiv({ cls: "editorialist-toolbar-overlay" });
 	markAsNonEditorSurface(overlay);
+	// Shift/Cmd switch the toolbar's actions; hear them in the window it lives in.
+	tracker.trackWindow(activeWindow);
 
 	const toolbar = overlay.createDiv({ cls: "editorialist-toolbar" });
 	markAsNonEditorSurface(toolbar);
