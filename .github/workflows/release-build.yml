@@ -20,6 +20,15 @@ on:
         required: false
         type: boolean
         default: false
+      nonce:
+        description: 'Set by scripts/release.mjs so it can find the run it started; leave blank'
+        required: false
+        type: string
+        default: ''
+
+# The nonce in the run's name lets scripts/release.mjs pick out its own run
+# when gh does not print the run URL.
+run-name: Release build ${{ inputs.version }} ${{ inputs.nonce }}
 
 # No token permissions by default; the job below asks for exactly what it uses.
 permissions: {}

@@ -54,18 +54,46 @@ describe("release script: who answers a yes/no question", () => {
 	});
 });
 
-describe("release script: reading --yes", () => {
-	it("takes the approved version as --yes <version> or --yes=<version>", () => {
-		expect(parseArgs(["minor", "--yes", "3.9.0", "--title", "3.9.0 — Notes"])).toMatchObject({ bump: "minor", approvedVersion: "3.9.0", title: "3.9.0 — Notes" });
-		expect(parseArgs(["--yes=3.9.0"])).toMatchObject({ bump: null, approvedVersion: "3.9.0" });
-		expect(parseArgs([])).toMatchObject({ bump: null, approvedVersion: null });
+describe("release script: reading --yes and --finish", () => {
+	it("takes phase 1's approval as --yes <version> or --yes=<version>", () => {
+		expect(parseArgs(["minor", "--yes", "3.9.0", "--title", "3.9.0 — Notes"])).toMatchObject({ bump: "minor", approvedVersion: "3.9.0", finishVersion: null, title: "3.9.0 — Notes" });
+		expect(parseArgs(["minor", "--yes=3.9.0"])).toMatchObject({ bump: "minor", approvedVersion: "3.9.0" });
+		expect(parseArgs([])).toMatchObject({ bump: null, approvedVersion: null, finishVersion: null });
 	});
 
-	it("refuses a bare --yes, or one followed by something other than a version", () => {
-		expect(() => parseArgs(["--yes"])).toThrow(/needs the version Eric approved/);
-		expect(() => parseArgs(["--yes", "minor"])).toThrow(/needs the version Eric approved/);
-		expect(() => parseArgs(["minor", "--yes", "--title", "x"])).toThrow(/needs the version Eric approved/);
-		expect(() => parseArgs(["--yes="])).toThrow(/needs the version Eric approved/);
+	it("takes phase 2's approval as --finish <version> or --finish=<version>", () => {
+		expect(parseArgs(["--finish", "3.9.0"])).toMatchObject({ bump: null, finishVersion: "3.9.0", approvedVersion: null });
+		expect(parseArgs(["--finish=3.9.0"])).toMatchObject({ bump: null, finishVersion: "3.9.0" });
+	});
+
+	it("refuses --yes when finishing, so phase 1's approval never publishes", () => {
+		// Replaying "npm run release -- --yes 3.9.0" after 3.9.0 is drafted.
+		expect(() => parseArgs(["--yes", "3.9.0"])).toThrow(/pass --finish <version>/);
+		expect(() => parseArgs(["--yes=3.9.0"])).toThrow(/pass --finish <version>/);
+	});
+
+	it("refuses --finish when starting a release", () => {
+		expect(() => parseArgs(["minor", "--finish", "3.9.0"])).toThrow(/--finish applies only to finishing/);
+	});
+
+	it("refuses a flag given twice", () => {
+		expect(() => parseArgs(["minor", "--yes", "3.9.0", "--yes", "3.10.0"])).toThrow(/--yes was given twice/);
+		expect(() => parseArgs(["minor", "--yes=3.9.0", "--yes", "3.9.0"])).toThrow(/--yes was given twice/);
+		expect(() => parseArgs(["--finish", "3.9.0", "--finish=3.9.1"])).toThrow(/--finish was given twice/);
+		expect(() => parseArgs(["minor", "--title", "a", "--title", "b"])).toThrow(/--title was given twice/);
+	});
+
+	it("refuses an approval flag without a version", () => {
+		expect(() => parseArgs(["minor", "--yes"])).toThrow(/--yes needs the version Eric approved/);
+		expect(() => parseArgs(["minor", "--yes", "--title", "x"])).toThrow(/--yes needs the version Eric approved/);
+		expect(() => parseArgs(["minor", "--yes="])).toThrow(/--yes needs the version Eric approved/);
+		expect(() => parseArgs(["--finish"])).toThrow(/--finish needs the version Eric approved/);
+		expect(() => parseArgs(["--finish", "minor"])).toThrow(/--finish needs the version Eric approved/);
+	});
+
+	it("names --finish when the finish question is refused or mismatched", async () => {
+		await expect(confirm("Finish release 3.9.0? [y/N] ", { isTTY: false, version: "3.9.0", flag: "--finish" })).rejects.toThrow(/Pass --finish <version>/);
+		await expect(confirm("Finish release 3.9.0? [y/N] ", { isTTY: false, approvedVersion: "3.8.0", version: "3.9.0", flag: "--finish" })).rejects.toThrow(/--finish 3.8.0 does not match/);
 	});
 });
 
@@ -77,49 +105,35 @@ describe("release script: which build run it watches", () => {
 		expect(runIdFromDispatchOutput("")).toBeNull();
 	});
 
-	const sha = "a".repeat(40);
-	const movedSha = "c".repeat(40);
-	const otherSha = "b".repeat(40);
-	const dispatchedAt = Date.parse("2026-12-20T18:00:00Z");
-	const since = dispatchedAt - 10 * 60_000;
+	const nonce = "9f3c1a7be04d2e58";
+	const ours = { databaseId: 300, displayTitle: `Release build 3.9.0 ${nonce}`, event: "workflow_dispatch" };
 
-	const ours = { databaseId: 300, headSha: sha, createdAt: "2026-12-20T18:00:04Z", status: "queued", event: "workflow_dispatch" };
-
-	it("skips a newer unfinished run on another commit and picks its own", () => {
-		const someoneElses = { databaseId: 301, headSha: otherSha, createdAt: "2026-12-20T18:00:05Z", status: "in_progress", event: "workflow_dispatch" };
-		expect(pickDispatchedRun([someoneElses, ours], { shas: [sha], since, knownIds: [] }).run).toEqual(ours);
+	it("skips another operator's dry run on the same commit that appeared first, and picks its own by nonce", () => {
+		const dryRun = { databaseId: 301, displayTitle: "Release build 3.9.0 ", event: "workflow_dispatch" };
+		const otherScript = { databaseId: 302, displayTitle: "Release build 3.9.0 0000aaaa1111bbbb", event: "workflow_dispatch" };
+		expect(pickDispatchedRun([otherScript, dryRun, ours], { nonce })).toEqual(ours);
 	});
 
-	it("accepts main's commit read before or after the dispatch", () => {
-		const onMoved = { ...ours, headSha: movedSha };
-		expect(pickDispatchedRun([onMoved], { shas: [sha, movedSha], since, knownIds: [] }).run).toEqual(onMoved);
+	it("finds nothing while its run has not appeared yet", () => {
+		const dryRun = { databaseId: 301, displayTitle: "Release build 3.9.0 ", event: "workflow_dispatch" };
+		expect(pickDispatchedRun([dryRun], { nonce })).toBeNull();
 	});
 
-	it("still finds its run when this Mac's clock is a few minutes ahead of GitHub's", () => {
-		const earlyStamp = { ...ours, createdAt: "2026-12-20T17:57:00Z" };
-		expect(pickDispatchedRun([earlyStamp], { shas: [sha], since, knownIds: [] }).run).toEqual(earlyStamp);
+	it("does not match a nonce that is only part of another word", () => {
+		const longer = { databaseId: 303, displayTitle: `Release build 3.9.0 ${nonce}ff`, event: "workflow_dispatch" };
+		expect(pickDispatchedRun([longer], { nonce })).toBeNull();
 	});
 
-	it("skips a run on the same commit that already existed before the dispatch", () => {
-		const earlier = { databaseId: 299, headSha: sha, createdAt: "2026-12-20T18:00:01Z", status: "in_progress", event: "workflow_dispatch" };
-		expect(pickDispatchedRun([earlier, ours], { shas: [sha], since, knownIds: [299] }).run).toEqual(ours);
+	it("refuses to look without a nonce", () => {
+		expect(() => pickDispatchedRun([ours], { nonce: "" })).toThrow(/needs the dispatch's nonce/);
 	});
+});
 
-	it("skips a run created long before the dispatch", () => {
-		const old = { databaseId: 250, headSha: sha, createdAt: "2026-12-20T17:30:00Z", status: "in_progress", event: "workflow_dispatch" };
-		expect(pickDispatchedRun([old], { shas: [sha], since, knownIds: [] }).run).toBeNull();
-	});
-
-	it("still finds its run if it finished before the first look", () => {
-		const done = { ...ours, status: "completed" };
-		expect(pickDispatchedRun([done], { shas: [sha], since, knownIds: [] }).run).toEqual(done);
-	});
-
-	it("reports two new runs on its commit instead of guessing", () => {
-		const twin = { ...ours, databaseId: 302 };
-		const result = pickDispatchedRun([twin, ours], { shas: [sha], since, knownIds: [] });
-		expect(result.run).toBeNull();
-		expect(result.ambiguous.map((r) => r.databaseId)).toEqual([302, 300]);
+describe("release script: the build workflow carries the nonce", () => {
+	it("declares an optional nonce input and puts it in the run name", () => {
+		const workflow = fs.readFileSync(path.resolve(__dirname, "../.github/workflows/release-build.yml"), "utf8");
+		expect(workflow).toMatch(/\n {6}nonce:\n(?: {8}.*\n)*? {8}required: false\n/);
+		expect(workflow).toMatch(/\nrun-name: Release build \$\{\{ inputs\.version \}\} \$\{\{ inputs\.nonce \}\}\n/);
 	});
 });
 

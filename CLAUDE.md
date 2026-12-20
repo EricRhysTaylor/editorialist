@@ -65,7 +65,7 @@ npm run release:check    # check + tests + css-drift + build
 npm run release -- patch # bump, rebuild, commit, tag, PUSH, open a draft GitHub Release
 npm run release -- patch --notes <file> --title "<title>"  # same, with the notes and title on the draft from the start
 npm run release          # finish: CI build + asset upload + publish + download check (one y)
-# With no terminal (an agent), add --yes <approved version> after the --, or it stops at its question.
+# With no terminal (an agent), add --yes <version> to start or --finish <version> to finish, after the --.
 npm run publish-wiki     # mirror wiki/ over the public wiki, then redeploy the docs site
 npm run backup           # commits everything and PUSHES main — Eric's tool, never an agent's
 ```
@@ -114,18 +114,21 @@ his yes to that stage.
    `npm run release -- <bump> --notes <file> --title "<title>" --yes <version>`.
    This bumps, tags, pushes and creates the GitHub draft.
 2. **Publish.** Ask him to authorize publishing, with the draft's link. Then run
-   `npm run release -- --yes <version>`. It builds on GitHub, attaches the three
-   files, publishes and checks the downloads.
+   `npm run release -- --finish <version>`. It builds on GitHub, attaches the
+   three files, publishes and checks the downloads.
 
-   `--yes <version>` is the agent's answer to the script's one question at each
-   of these two stages ("Proceed?" or "Finish release?"). Pass it only after
-   Eric's yes to that stage, naming the version he approved. The script refuses
-   a bare `--yes`, and a version other than the one this run would release; a
-   rerun that would compute a new version never approves it by itself. Put it
-   after the `--`: in `npm run release --yes 3.9.0`, npm takes `--yes` as its
-   own. Without a terminal and without `--yes`, the script stops and
-   changes nothing. `--yes` never answers "Repair/update assets?" for a release
-   that is already public; that needs a person at a terminal.
+   Each stage has its own flag, the agent's answer to the script's one question
+   there: `--yes <version>` for stage 1's "Proceed?", `--finish <version>` for
+   stage 2's "Finish release?". Pass it only after Eric's yes to that stage,
+   naming the version he approved. The script refuses a flag without a version,
+   a flag given twice, a version other than the one this run would release, and
+   a flag in the wrong stage (`--yes` when finishing, `--finish` when
+   starting). So a rerun that computes a new version never approves it by
+   itself, and stage 1's approval never publishes. Put the flag after the `--`:
+   in `npm run release --finish 3.9.0`, npm takes the flag as its own. Without
+   a terminal and without the flag, the script stops and changes nothing.
+   `--finish` never answers "Repair/update assets?" for a release that is
+   already public; that needs a person at a terminal.
 3. **Wiki.** When `wiki/` changed, ask him to authorize publishing it, naming the
    pages and pictures that change. Then run `npm run publish-wiki`. It mirrors
    `wiki/` over the public wiki and starts the docs site's redeploy.
