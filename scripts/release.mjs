@@ -24,12 +24,19 @@
 //          assets, and upload manifest.json, main.js, styles.css to the release.
 //       3. Publishes the draft (with confirmation).
 //
+// With no terminal (an agent), name the version Eric approved for that stage:
+// `--yes <version>` for phase 1, `--finish <version>` for phase 2. Without it
+// the script stops at its question. Put the flag after npm's "--":
+// `npm run release -- minor --yes 3.9.0`, `npm run release -- --finish 3.9.0`.
+//
 // Requires: gh CLI authenticated, releases cut from main.
 
-import { execFileSync, execSync } from "node:child_process";
-import { readFileSync, writeFileSync, unlinkSync, existsSync } from "node:fs";
+import { execFileSync, execSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync, unlinkSync, existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { fileURLToPath } from "node:url";
 
 const ROOT = process.cwd();
 const MANIFEST = path.join(ROOT, "manifest.json");
@@ -100,9 +107,25 @@ function writeJSON(file, data) {
 // command, and when the script ends, so it can exit.
 let prompts = null;
 
+// Resolves with the typed line, or null when input closes (Ctrl+D) or is
+// interrupted (Ctrl+C) before an answer. Without that, a closed input left
+// the question waiting forever and the script ended with exit code 0.
 function prompt(question) {
 	prompts ??= readline.createInterface({ input: process.stdin, output: process.stdout, crlfDelay: Infinity });
-	return new Promise((resolve) => prompts.question(question, resolve));
+	const reader = prompts;
+	return new Promise((resolve) => {
+		const onClose = () => {
+			if (prompts === reader) prompts = null;
+			resolve(null);
+		};
+		reader.once("close", onClose);
+		reader.once("SIGINT", () => reader.close());
+		reader.question(question, (answer) => {
+			reader.off("close", onClose);
+			reader.removeAllListeners("SIGINT");
+			resolve(answer);
+		});
+	});
 }
 
 function closePrompts() {
@@ -110,14 +133,70 @@ function closePrompts() {
 	prompts = null;
 }
 
-async function confirm(question) {
-	if (!process.stdin.isTTY) return true;
-	return /^y(es)?$/i.test((await prompt(question)).trim());
+// How a yes/no question gets its answer. Each stage has its own flag:
+// `--yes <version>` answers phase 1's "Proceed?", and `--finish <version>`
+// answers phase 2's "Finish release?". Each answers yes only for the version
+// it names: that is how an agent, which has no terminal, runs a stage Eric
+// approved for that version. A different version is refused even at a
+// terminal, so a rerun that computes a new version cannot approve it by
+// itself, and one stage's approval never carries into the other. Without the
+// flag a terminal asks. With neither, the question is refused: the script
+// never answers yes on its own. Questions no flag covers (yesAllowed false)
+// always need a person at a terminal, and a flag passed for one of them is
+// refused ("wrong-question"): it was given to approve something else, such as
+// --finish for a draft when the release is already published.
+/**
+ * @typedef {{ isTTY?: boolean, approvedVersion?: string | null, version?: string | null, yesAllowed?: boolean, flag?: string }} ConfirmOptions
+ * @param {ConfirmOptions} options
+ * @returns {"yes" | "ask" | "refuse" | "mismatch" | "wrong-question"}
+ */
+export function confirmDecision({ isTTY = false, approvedVersion = null, version = null, yesAllowed = true }) {
+	if (approvedVersion && !yesAllowed) return "wrong-question";
+	if (approvedVersion) return approvedVersion === version ? "yes" : "mismatch";
+	if (isTTY) return "ask";
+	return "refuse";
+}
+
+/**
+ * @param {string} question
+ * @param {ConfirmOptions & { promptFn?: (question: string) => Promise<string | null> }} [options]
+ * @returns {Promise<boolean>}
+ */
+export async function confirm(question, {
+	approvedVersion = null,
+	version = null,
+	yesAllowed = true,
+	flag = "--yes",
+	isTTY = Boolean(process.stdin.isTTY),
+	promptFn = prompt,
+} = {}) {
+	const shown = question.trim();
+	const decision = confirmDecision({ isTTY, approvedVersion, version, yesAllowed });
+	if (decision === "yes") {
+		console.log(`${shown} yes (${flag} ${approvedVersion})`);
+		return true;
+	}
+	if (decision === "mismatch") {
+		throw new Error(`${flag} ${approvedVersion} does not match this run's version, ${version}. Nothing was changed.`);
+	}
+	if (decision === "wrong-question") {
+		throw new Error(`${flag} ${approvedVersion} does not answer: ${shown} Run it again without ${flag}, at a terminal. Nothing was changed.`);
+	}
+	if (decision === "refuse") {
+		throw new Error(yesAllowed
+			? `No terminal to answer: ${shown} Pass ${flag} <version> to confirm. Nothing was changed.`
+			: `No terminal to answer: ${shown} This step needs a person at a terminal. Nothing was changed.`);
+	}
+	const answer = await promptFn(question);
+	if (answer === null) throw new Error(`No answer (input closed) at: ${shown} Nothing was changed.`);
+	return /^y(es)?$/i.test(answer.trim());
 }
 
 async function ask(question) {
 	if (!process.stdin.isTTY) return "";
-	return (await prompt(question)).trim();
+	const answer = await prompt(question);
+	if (answer === null) throw new Error(`No answer (input closed) at: ${question.trim()} Nothing was changed.`);
+	return answer.trim();
 }
 
 function requireMainBranch() {
@@ -226,30 +305,74 @@ function buildReleaseNotes(fromTag) {
 // --- CI build: dispatch release-build.yml and wait -------------------------
 // Build + attestation + asset upload happen on GitHub-hosted runners so the
 // assets carry build provenance.
-function runReleaseWorkflowAndWait(version) {
-	run(
-		`gh workflow run release-build.yml --ref main -f version=${version}`,
-		"Dispatching release build workflow on GitHub"
-	);
+//
+// The script must watch the run it started, not whichever run is newest: a
+// run someone else started, or an older one still going, would report the
+// wrong result. `gh workflow run` prints the URL of the run it created, and
+// that run is the one watched.
+//
+// Only if no URL is printed does the script look the run up. Each dispatch
+// passes a random nonce, and the workflow puts it in the run's name
+// ("Release build 3.9.0 <nonce>"), so the run is found by that name alone:
+// no other run, a dry run on the same commit included, carries it.
+export function runIdFromDispatchOutput(text) {
+	const match = /\/actions\/runs\/(\d+)/.exec(text ?? "");
+	return match ? Number(match[1]) : null;
+}
 
-	console.log("\n⏳ Waiting for workflow run to register...");
-	let runId = null;
-	for (let attempt = 0; attempt < 10 && !runId; attempt++) {
-		execSync("sleep 3");
-		try {
-			const runs = JSON.parse(
-				capture("gh run list --workflow=release-build.yml --limit 1 --json databaseId,status")
-			);
-			if (runs.length > 0 && runs[0].status !== "completed") {
-				runId = runs[0].databaseId;
-			}
-		} catch {
-			/* retry */
-		}
+/**
+ * @typedef {{ databaseId: number, displayTitle: string, event: string }} WorkflowRun
+ * @param {WorkflowRun[]} runs
+ * @param {{ nonce: string }} options
+ * @returns {WorkflowRun | null}
+ */
+export function pickDispatchedRun(runs, { nonce }) {
+	if (!nonce) throw new Error("pickDispatchedRun needs the dispatch's nonce.");
+	return runs.find((candidate) =>
+		candidate.event === "workflow_dispatch" &&
+		(candidate.displayTitle ?? "").split(/\s+/).includes(nonce)
+	) ?? null;
+}
+
+function listReleaseRuns() {
+	return JSON.parse(capture("gh run list --workflow release-build.yml --event workflow_dispatch --limit 20 --json databaseId,displayTitle,event"));
+}
+
+function runReleaseWorkflowAndWait(version) {
+	const nonce = randomBytes(8).toString("hex");
+
+	closePrompts();
+	console.log("\n→ Dispatching release build workflow on GitHub");
+	// gh may print the run URL on either stream, so both are read and shown.
+	const dispatch = spawnSync("gh", ["workflow", "run", "release-build.yml", "--ref", "main", "-f", `version=${version}`, "-f", `nonce=${nonce}`], {
+		encoding: "utf8",
+		cwd: ROOT,
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	if (dispatch.stdout) process.stdout.write(dispatch.stdout);
+	if (dispatch.stderr) process.stderr.write(dispatch.stderr);
+	if (dispatch.error || dispatch.status !== 0) {
+		throw new Error(`Dispatching the release build failed. ${dispatch.error?.message ?? `gh exited ${dispatch.status}`}`);
 	}
-	if (!runId) {
-		console.error("[release] Could not find the dispatched workflow run. Check: gh run list --workflow=release-build.yml");
-		process.exit(1);
+
+	let runId = runIdFromDispatchOutput(`${dispatch.stdout ?? ""}\n${dispatch.stderr ?? ""}`);
+	if (runId) {
+		console.log(`→ Watching run ${runId}, the one this dispatch created.`);
+	} else {
+		console.log(`\n⏳ gh printed no run URL. Waiting for the run named "Release build ${version} ${nonce}" to register...`);
+		for (let attempt = 0; attempt < 10 && !runId; attempt++) {
+			execSync("sleep 3");
+			let runs;
+			try {
+				runs = listReleaseRuns();
+			} catch {
+				continue;
+			}
+			runId = pickDispatchedRun(runs, { nonce })?.databaseId ?? null;
+		}
+		if (!runId) {
+			throw new Error(`The release build this script started ("Release build ${version} ${nonce}") did not appear within 30 seconds. Check: gh run list --workflow release-build.yml`);
+		}
 	}
 
 	run(`gh run watch ${runId} --exit-status`, `Building, attesting, and uploading assets in CI (run ${runId})`);
@@ -326,27 +449,52 @@ async function verifyPublishedAssets(version) {
 // Phase 1 options. --notes reads the release notes from a file outside the
 // repo (the GitHub draft is the only copy kept), and --title names the draft.
 // A relative --notes path resolves from where npm was run.
-function parseArgs(args) {
-	const options = { bump: null, notesFile: null, title: null };
+//
+// Approval flags, for a run with no terminal; each names the version Eric
+// approved for that stage, as --flag <version> or --flag=<version>:
+//   --yes <version>     phase 1 only: answers "Proceed?"
+//   --finish <version>  phase 2 only: answers "Finish release?"
+// A flag without a version, a flag given twice, or a flag used in the other
+// phase is refused, so one stage's approval never starts the next.
+const VERSION_FLAGS = { "--yes": "approvedVersion", "--finish": "finishVersion" };
+
+export function parseArgs(args) {
+	const options = { bump: null, notesFile: null, title: null, approvedVersion: null, finishVersion: null };
+	const seen = new Set();
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index];
-		if (arg === "--notes" || arg === "--title") {
-			const value = args[++index];
-			if (!value || value.startsWith("--")) {
-				console.error(`[release] ${arg} needs a value.`);
-				process.exit(1);
+		const [name, inline] = arg.startsWith("--") && arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, null];
+		if (name.startsWith("--")) {
+			if (seen.has(name)) throw new Error(`${name} was given twice. Nothing was changed.`);
+			seen.add(name);
+		}
+		if (name in VERSION_FLAGS) {
+			const value = inline ?? args[++index];
+			if (!value || !/^\d+\.\d+\.\d+$/.test(value)) {
+				throw new Error(`${name} needs the version Eric approved, for example ${name} 3.9.0. Nothing was changed.`);
 			}
-			if (arg === "--notes") options.notesFile = path.resolve(process.env.INIT_CWD ?? ROOT, value);
+			options[VERSION_FLAGS[name]] = value;
+		} else if (name === "--notes" || name === "--title") {
+			const value = inline ?? args[++index];
+			if (!value || value.startsWith("--")) throw new Error(`${name} needs a value.`);
+			if (name === "--notes") options.notesFile = path.resolve(process.env.INIT_CWD ?? ROOT, value);
 			else options.title = value.trim();
-		} else if (arg.startsWith("--")) {
-			console.error(`[release] Unknown option: ${arg}`);
-			process.exit(1);
+		} else if (name.startsWith("--")) {
+			throw new Error(`Unknown option: ${name}`);
 		} else if (options.bump) {
-			console.error(`[release] Unexpected argument: ${arg}`);
-			process.exit(1);
+			throw new Error(`Unexpected argument: ${arg}`);
 		} else {
 			options.bump = arg;
 		}
+	}
+	if (options.bump && options.finishVersion) {
+		throw new Error("--finish applies only to finishing a draft: npm run release -- --finish <version>. Nothing was changed.");
+	}
+	if (!options.bump && options.approvedVersion) {
+		throw new Error("--yes approves starting a release only. To finish the draft, pass --finish <version>: npm run release -- --finish <version>. Nothing was changed.");
+	}
+	if (!options.bump && (options.notesFile || options.title)) {
+		throw new Error("--notes and --title apply only when starting a release: npm run release -- <patch|minor|major|x.y.z> --notes <file>");
 	}
 	return options;
 }
@@ -365,7 +513,7 @@ function readNotesFile(file) {
 	return notes;
 }
 
-async function startRelease(bumpArg, { notesFile = null, title = null } = {}) {
+async function startRelease(bumpArg, { notesFile = null, title = null, approvedVersion = null } = {}) {
 	const manifest = readJSON(MANIFEST);
 	const versions = readJSON(VERSIONS);
 	const pkg = readJSON(PKG);
@@ -385,7 +533,7 @@ async function startRelease(bumpArg, { notesFile = null, title = null } = {}) {
 		process.exit(1);
 	}
 
-	if (!(await confirm("\nProceed? [y/N] "))) {
+	if (!(await confirm("\nProceed? [y/N] ", { approvedVersion, version: targetVersion }))) {
 		console.log("Aborted.");
 		process.exit(1);
 	}
@@ -461,6 +609,7 @@ async function startRelease(bumpArg, { notesFile = null, title = null } = {}) {
 }
 
 async function main() {
+	const options = parseArgs(process.argv.slice(2));
 	if (!existsSync(MANIFEST) || !existsSync(VERSIONS) || !existsSync(PKG)) {
 		console.error("[release] Missing manifest.json, versions.json, or package.json.");
 		process.exit(1);
@@ -468,14 +617,8 @@ async function main() {
 	requireMainBranch();
 	run("gh auth status", "Checking gh CLI authentication", { silent: true });
 
-	const options = parseArgs(process.argv.slice(2));
 	const bumpArg = options.bump;
 	const currentVersion = readJSON(MANIFEST).version;
-
-	if (!bumpArg && (options.notesFile || options.title)) {
-		console.error("[release] --notes and --title apply only when starting a release: npm run release -- <patch|minor|major|x.y.z> --notes <file>");
-		process.exit(1);
-	}
 
 	if (!bumpArg) {
 		// Finish phase: look for an existing release of the current version.
@@ -483,18 +626,23 @@ async function main() {
 		if (!release) {
 			console.error(`[release] No GitHub release found for ${currentVersion}.`);
 			console.error("Usage:");
-			console.error("  npm run release -- <patch|minor|major|x.y.z> [--notes <file>] [--title \"<title>\"]   # start a release");
-			console.error("  npm run release                                 # finish the draft for the current version");
+			console.error("  npm run release -- <patch|minor|major|x.y.z> [--notes <file>] [--title \"<title>\"] [--yes <version>]  # start a release");
+			console.error("  npm run release [-- --finish <version>]         # finish the draft for the current version");
 			process.exit(1);
 		}
 		if (release.isDraft) {
 			console.log(`Found DRAFT release ${currentVersion}.`);
-			if (await confirm(`\nFinish release ${currentVersion}? (CI build → attest → upload → publish) [y/N] `)) {
-				await finishRelease(currentVersion, true);
+			if (!(await confirm(`\nFinish release ${currentVersion}? (CI build → attest → upload → publish) [y/N] `, { approvedVersion: options.finishVersion, version: currentVersion, flag: "--finish" }))) {
+				console.log("Aborted.");
+				process.exit(1);
 			}
+			await finishRelease(currentVersion, true);
 		} else {
 			console.log(`Found PUBLISHED release ${currentVersion}.`);
-			if (await confirm(`\nRepair/update assets for ${currentVersion}? [y/N] `)) {
+			// --finish approves finishing a draft. Here the release is already
+			// public, so confirm() refuses any --finish, whatever version it
+			// names, before the repair question is asked.
+			if (await confirm(`\nRepair/update assets for ${currentVersion}? [y/N] `, { approvedVersion: options.finishVersion, version: currentVersion, yesAllowed: false, flag: "--finish" })) {
 				await finishRelease(currentVersion, false);
 				return;
 			}
@@ -512,7 +660,21 @@ async function main() {
 	await startRelease(bumpArg, options);
 }
 
-main().finally(closePrompts).catch((err) => {
-	console.error(`\n[release] ${err.message}`);
-	process.exit(1);
-});
+// Run only as a script, so tests can import the decision functions above.
+// Real paths are compared, so a symlinked or /tmp path to this file still
+// runs the release rather than ending silently with exit code 0.
+export function isEntryPoint(argvPath, moduleUrl) {
+	if (!argvPath) return false;
+	try {
+		return realpathSync(argvPath) === realpathSync(fileURLToPath(moduleUrl));
+	} catch {
+		return false;
+	}
+}
+
+if (isEntryPoint(process.argv[1], import.meta.url)) {
+	main().finally(closePrompts).catch((err) => {
+		console.error(`\n[release] ${err.message}`);
+		process.exit(1);
+	});
+}
