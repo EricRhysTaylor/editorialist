@@ -1,5 +1,5 @@
 import { TFile, normalizePath, type App } from "obsidian";
-import { ensureVaultFolderPath } from "../core/VaultFolders";
+import { ensureVaultFolderPath } from "./VaultFolders";
 import { KEPT_COPIES_FOLDER } from "../core/planning/SentFiles";
 
 async function sha256(bytes: ArrayBuffer): Promise<string> {

@@ -2,7 +2,7 @@ import { saveOpenEditors } from "./SaveOpenEditors";
 import { prepareEditorialismUpdate } from "../core/EditorialismUpdate";
 import { estimateEditorialismEffort, type EffortParams } from "../core/EffortEstimate";
 import { normalizePath, TFile, TFolder, type App } from "obsidian";
-import { ensureVaultFolderPath } from "../core/VaultFolders";
+import { ensureVaultFolderPath } from "./VaultFolders";
 import { isSceneClassFile } from "../core/VaultScope";
 import {
 	insertAnchorLine,
