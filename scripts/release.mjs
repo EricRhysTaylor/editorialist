@@ -30,6 +30,7 @@ import { execFileSync, execSync } from "node:child_process";
 import { readFileSync, writeFileSync, unlinkSync, existsSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { fileURLToPath } from "node:url";
 
 const ROOT = process.cwd();
 const MANIFEST = path.join(ROOT, "manifest.json");
@@ -110,8 +111,31 @@ function closePrompts() {
 	prompts = null;
 }
 
-async function confirm(question) {
-	if (!process.stdin.isTTY) return true;
+// How a yes/no question gets its answer. `--yes` answers "Proceed?" and
+// "Finish?" yes; that is how an agent, which has no terminal, runs a stage
+// Eric has already approved. Without `--yes` a terminal asks. With neither,
+// the question is refused: the script must never answer yes on its own.
+// Questions that `--yes` does not cover (yesAllowed false) always need a
+// person at a terminal.
+export function confirmDecision({ isTTY, yes, yesAllowed = true }) {
+	if (yes && yesAllowed) return "yes";
+	if (isTTY) return "ask";
+	return "refuse";
+}
+
+async function confirm(question, { yes = false, yesAllowed = true } = {}) {
+	const decision = confirmDecision({ isTTY: Boolean(process.stdin.isTTY), yes, yesAllowed });
+	if (decision === "yes") {
+		console.log(`${question.trim()} yes (--yes)`);
+		return true;
+	}
+	if (decision === "refuse") {
+		console.error(`\n[release] No terminal to answer: ${question.trim()}`);
+		console.error(yesAllowed
+			? "[release] Pass --yes to confirm. Nothing was changed."
+			: "[release] This step needs a person at a terminal. Nothing was changed.");
+		process.exit(1);
+	}
 	return /^y(es)?$/i.test((await prompt(question)).trim());
 }
 
@@ -226,29 +250,83 @@ function buildReleaseNotes(fromTag) {
 // --- CI build: dispatch release-build.yml and wait -------------------------
 // Build + attestation + asset upload happen on GitHub-hosted runners so the
 // assets carry build provenance.
+//
+// The script must watch the run it started, not whichever run is newest: a
+// run someone else started, or an older one still going, would report the
+// wrong result. The run is dispatched on main (the workflow checks out the
+// tag itself), so its headSha is main's commit on GitHub at dispatch time.
+// A run counts as ours when it is a workflow_dispatch run on that commit,
+// created no earlier than the dispatch, and was not already listed before
+// it. `since` should allow for clock difference between this Mac and
+// GitHub. Two such runs means two releases started at once: that is
+// reported, never guessed.
+/**
+ * @typedef {{ databaseId: number, headSha: string, createdAt: string, status: string, event: string }} WorkflowRun
+ * @param {WorkflowRun[]} runs
+ * @param {{ sha: string, since: number, knownIds?: number[] }} options
+ * @returns {{ run: WorkflowRun | null, ambiguous: WorkflowRun[] }}
+ */
+export function pickDispatchedRun(runs, { sha, since, knownIds = [] }) {
+	const known = new Set(knownIds);
+	const matches = runs.filter((candidate) =>
+		candidate.event === "workflow_dispatch" &&
+		candidate.headSha === sha &&
+		!known.has(candidate.databaseId) &&
+		Date.parse(candidate.createdAt) >= since
+	);
+	if (matches.length > 1) return { run: null, ambiguous: matches };
+	return { run: matches[0] ?? null, ambiguous: [] };
+}
+
+const RUN_LIST_FIELDS = "databaseId,headSha,createdAt,status,event";
+const CLOCK_ALLOWANCE_MS = 60_000;
+
+function listReleaseRuns() {
+	return JSON.parse(capture(`gh run list --workflow release-build.yml --event workflow_dispatch --limit 20 --json ${RUN_LIST_FIELDS}`));
+}
+
 function runReleaseWorkflowAndWait(version) {
+	const mainSha = capture("git ls-remote origin refs/heads/main").split(/\s+/)[0];
+	if (!/^[0-9a-f]{40}$/.test(mainSha ?? "")) {
+		console.error("[release] Could not read main's commit on GitHub (git ls-remote origin refs/heads/main).");
+		process.exit(1);
+	}
+	let knownIds;
+	try {
+		knownIds = listReleaseRuns().map((existing) => existing.databaseId);
+	} catch (error) {
+		console.error("[release] Could not list release build runs before dispatching.");
+		console.error(error.message);
+		process.exit(1);
+	}
+	const since = Date.now() - CLOCK_ALLOWANCE_MS;
+
 	run(
 		`gh workflow run release-build.yml --ref main -f version=${version}`,
 		"Dispatching release build workflow on GitHub"
 	);
 
-	console.log("\n⏳ Waiting for workflow run to register...");
+	console.log(`\n⏳ Waiting for the run on main ${mainSha.slice(0, 7)} to register...`);
 	let runId = null;
 	for (let attempt = 0; attempt < 10 && !runId; attempt++) {
 		execSync("sleep 3");
+		let runs;
 		try {
-			const runs = JSON.parse(
-				capture("gh run list --workflow=release-build.yml --limit 1 --json databaseId,status")
-			);
-			if (runs.length > 0 && runs[0].status !== "completed") {
-				runId = runs[0].databaseId;
-			}
+			runs = listReleaseRuns();
 		} catch {
-			/* retry */
+			continue;
 		}
+		const { run: found, ambiguous } = pickDispatchedRun(runs, { sha: mainSha, since, knownIds });
+		if (ambiguous.length > 0) {
+			console.error(`[release] More than one release build started on ${mainSha.slice(0, 7)}: runs ${ambiguous.map((r) => r.databaseId).join(", ")}.`);
+			console.error("[release] Another release may be running. Check: gh run list --workflow release-build.yml");
+			process.exit(1);
+		}
+		if (found) runId = found.databaseId;
 	}
 	if (!runId) {
-		console.error("[release] Could not find the dispatched workflow run. Check: gh run list --workflow=release-build.yml");
+		console.error(`[release] The release build this script started did not appear within 30 seconds (main ${mainSha.slice(0, 7)}).`);
+		console.error("[release] Check: gh run list --workflow release-build.yml");
 		process.exit(1);
 	}
 
@@ -325,12 +403,15 @@ async function verifyPublishedAssets(version) {
 // --- Phase 1: start a new release -------------------------------------------
 // Phase 1 options. --notes reads the release notes from a file outside the
 // repo (the GitHub draft is the only copy kept), and --title names the draft.
-// A relative --notes path resolves from where npm was run.
-function parseArgs(args) {
-	const options = { bump: null, notesFile: null, title: null };
+// A relative --notes path resolves from where npm was run. --yes answers
+// "Proceed?" (start) or "Finish?" (finish) yes, for a run with no terminal.
+export function parseArgs(args) {
+	const options = { bump: null, notesFile: null, title: null, yes: false };
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index];
-		if (arg === "--notes" || arg === "--title") {
+		if (arg === "--yes") {
+			options.yes = true;
+		} else if (arg === "--notes" || arg === "--title") {
 			const value = args[++index];
 			if (!value || value.startsWith("--")) {
 				console.error(`[release] ${arg} needs a value.`);
@@ -365,7 +446,7 @@ function readNotesFile(file) {
 	return notes;
 }
 
-async function startRelease(bumpArg, { notesFile = null, title = null } = {}) {
+async function startRelease(bumpArg, { notesFile = null, title = null, yes = false } = {}) {
 	const manifest = readJSON(MANIFEST);
 	const versions = readJSON(VERSIONS);
 	const pkg = readJSON(PKG);
@@ -385,7 +466,7 @@ async function startRelease(bumpArg, { notesFile = null, title = null } = {}) {
 		process.exit(1);
 	}
 
-	if (!(await confirm("\nProceed? [y/N] "))) {
+	if (!(await confirm("\nProceed? [y/N] ", { yes }))) {
 		console.log("Aborted.");
 		process.exit(1);
 	}
@@ -489,12 +570,14 @@ async function main() {
 		}
 		if (release.isDraft) {
 			console.log(`Found DRAFT release ${currentVersion}.`);
-			if (await confirm(`\nFinish release ${currentVersion}? (CI build → attest → upload → publish) [y/N] `)) {
+			if (await confirm(`\nFinish release ${currentVersion}? (CI build → attest → upload → publish) [y/N] `, { yes: options.yes })) {
 				await finishRelease(currentVersion, true);
 			}
 		} else {
 			console.log(`Found PUBLISHED release ${currentVersion}.`);
-			if (await confirm(`\nRepair/update assets for ${currentVersion}? [y/N] `)) {
+			// --yes was given to finish a draft; it never re-uploads the
+			// assets of a release that is already public.
+			if (await confirm(`\nRepair/update assets for ${currentVersion}? [y/N] `, { yes: options.yes, yesAllowed: false })) {
 				await finishRelease(currentVersion, false);
 				return;
 			}
@@ -512,7 +595,10 @@ async function main() {
 	await startRelease(bumpArg, options);
 }
 
-main().finally(closePrompts).catch((err) => {
-	console.error(`\n[release] ${err.message}`);
-	process.exit(1);
-});
+// Run only as a script, so tests can import the decision functions above.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	main().finally(closePrompts).catch((err) => {
+		console.error(`\n[release] ${err.message}`);
+		process.exit(1);
+	});
+}
