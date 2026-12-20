@@ -90,15 +90,20 @@ and makes it impossible to see what an agent actually changed.
 
 The rules around that:
 
-- **Commit directly to `main`.** This repo has a linear, direct-to-main
-  history and no PR workflow. Do not open branches for ordinary work.
-- **Always deliver finished work.** After checks pass, commit, run `npm run build:dev`
-  to produce and copy the plugin to all configured vaults, and push `main` to
-  GitHub without asking again. This is Eric's standing instruction, updated
-  September 22, 2026. Verify the copied artifacts and remote commit before
-  reporting delivery complete. Never force-push or include unrelated local files.
+- **Work in rounds, on a branch** (Eric, 2026-12-20; `Command Center/Decisions/2026-12-20 Work rounds, outside reviews at the release queue.md`).
+  - A round is half a day or a day of work on one feature, on your own branch, such as `claude/<date>-<topic>`.
+  - Push it to its own GitHub branch: `git push -u origin <branch>`.
+  - No outside reviews during the round. Your own checks and the realistic check still run.
+- **A round reaches `main` only when Eric moves it to the release queue.** Say when your round is ready and ask him; never move it yourself.
+  - Moving it starts two outside reviews of the whole round: a fresh Claude `/code-review high`, and a reviewer from another provider.
+  - The reviewer re-checks the fixes once. Then the round merges with a `Reviewed by:` line naming both reviewers.
+  - Docs-only changes need no outside review.
+- **Always deliver finished work to your branch.** After checks pass, commit and push the branch without asking. Use `npm run build`, never `build:dev`, on a branch: `build:dev` copies into Eric's vaults.
+  - Once a round is merged, `main` is built into the vaults with `npm run build:dev`, as before.
+  - Verify the remote commit before reporting delivery complete.
+  - Never force-push or include unrelated local files.
 - **Releases remain separate.** Do not run `npm run release` or `npm run backup`
-  for routine delivery; use the normal build and `git push origin main`.
+  for routine delivery.
 
 ## Releases and the wiki: the agent runs them, Eric authorizes each stage
 
