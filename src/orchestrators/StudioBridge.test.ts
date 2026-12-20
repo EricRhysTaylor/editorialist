@@ -141,6 +141,17 @@ describe("Writing Studio bridge", () => {
 describe("Studio AI feedback", () => {
 	const item = { ...note, kind: "comment" as const, answer: "Leave a pause.\n- [ ] Extra [scope:: 8] [[file]]" };
 	const feedback = { reviewer: "AI · test model", folder: "Book", items: [item] };
+	it("keeps a reader reply attached to its Studio turn without taking a reviewer name or task syntax from it", async () => {
+		const { bridge, events, files } = fixture();
+		const result = await bridge.importReaderFeedback(feedback);
+		const saved = files.get(result.key)!;
+		expect(parseEditorialism(result.key, saved).reviewerType).toBe("beta-reader");
+		expect(saved).toContain("Community readers");
+		expect(saved).toContain("[studio:: " + item.id + "]");
+		expect(saved).not.toMatch(/AI feedback|test model|\[scope:: 8\]/);
+		expect(await bridge.importReaderFeedback(feedback)).toEqual(result);
+		expect(events).toEqual(["save"]);
+	});
 	it("saves only one attributed task per reply and never imports an edit or consumes the author's mark", async () => {
 		const { bridge, events, files, host } = fixture();
 		const result = await bridge.importFeedback(feedback);

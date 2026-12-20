@@ -38,6 +38,7 @@ export interface StudioFeedback {
 }
 
 export interface StudioBridge {
+	importReaderFeedback(feedback: StudioFeedback): Promise<StudioReceipt>;
 	importFeedback(feedback: StudioFeedback): Promise<StudioReceipt>;
 	importWord(folder: string, file: File): Promise<void>;
 	isCleaned?(receipt: StudioReceipt): boolean;
@@ -69,7 +70,7 @@ export function findDirective(document: Editorialism, item: StudioItem) {
 	return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function studioAgenda(pass: StudioPass, book: string, items: StudioItem[], role: "author" | "ai-editor" = "author") {
+export function studioAgenda(pass: StudioPass, book: string, items: StudioItem[], role: "author" | "ai-editor" | "beta-reader" = "author") {
 	const now = new Date();
 	const day = localDate(now);
 	const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, "0")).join(".");
