@@ -15,7 +15,7 @@ import { FillDaysModal } from "./ui/FillDaysModal";
 import type { VaultDraftPlan } from "./core/planning/VaultSchedule";
 import { EditorialDeliveriesModal } from "./ui/EditorialDeliveriesModal";
 import { deliveryCaption, planDeliveryLink, type EditorialDelivery } from "./core/EditorialDeliveries";
-import { formatReviewerTypeLabel, passReviewerType } from "./core/ContributorIdentity";
+import { batchResponder, formatReviewerTypeLabel, isOutsideReview, passReviewerType } from "./core/ContributorIdentity";
 import { RevisionPlanPanel, REVISION_PLAN_VIEW_TYPE, AUTHOR_PLAN_VIEW_TYPE } from "./ui/RevisionPlanPanel";
 import { TodayPanel, TODAY_SHOWN_KEY, TODAY_VIEW_TYPE } from "./ui/TodayPanel";
 import { RadialBookGoals, type RTDateEdit } from "./services/RadialBookGoals";
@@ -279,15 +279,10 @@ interface ReviewLaunchTarget {
 
 export type { PendingEditsSummary };
 
-// Resolved source for a "Backup to cut file" action: either a manual editor
-// selection or a cut/condense suggestion's target, plus the scene file both
-// belong to so text and destination never drift apart.
-// The reviewer named on a batch: the first named contributor among the imported
-// suggestions and memos. Null when the paste named no reviewer.
-function firstNamedContributor(groups: ReviewImportNoteGroup[]): ReviewContributor | null {
+function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor | null {
 	for (const group of groups) {
-		for (const contributor of [...group.suggestions.map((result) => result.suggestion.contributor), ...group.memos.map((memo) => memo.contributor)]) {
-			if (contributor.raw.rawName?.trim()) return contributor;
+		for (const item of [...group.suggestions.map(result => result.suggestion), ...group.memos]) {
+			if (item.contributor.raw.rawName?.trim() && isOutsideReview(item)) return item.contributor;
 		}
 	}
 	return null;
@@ -387,8 +382,8 @@ export default class EditorialistPlugin extends Plugin {
 		findDuplicateSweep: (batch) => this.registry.findDuplicateSweep(batch),
 		recordImportedBatch: async (batch, groups, status, currentNotePath) => {
 			await this.registry.recordImportedBatch(batch, groups, status, currentNotePath);
-			const contributor = firstNamedContributor(groups);
-			await this.linkBatchToDelivery(batch.batchId, contributor?.displayName, contributor ? formatReviewerTypeLabel(passReviewerType(contributor)) : "", contributor?.kind === "ai");
+			const contributor = firstNamedReviewer(groups);
+			if (contributor) await this.linkBatchToDelivery(batch.batchId, contributor.displayName, formatReviewerTypeLabel(passReviewerType(contributor)), contributor.kind === "ai");
 		},
 		getSweepRegistryEntry: (batchId) => this.getSweepRegistryEntry(batchId),
 		updateSweepRegistry: (batchId, updates, options) =>
@@ -1270,7 +1265,7 @@ export default class EditorialistPlugin extends Plugin {
 				const text = this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
 				const session = this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null));
 				for (const item of [...session.suggestions, ...session.memos]) {
-					if (item.source.batchId && !senders.has(item.source.batchId)) senders.set(item.source.batchId, item.contributor);
+					if (item.source.batchId && !senders.has(item.source.batchId) && isOutsideReview(item)) senders.set(item.source.batchId, item.contributor);
 				}
 				candidates.push(...batchWork(session).filter((item) => activeBatches.some((batch) => batch.batchId === item.locator)).map((item) => {
 					const importedAt = activeBatches.find((batch) => batch.batchId === item.locator)?.importedAt;
@@ -1819,12 +1814,11 @@ export default class EditorialistPlugin extends Plugin {
 		return null;
 	}
 
-	// Who made a batch, read from the review session on screen. Null when the
-	// session holds nothing from that batch.
-	private getBatchContributor(batchId: string): ReviewContributor | null {
+	// Who to answer for a batch, read from the review session on screen. Null
+	// for the author's own pass and when the session holds nothing from it.
+	private getBatchResponder(batchId: string): ReviewContributor | null {
 		const session = this.store.getSession();
-		const item = [...(session?.suggestions ?? []), ...(session?.memos ?? [])].find((entry) => entry.source.batchId === batchId);
-		return item?.contributor ?? null;
+		return batchResponder([...(session?.suggestions ?? []), ...(session?.memos ?? [])], batchId);
 	}
 
 	// One batch's scenes as they are now, with who made the batch. Null when
@@ -2588,9 +2582,7 @@ export default class EditorialistPlugin extends Plugin {
 			? buildCompletedSweepNextSteps({
 				isCleaned,
 				hasImportedNotes: (entry?.importedNotePaths.length ?? 0) > 0,
-				respondTo: this.getBatchContributor(completedSweep.batchId)?.kind === "human"
-					? this.getBatchContributor(completedSweep.batchId)?.displayName
-					: undefined,
+				respondTo: this.getBatchResponder(completedSweep.batchId)?.displayName,
 			})
 			: [{ action: "start", label: "Review changes" }];
 
@@ -3841,7 +3833,8 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	async startOrResumeReviewForNote(notePath: string, origin?: "studio"): Promise<void> {
-		if (origin === "studio") {
+		// Word's guided review starts through the ordinary sweep, without the bridge's origin.
+		if (origin === "studio" || this.app.workspace.getMostRecentLeaf()?.view.getViewType() === "radial-timeline-writing-studio") {
 			// Preserve the Studio tab. A deferred Markdown leaf also has a file in its saved state.
 			const workspace = this.app.workspace;
 			const existing = workspace.getLeavesOfType("markdown").find(leaf => leaf.getViewState().state?.file === notePath);

@@ -27,3 +27,22 @@ it.each(["button", "manual clear"])("unschedules a kept session using the %s wit
 	draw();
 	expect(root.querySelector("button")).toBeNull();
 });
+
+it("opens the work list with Auto-plan first when a book has no sessions", () => {
+	const openDeliveryScheduler = vi.fn();
+	const panel = new RevisionPlanPanel({ app: {} } as never, { getEditorialDeliveries: () => [], openDeliveryScheduler } as never);
+	const work = { kind: "pending", path: "Book/1.md", locator: "Fix the ending", title: "Fix the ending", detail: "Chapter one" };
+	Object.assign(panel, { candidates: [work] });
+	const root = panel.contentEl;
+	// A populated book's collapsed list must not hide an empty book's first action.
+	panel["sectionOpen"].set("book-work", false);
+	panel["renderBacklog"](root);
+	panel["restoreSections"](root);
+	const fold = root.querySelector("details")!;
+	expect(fold.open).toBe(true);
+	const start = fold.querySelector<HTMLButtonElement>(".editorialist-plan__backlog-list button")!;
+	expect(start.textContent).toBe("Auto-plan all 1 open item");
+	start.click();
+	expect(openDeliveryScheduler).toHaveBeenCalledWith(null);
+	expect(fold.querySelector(".editorialist-plan__add")).toBeTruthy();
+});

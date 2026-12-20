@@ -169,10 +169,15 @@ export class ContributorDirectory {
 		target.isStarred = Boolean(target.isStarred || source.isStarred);
 		target.provider = target.provider ?? source.provider;
 		target.model = target.model ?? source.model;
-		const roles = [...new Set([...contributorRoles(target), ...contributorRoles(source)])];
 		const preferred = this.chooseReviewerType(target.reviewerType, source.reviewerType);
-		target.roles = roles;
-		target.reviewerType = roles.includes(preferred) ? preferred : roles[0] ?? target.reviewerType;
+		// Inferred profiles must still learn from later passes. Only combine
+		// role lists when someone has actually edited one of them.
+		if (target.roles !== undefined || source.roles !== undefined) {
+			const roles = [target, source].flatMap(profile =>
+				profile.roles === undefined && profile.reviewerType === "author" ? [] : contributorRoles(profile));
+			target.roles = [...new Set(roles)];
+		}
+		target.reviewerType = target.roles?.length && !target.roles.includes(preferred) ? target.roles[0]! : preferred;
 		target.kind = reviewerTypeToKind(target.reviewerType);
 		target.strengths = this.mergeStrengths(source.strengths, target.strengths);
 		target.stats = this.mergeStats(source.stats, target.stats);

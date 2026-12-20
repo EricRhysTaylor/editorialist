@@ -303,6 +303,22 @@ export function passReviewerType(contributor: Pick<ReviewContributor, "reviewerT
 	return named ?? contributor.reviewerType;
 }
 
+// Studio edits are the author's own work, even if their profile also lists
+// an editor role. Keep the edits in the plan without a delivery or reply.
+export function isOutsideReview(item: { source: { studioId?: string }; contributor: Pick<ReviewContributor, "reviewerType" | "raw"> }): boolean {
+	return !item.source.studioId && passReviewerType(item.contributor) !== "author";
+}
+
+// The person to answer when a batch is finished: its first outside reviewer.
+// Null for the author's own pass, Studio included, and for AI.
+export function batchResponder<T extends { source: { batchId?: string; studioId?: string }; contributor: ReviewContributor }>(
+	items: readonly T[],
+	batchId: string,
+): ReviewContributor | null {
+	const item = items.find((entry) => entry.source.batchId === batchId && isOutsideReview(entry));
+	return item && item.contributor.kind === "human" ? item.contributor : null;
+}
+
 // "Morgan Lee · Copy editor". For a contributor on a pass, the pass's role.
 export function formatContributorIdentityLabel(
 	contributor: Pick<ContributorProfile, "displayName" | "reviewerType" | "roles"> | Pick<ReviewContributor, "displayName" | "reviewerType" | "raw">,

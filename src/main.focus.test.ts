@@ -109,3 +109,27 @@ it("opens a Studio edit in its own tab once and reuses that scene on subsequent 
 	expect(workspace.setActiveLeaf).toHaveBeenCalledWith(existing, { focus: true });
 	expect(selectSuggestion).toHaveBeenCalledTimes(2);
 });
+
+it("preserves Writing Studio when Word import starts a guided review without an explicit origin", async () => {
+	const path = "Book/3 First Ball.md";
+	let type = "radial-timeline-writing-studio";
+	const workspace = {
+		getMostRecentLeaf: () => ({ view: { getViewType: () => type } }),
+		getLeavesOfType: () => [],
+		openLinkText: vi.fn(),
+	};
+	const openSceneNote = vi.fn();
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+	Object.assign(plugin, {
+		app: { workspace }, sessionOrchestrator: { parseReviewContext: vi.fn() },
+		getNoteContextByPath: () => ({ filePath: path }), openSceneNote,
+	});
+	await plugin.startOrResumeReviewForNote(path);
+	expect(workspace.openLinkText).toHaveBeenCalledExactlyOnceWith(path, "", true);
+	expect(openSceneNote).not.toHaveBeenCalled();
+
+	type = "markdown";
+	await plugin.startOrResumeReviewForNote(path);
+	expect(openSceneNote).toHaveBeenCalledExactlyOnceWith(path);
+	expect(workspace.openLinkText).toHaveBeenCalledTimes(1);
+});

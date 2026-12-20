@@ -66,7 +66,7 @@ describe("an engagement's schedule", () => {
 		expect(root.querySelector("[data-plan-day]")).toBeNull();
 	});
 
-	it("keeps book work out of the queue until requested and combines type and delivery filters", () => {
+	it("keeps available work collapsed on a populated plan and combines type and delivery filters", () => {
 		const { panel, root } = authorPage();
 		root.empty();
 		const candidates = [
@@ -74,7 +74,9 @@ describe("an engagement's schedule", () => {
 			{ kind: "response", path: "s", locator: "b", title: "Reply to Morgan", detail: "", complete: false, deliveryId: "m" },
 			{ kind: "response", path: "s", locator: "c", title: "Reply to Lee", detail: "", complete: false, deliveryId: "l" },
 		];
-		Object.assign(panel, { author: false, plan: emptyRevisionPlan(), candidates,
+		const plan = emptyRevisionPlan();
+		plan.entries.push({ id: "s1", source: { kind: "pending", path: "s", locator: "d" }, title: "First edit", lowMinutes: null, highMinutes: null, day: null, required: true, done: false, afterId: null });
+		Object.assign(panel, { author: false, plan, candidates,
 			plugin: { getEditorialDeliveries: () => [{ id: "m", title: "Morgan" }, { id: "l", title: "Lee" }] } });
 		const draw = () => Reflect.apply(Reflect.get(panel, "renderBacklog") as (host: HTMLElement) => void, panel, [root]);
 		draw();
@@ -87,6 +89,7 @@ describe("an engagement's schedule", () => {
 		type!.value = "response";
 		type!.dispatchEvent(new Event("change"));
 		expect(work.querySelectorAll("[data-work-kind]")).toHaveLength(2);
+		expect(work.querySelector(".editorialist-plan__autoplan")).toBeNull();
 		delivery!.value = "m";
 		delivery!.dispatchEvent(new Event("change"));
 		expect(work.querySelectorAll("[data-work-kind]")).toHaveLength(1);

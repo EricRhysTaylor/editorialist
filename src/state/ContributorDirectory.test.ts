@@ -92,3 +92,27 @@ describe("contributor roles", () => {
 		expect(directory.mergeProfiles(other.id, original.id)?.roles).toEqual(["line-editor", "copy-editor", "beta-reader"]);
 	});
 });
+
+describe("merging contributor roles", () => {
+	it("keeps inferred roles open to more specific passes after merging a duplicate without a role", () => {
+		const directory = new ContributorDirectory();
+		const target = directory.createProfileFromParsedReviewer({ rawName: "Morgan Lee", rawType: "editor" });
+		const source = directory.createProfileFromParsedReviewer({ rawName: "M. Lee" });
+		const merged = directory.mergeProfiles(source.id, target.id);
+		expect(merged?.reviewerType).toBe("editor");
+		expect(merged?.roles).toBeUndefined();
+		directory.setProfiles(directory.getProfiles());
+		directory.resolveContributor({ rawName: "M. Lee", rawType: "developmental-editor" });
+		expect(directory.getProfiles()[0]?.reviewerType).toBe("developmental-editor");
+	});
+
+	it("keeps chosen roles without adding Author from a duplicate with no role", () => {
+		const directory = new ContributorDirectory();
+		const target = directory.createProfileFromParsedReviewer({ rawName: "Morgan Lee" });
+		const source = directory.createProfileFromParsedReviewer({ rawName: "M. Lee", rawType: "copy-editor" });
+		directory.updateProfile(source.id, { displayName: "M. Lee", reviewerType: "copy-editor", strengths: [], roles: ["line-editor", "copy-editor"] });
+		const merged = directory.mergeProfiles(source.id, target.id);
+		expect(merged?.roles).toEqual(["line-editor", "copy-editor"]);
+		expect(merged?.reviewerType).toBe("copy-editor");
+	});
+});

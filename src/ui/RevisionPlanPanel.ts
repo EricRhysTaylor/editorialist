@@ -589,7 +589,7 @@ export class RevisionPlanPanel extends ItemView {
 		// apart they are, so a plan holding one task does not read as the
 		// whole picture.
 		const planned = this.plan.entries.filter((entry) => !isPlanEntryComplete(entry, this.candidates, this.doneKeys())).length;
-		if (summary.remaining > planned) card.createEl("p", { cls: "editorialist-plan__hint", text: `Your plan below holds ${planned} of these ${summary.remaining}. Auto-plan brings the rest in and spreads it over your working days.` });
+		if (summary.remaining > planned) card.createEl("p", { cls: "editorialist-plan__hint", text: `Your plan holds ${planned} of these ${summary.remaining}. Auto-plan brings the rest in and spreads it over your working days.` });
 		else if (!summary.done) card.createEl("p", { cls: "editorialist-plan__hint", text: "Finished batches, directives, and notes count here as you work — in the plan or not." });
 	}
 	private renderSummary(root: HTMLElement): void {
@@ -809,7 +809,10 @@ export class RevisionPlanPanel extends ItemView {
 		return this.candidates.filter((candidate) => !candidate.inactive && !candidate.complete && !planned.has(sourceKey(candidate)) && resolvePlanSource(candidate, this.candidates).state === "ready");
 	}
 	private renderBacklog(root: HTMLElement): void {
-		const details = root.createEl("details", { cls: "editorialist-plan__backlog", attr: this.author ? { open: "" } : { "data-plan-section": "book-work" } });
+		const starting = !this.author && this.plan.entries.length === 0;
+		const details = root.createEl("details", { cls: "editorialist-plan__backlog" });
+		if (!this.author) details.dataset.planSection = starting ? "book-work-start" : "book-work";
+		details.open = this.author || starting;
 		const available = this.available();
 		const heading = details.createEl("summary");
 		heading.createSpan({ text: this.author ? "Available work" : "Add work from this book" });
@@ -828,6 +831,8 @@ export class RevisionPlanPanel extends ItemView {
 		const render = (): void => {
 			list.empty();
 			const shown = available.filter((candidate) => (this.deliveryFilter === "all" || candidate.deliveryId === this.deliveryFilter) && (this.sourceFilter === "all" || candidate.kind === this.sourceFilter) && `${candidate.title} ${candidate.detail} ${candidate.locator}`.toLowerCase().includes(this.search.toLowerCase()));
+			const showAutoPlan = !this.author && shown.length > 0 && shown.length === available.length;
+			if (starting && showAutoPlan) this.renderAutoPlanButton(list);
 			for (const candidate of shown.slice(0, this.backlogLimit)) {
 				const row = list.createDiv({ cls: "editorialist-plan__backlog-row", attr: { "data-work-kind": candidate.kind } });
 				const content = row.createDiv({ cls: "editorialist-plan__backlog-content" });
@@ -855,9 +860,7 @@ export class RevisionPlanPanel extends ItemView {
 				}, this.stale);
 				addAll.addClass("editorialist-plan__add-all");
 			}
-			if (!this.author && shown.length && shown.length === available.length) {
-				this.renderAutoPlanButton(list);
-			}
+			if (!starting && showAutoPlan) this.renderAutoPlanButton(list);
 			if (!available.length) list.createEl("p", { cls: "editorialist-plan__empty-copy", text: this.author ? "No more work to add." : "No more work to add from this book." });
 			else if (!shown.length) list.createEl("p", { cls: "editorialist-plan__empty-copy", text: "No available work matches this filter." });
 		};
