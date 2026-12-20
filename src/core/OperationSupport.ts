@@ -448,9 +448,10 @@ export function isImplicitlyAcceptedSuggestion(suggestion: ReviewSuggestion): bo
 	// snippet didn't match (punctuation drift, paraphrase, quote wrapping, etc.).
 	// Treating those as accepted silently completes the sweep and hides edits
 	// the user never acted on.
+	// Every "not found" target the matcher produces is typed matchType "none",
+	// so decide on the type, never on the wording of the reason.
 	if (suggestion.operation === "cut") {
-		const reason = target?.reason?.toLowerCase() ?? "";
-		return target?.matchType === "none" || reason.includes("not found");
+		return target?.matchType === "none";
 	}
 
 	return false;

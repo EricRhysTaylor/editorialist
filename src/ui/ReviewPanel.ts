@@ -2445,10 +2445,14 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		if (target?.matchType === "formatting" || (isMoveSuggestion(suggestion) && suggestion.location.relocation?.reason === FORMATTING_CONFLICT_REASON)) {
 			return "alert";
 		}
+		// A passage the matcher could not find, while its own reason is what the card shows.
+		const shownReasonIsTargets = (suggestion.status === "pending" || suggestion.status === "unresolved") && !isImplicitlyAcceptedSuggestion(suggestion) && !this.isOtherTextSuggestion(suggestion);
+		if (!isMoveSuggestion(suggestion) && target?.matchType === "none" && shownReasonIsTargets) {
+			return "alert";
+		}
 		const reason = this.getSuggestionReason(suggestion).toLowerCase();
 		if (
 			reason.includes("no exact match") ||
-			reason.includes("not found") ||
 			reason.includes("multiple") ||
 			reason.includes("ambiguous") ||
 			reason.includes("unresolved")
@@ -2776,7 +2780,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		}
 
 		const target = suggestion.location.primary ?? suggestion.location.target;
-		return target?.matchType === "none" || target?.reason?.toLowerCase().includes("not found") === true;
+		return target?.matchType === "none";
 	}
 
 	private toSentenceCase(value: string): string {
