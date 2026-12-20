@@ -3841,7 +3841,8 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	async startOrResumeReviewForNote(notePath: string, origin?: "studio"): Promise<void> {
-		if (origin === "studio") {
+		// Word's guided review starts through the ordinary sweep, without the bridge's origin.
+		if (origin === "studio" || this.app.workspace.getMostRecentLeaf()?.view.getViewType() === "radial-timeline-writing-studio") {
 			// Preserve the Studio tab. A deferred Markdown leaf also has a file in its saved state.
 			const workspace = this.app.workspace;
 			const existing = workspace.getLeavesOfType("markdown").find(leaf => leaf.getViewState().state?.file === notePath);
