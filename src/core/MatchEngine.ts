@@ -609,7 +609,6 @@ export class MatchEngine {
 		return this.preserveTerminalStatus(currentStatus, resolution.matchCount === 1 ? "pending" : "unresolved");
 	}
 
-	// TODO Phase 2: add normalized matching fallback after the exact path is proven.
 	normalizeText(value: string): string {
 		return normalizeMatchText(value);
 	}
