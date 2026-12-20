@@ -71,7 +71,8 @@ export class InquiryBriefResolver {
 				notePath: file.path,
 				summary,
 			};
-		} catch {
+		} catch (error) {
+			console.warn("Editorialist: could not read the Inquiry brief note", error);
 			return null;
 		}
 	}
