@@ -142,14 +142,17 @@ function closePrompts() {
 // itself, and one stage's approval never carries into the other. Without the
 // flag a terminal asks. With neither, the question is refused: the script
 // never answers yes on its own. Questions no flag covers (yesAllowed false)
-// always need a person at a terminal.
+// always need a person at a terminal, and a flag passed for one of them is
+// refused ("wrong-question"): it was given to approve something else, such as
+// --finish for a draft when the release is already published.
 /**
  * @typedef {{ isTTY?: boolean, approvedVersion?: string | null, version?: string | null, yesAllowed?: boolean, flag?: string }} ConfirmOptions
  * @param {ConfirmOptions} options
- * @returns {"yes" | "ask" | "refuse" | "mismatch"}
+ * @returns {"yes" | "ask" | "refuse" | "mismatch" | "wrong-question"}
  */
 export function confirmDecision({ isTTY = false, approvedVersion = null, version = null, yesAllowed = true }) {
-	if (approvedVersion && yesAllowed) return approvedVersion === version ? "yes" : "mismatch";
+	if (approvedVersion && !yesAllowed) return "wrong-question";
+	if (approvedVersion) return approvedVersion === version ? "yes" : "mismatch";
 	if (isTTY) return "ask";
 	return "refuse";
 }
@@ -175,6 +178,9 @@ export async function confirm(question, {
 	}
 	if (decision === "mismatch") {
 		throw new Error(`${flag} ${approvedVersion} does not match this run's version, ${version}. Nothing was changed.`);
+	}
+	if (decision === "wrong-question") {
+		throw new Error(`${flag} ${approvedVersion} does not answer: ${shown} Run it again without ${flag}, at a terminal. Nothing was changed.`);
 	}
 	if (decision === "refuse") {
 		throw new Error(yesAllowed
@@ -633,8 +639,9 @@ async function main() {
 			await finishRelease(currentVersion, true);
 		} else {
 			console.log(`Found PUBLISHED release ${currentVersion}.`);
-			// --finish was given to finish a draft; it never re-uploads the
-			// assets of a release that is already public.
+			// --finish approves finishing a draft. Here the release is already
+			// public, so confirm() refuses any --finish, whatever version it
+			// names, before the repair question is asked.
 			if (await confirm(`\nRepair/update assets for ${currentVersion}? [y/N] `, { approvedVersion: options.finishVersion, version: currentVersion, yesAllowed: false, flag: "--finish" })) {
 				await finishRelease(currentVersion, false);
 				return;

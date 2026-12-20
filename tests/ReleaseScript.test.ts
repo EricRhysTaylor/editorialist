@@ -46,11 +46,25 @@ describe("release script: who answers a yes/no question", () => {
 		await expect(confirm("Finish release 3.9.0? [y/N] ", { isTTY: true, version: "3.9.0", promptFn: async () => null })).rejects.toThrow(/input closed/);
 	});
 
-	it("never lets --yes answer the repair question for a published release", async () => {
+	it("never lets a flag answer the repair question for a published release", async () => {
 		const promptFn = vi.fn();
-		await expect(confirm("Repair/update assets for 3.9.0? [y/N] ", { isTTY: false, approvedVersion: "3.9.0", version: "3.9.0", yesAllowed: false, promptFn })).rejects.toThrow(/needs a person at a terminal/);
+		await expect(confirm("Repair/update assets for 3.9.0? [y/N] ", { isTTY: false, approvedVersion: "3.9.0", version: "3.9.0", yesAllowed: false, flag: "--finish", promptFn })).rejects.toThrow(/--finish 3.9.0 does not answer/);
 		expect(promptFn).not.toHaveBeenCalled();
-		expect(confirmDecision({ isTTY: true, approvedVersion: "3.9.0", version: "3.9.0", yesAllowed: false })).toBe("ask");
+	});
+
+	it("refuses --finish at a terminal when the release is already published, instead of offering a repair", async () => {
+		// The manifest names a published 3.9.0; someone runs "npm run release -- --finish 3.8.0".
+		const promptFn = vi.fn();
+		await expect(confirm("Repair/update assets for 3.9.0? [y/N] ", { isTTY: true, approvedVersion: "3.8.0", version: "3.9.0", yesAllowed: false, flag: "--finish", promptFn })).rejects.toThrow(/--finish 3.8.0 does not answer/);
+		await expect(confirm("Repair/update assets for 3.9.0? [y/N] ", { isTTY: true, approvedVersion: "3.9.0", version: "3.9.0", yesAllowed: false, flag: "--finish", promptFn })).rejects.toThrow(/--finish 3.9.0 does not answer/);
+		expect(promptFn).not.toHaveBeenCalled();
+	});
+
+	it("still asks the repair question at a terminal when no flag was passed", async () => {
+		const promptFn = vi.fn(async () => "n");
+		await expect(confirm("Repair/update assets for 3.9.0? [y/N] ", { isTTY: true, version: "3.9.0", yesAllowed: false, flag: "--finish", promptFn })).resolves.toBe(false);
+		expect(promptFn).toHaveBeenCalledOnce();
+		expect(confirmDecision({ isTTY: false, version: "3.9.0", yesAllowed: false })).toBe("refuse");
 	});
 });
 
