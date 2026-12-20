@@ -179,25 +179,36 @@ npm run release:check      # check + test + css-drift + build
 # commit, tag (bare version), push main and the tag, and open a DRAFT
 # GitHub Release with the generated changelog.
 npm run release -- patch   # or: minor | major | x.y.z
+npm run release -- minor --notes <file> --title "<title>" --yes 3.9.0  # an agent
 
 # Phase 2: build, attest, and upload the three assets in CI, then ask
 # before publishing the draft.
 npm run release
+npm run release -- --yes 3.9.0                                         # an agent
 ```
 
 `scripts/release.mjs` is two-phase. Phase 1 commits, tags, and pushes, then
 creates the GitHub Release as a **draft** and opens it in the browser. Pass
 `--notes <file>` (and `--title "<title>"`) to create the draft with finished
-notes; otherwise it starts from a generated changelog that is edited there. The
-draft is saved, not published. Phase 2
-dispatches the CI build, watches the run it started (matched by commit and
-time, never just the newest run), waits for the assets, and asks before
-publishing. Publishing is the only step that makes a release public, and it
-always asks first. With no terminal (an agent running it), neither phase's
-question answers itself: the script stops with "Pass --yes to confirm" unless
-`--yes` was given, and `--yes` is passed only after Eric's yes to that stage.
-`--yes` never re-uploads the assets of a release that is already public. Note that phase 1 does push: it is the one sanctioned push in the
-repo's workflow, and it is Eric's to run.
+notes; otherwise it starts from a generated changelog that is edited there.
+The draft is saved, not published. Phase 2 dispatches the CI build, watches
+the run that dispatch created (from the run URL gh prints; never just the
+newest run), waits for the assets, and publishes. Publishing is the only step
+that makes a release public, and it always asks first.
+
+The agent runs both phases, each after Eric's approval of that stage (see
+CLAUDE.md, "Releases and the wiki"). An agent has no terminal, so each phase
+asks its question ("Proceed?" or "Finish release?") of `--yes <version>`,
+naming the version Eric approved. The script refuses a bare `--yes`, a
+version that differs from the one this run would release (phase 1: the
+computed target; phase 2: the manifest's version), and a run with no terminal
+and no `--yes`. It changes nothing when it refuses. `--yes` never answers
+"Repair/update assets?" for a release that is already public.
+
+Put `--yes` after npm's `--`. In `npm run release --yes 3.9.0`, npm takes
+`--yes` as its own option and the script never sees it.
+
+Phase 1 does push: it is the one sanctioned push in the repo's workflow.
 
 ### 2.1 GitHub Release requirements
 
