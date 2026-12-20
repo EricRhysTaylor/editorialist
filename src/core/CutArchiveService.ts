@@ -1,6 +1,6 @@
 import { saveOpenEditors } from "../services/SaveOpenEditors";
 import { normalizePath, TFile, type App } from "obsidian";
-import { ensureVaultFolderPath } from "./VaultFolders";
+import { ensureVaultFolderPath } from "../services/VaultFolders";
 import type { SupportedReviewOperationType } from "../models/ReviewSuggestion";
 import {
 	CUT_FOLDER_NAME,
