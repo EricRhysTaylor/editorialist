@@ -157,7 +157,12 @@ export class ReviewBatchProcessor {
 				rawText: normalizedText,
 				batch,
 			};
-		} catch {
+		} catch (error) {
+			// Empty and template clipboards return early above; reaching here means a
+			// real failure (parser, inspection or profile save). Say so instead of
+			// silently offering "nothing to import".
+			console.error("Editorialist: failed to read the review on the clipboard", error);
+			new Notice("The review on the clipboard could not be read. Check the developer console for details.");
 			return null;
 		}
 	}
