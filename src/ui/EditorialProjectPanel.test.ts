@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Window } from "happy-dom";
 import { TFile } from "obsidian";
 import { addDays } from "../core/planning/PlanProgress";
@@ -10,7 +10,10 @@ import { EditorialProjectPanel, type ProjectPanelHost, type QueueHead } from "./
 import type { TrackTarget } from "../core/planning/EngagementTrack";
 
 vi.mock("obsidian", () => import("../../tests/mocks/obsidianDom"));
-afterEach(() => vi.unstubAllGlobals());
+// Planner logic depends on the weekday, the week boundary and the date itself, so pin the clock
+// (Date only; timers stay real) to an ordinary mid-week noon instead of whenever the suite runs.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 16, 12, 0, 0)); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("opens a target's collapsed section in another window", () => {
 	const foreignWindow = new Window();

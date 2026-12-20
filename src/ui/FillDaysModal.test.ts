@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTHOR_PLAN_SCOPE, authorWork, type AuthorTarget } from "../core/planning/AuthorPlan";
 import { ENGAGEMENT_START, createEditorialProject, preparationWork } from "../core/planning/EditorialProject";
 import { emptyRevisionPlan, localDate, type RevisionPlan } from "../core/planning/RevisionPlan";
@@ -14,6 +14,11 @@ vi.mock("obsidian", async () => ({
 	PluginSettingTab: class {},
 	Menu: class {},
 }));
+
+// Planner logic depends on the weekday, the week boundary and the date itself, so pin the clock
+// (Date only; timers stay real) to an ordinary mid-week noon instead of whenever the suite runs.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 16, 12, 0, 0)); });
+afterEach(() => vi.useRealTimers());
 
 const shift = (days: number): string => { const date = new Date(); date.setDate(date.getDate() + days); return localDate(date); };
 const week = [120, 120, 120, 120, 120, 120, 120];
