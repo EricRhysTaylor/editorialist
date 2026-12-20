@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+	batchResponder,
 	buildResolvedContributor,
 	buildUnresolvedContributor,
 	contributorSlug,
 	normalizeReviewerType,
 } from "./ContributorIdentity";
 import type { ContributorProfile } from "../models/ContributorProfile";
+import type { ReviewContributor } from "../models/ReviewSuggestion";
 
 describe("contributorSlug", () => {
 	it("lower-cases and collapses every non-alphanumeric run to one dash", () => {
@@ -84,5 +86,30 @@ describe("normalizeReviewerType", () => {
 
 	it("still falls back to author for an unknown human role", () => {
 		expect(normalizeReviewerType("proofreader")).toBe("author");
+	});
+});
+
+describe("batchResponder", () => {
+	const person = (name: string, rawType: string, kind: ReviewContributor["kind"] = "human"): ReviewContributor => ({
+		...buildUnresolvedContributor({ rawName: name, rawType }),
+		kind,
+		reviewerType: normalizeReviewerType(rawType),
+	});
+	const item = (contributor: ReviewContributor, source: { batchId?: string; studioId?: string }) => ({ contributor, source });
+
+	it("names the editor who made the batch", () => {
+		const editor = person("Morgan Lee", "editor");
+		expect(batchResponder([item(editor, { batchId: "b1" })], "b1")).toBe(editor);
+	});
+
+	it("names nobody for the author's own Studio pass, even with an editor role", () => {
+		const author = person("Ada Writer", "editor");
+		expect(batchResponder([item(author, { batchId: "b1", studioId: "st_1" })], "b1")).toBeNull();
+		expect(batchResponder([item(person("Ada Writer", "author"), { batchId: "b1" })], "b1")).toBeNull();
+	});
+
+	it("names nobody for AI or another batch", () => {
+		expect(batchResponder([item(person("Model", "ai-editor", "ai"), { batchId: "b1" })], "b1")).toBeNull();
+		expect(batchResponder([item(person("Morgan Lee", "editor"), { batchId: "b2" })], "b1")).toBeNull();
 	});
 });

@@ -15,7 +15,7 @@ import { FillDaysModal } from "./ui/FillDaysModal";
 import type { VaultDraftPlan } from "./core/planning/VaultSchedule";
 import { EditorialDeliveriesModal } from "./ui/EditorialDeliveriesModal";
 import { deliveryCaption, planDeliveryLink, type EditorialDelivery } from "./core/EditorialDeliveries";
-import { formatReviewerTypeLabel, passReviewerType } from "./core/ContributorIdentity";
+import { batchResponder, formatReviewerTypeLabel, isOutsideReview, passReviewerType } from "./core/ContributorIdentity";
 import { RevisionPlanPanel, REVISION_PLAN_VIEW_TYPE, AUTHOR_PLAN_VIEW_TYPE } from "./ui/RevisionPlanPanel";
 import { TodayPanel, TODAY_SHOWN_KEY, TODAY_VIEW_TYPE } from "./ui/TodayPanel";
 import { RadialBookGoals, type RTDateEdit } from "./services/RadialBookGoals";
@@ -278,12 +278,6 @@ interface ReviewLaunchTarget {
 }
 
 export type { PendingEditsSummary };
-
-// Studio edits are the author's own work, even if their profile also lists
-// an editor role. Keep the edits in the plan without a delivery or reply.
-function isOutsideReview(item: Pick<ReviewSuggestion, "source" | "contributor">): boolean {
-	return !item.source.studioId && passReviewerType(item.contributor) !== "author";
-}
 
 function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor | null {
 	for (const group of groups) {
@@ -1820,12 +1814,11 @@ export default class EditorialistPlugin extends Plugin {
 		return null;
 	}
 
-	// Who made a batch, read from the review session on screen. Null when the
-	// session holds nothing from that batch.
-	private getBatchContributor(batchId: string): ReviewContributor | null {
+	// Who to answer for a batch, read from the review session on screen. Null
+	// for the author's own pass and when the session holds nothing from it.
+	private getBatchResponder(batchId: string): ReviewContributor | null {
 		const session = this.store.getSession();
-		const item = [...(session?.suggestions ?? []), ...(session?.memos ?? [])].find((entry) => entry.source.batchId === batchId);
-		return item?.contributor ?? null;
+		return batchResponder([...(session?.suggestions ?? []), ...(session?.memos ?? [])], batchId);
 	}
 
 	// One batch's scenes as they are now, with who made the batch. Null when
@@ -2589,9 +2582,7 @@ export default class EditorialistPlugin extends Plugin {
 			? buildCompletedSweepNextSteps({
 				isCleaned,
 				hasImportedNotes: (entry?.importedNotePaths.length ?? 0) > 0,
-				respondTo: this.getBatchContributor(completedSweep.batchId)?.kind === "human"
-					? this.getBatchContributor(completedSweep.batchId)?.displayName
-					: undefined,
+				respondTo: this.getBatchResponder(completedSweep.batchId)?.displayName,
 			})
 			: [{ action: "start", label: "Review changes" }];
 
