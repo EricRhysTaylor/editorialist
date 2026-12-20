@@ -117,12 +117,29 @@ export class EditorResponseModal extends Modal {
 		}
 	}
 
-	onClose(): void {
-		if (this.studioDrafts.size && this.folder) {
+	private draftTimer?: number;
+	private draftSync = Promise.resolve();
+
+	private syncDrafts(): void {
+		window.clearTimeout(this.draftTimer);
+		const folder = this.folder;
+		if (!folder || !this.studioDrafts.size) return;
+		this.draftSync = this.draftSync.then(async () => {
 			const changes = [...this.studioDrafts].map(([key, text]) => ({ key, text, batch: this.batchId }));
-			void studioThreads(this.app)?.respond(this.folder, changes).catch(() =>
-				new Notice("Your Word response was saved in Editorialist. Studio could not update the conversation."));
-		}
+			if (!changes.length) return;
+			const threads = studioThreads(this.app);
+			if (!threads) return;
+			await threads.respond(folder, changes);
+			for (const { key, text } of changes) {
+				if (this.studioDrafts.get(key) === text) this.studioDrafts.delete(key);
+			}
+		}).catch(() => {
+			new Notice("Your Word response was saved in Editorialist. Studio could not update the conversation.");
+		});
+	}
+
+	onClose(): void {
+		this.syncDrafts();
 		this.contentEl.empty();
 		this.plugin.refreshReviewPanel();
 	}
@@ -161,7 +178,11 @@ export class EditorResponseModal extends Modal {
 				const hadReply = Boolean(item.reply.trim());
 				item.reply = value;
 				this.plugin.saveEditorReply(item.key, value);
-				if (item.kind === "comment" && item.key.includes("Studio · ")) this.studioDrafts.set(item.key, value);
+				if (this.folder && item.kind === "comment" && item.key.includes("Studio · ")) {
+					this.studioDrafts.set(item.key, value);
+					window.clearTimeout(this.draftTimer);
+					this.draftTimer = window.setTimeout(() => this.syncDrafts(), 450);
+				}
 				if (item.kind === "comment" && hadReply !== Boolean(value.trim())) {
 					this.response.counts.replied += value.trim() ? 1 : -1;
 					this.renderSummary();

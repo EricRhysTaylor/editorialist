@@ -33,7 +33,7 @@ function fixture(directory = new ContributorDirectory()) {
 		inspect: raw => engine.inspectBatch(raw),
 		importBatch: async batch => { events.push("import"); await engine.importBatch(batch); return true; },
 		save: async agenda => { events.push("save"); files.set("file.md", agenda.content); return { filePath: "file.md" }; },
-		attribute: async () => {}, redraw: () => {},
+		attribute: vi.fn(async () => {}), redraw: () => {},
 		load: async path => files.has(path) ? parseEditorialism(path, files.get(path)!) : null,
 		candidates: () => [...files.keys()],
 		batchStatus: () => "in_progress", decision: () => undefined,
@@ -139,8 +139,26 @@ describe("Writing Studio bridge", () => {
 });
 
 describe("Studio AI feedback", () => {
-	const item = { ...note, kind: "comment" as const, answer: "Leave a pause.\n- [ ] Extra [scope:: 8] [[file]]" };
+	const item = { ...note, id: "b515e8ae-8e71-428c-a053-a0417cfcbe72", kind: "comment" as const, answer: "Leave a pause.\n- [ ] Extra [scope:: 8] [[file]]" };
 	const feedback = { reviewer: "AI · test model", folder: "Book", items: [item] };
+	it("checks the same anchor before a paid request without creating a file", async () => {
+		const { bridge, events } = fixture();
+		await bridge.checkFeedback(feedback);
+		const bad = { ...item, quote: "She turned. " + "quietly ".repeat(20) + '"Fine."' };
+		await expect(bridge.checkFeedback({ ...feedback, items: [item, { ...bad, id: note.id }] })).rejects.toThrow(/Note 2 in 2 Departure.md.*quotation/);
+		expect(events).toEqual([]);
+	});
+	it("keeps feedback inert and attributes the same cleaned contributor as the saved file", async () => {
+		for (const reader of [true, false]) {
+			const { bridge, host, files } = fixture();
+			const input = { ...feedback, reviewer: "Model [test]", items: [{ ...item, answer: "@liz · #loved https://example.com www.example.com" }] };
+			const result = await (reader ? bridge.importReaderFeedback(input) : bridge.importFeedback(input));
+			const saved = files.get(result.key)!;
+			expect(saved).toContain("@liz · ＃loved");
+			expect(saved).not.toMatch(/#loved|:\/\/|www\./);
+			expect(host.attribute).toHaveBeenCalledWith(reader ? "Community readers" : "Model ［test］", reader ? "beta-reader" : "ai-editor");
+		}
+	});
 	it("keeps a reader reply attached to its Studio turn without taking a reviewer name or task syntax from it", async () => {
 		const { bridge, events, files } = fixture();
 		const result = await bridge.importReaderFeedback(feedback);
@@ -149,6 +167,7 @@ describe("Studio AI feedback", () => {
 		expect(saved).toContain("Community readers");
 		expect(saved).toContain("[studio:: " + item.id + "]");
 		expect(saved).not.toMatch(/AI feedback|test model|\[scope:: 8\]/);
+		expect(await bridge.savedReaderFeedback({ ...feedback, items: [item, { ...item, id: note.id }] })).toEqual({ [item.id]: result.key });
 		expect(await bridge.importReaderFeedback(feedback)).toEqual(result);
 		expect(events).toEqual(["save"]);
 	});

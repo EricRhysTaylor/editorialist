@@ -2,6 +2,10 @@
 
 The integration is optional. Editorialist works without Radial Timeline using its manuscript target selector, its own note IDs, or path-based tracking when needed. Folder targets can include subfolders and exclude supporting material.
 
+## Studio feedback
+
+Importing selected AI or reader replies creates a new Editorialism in your vault. Each task occupies one line. Line breaks become spaces, and symbols such as angle brackets, tag markers and web link punctuation may look different so feedback stays plain text. Open **Conversation** to read the original formatting in Studio. Imported reader replies include the reader’s handle.
+
 ## What Radial Timeline adds
 
 | Capability | Without RT | With RT |

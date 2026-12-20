@@ -835,8 +835,8 @@ export default class EditorialistPlugin extends Plugin {
 				const rows = wordTurns(batchId, conversion.placements, saved?.scenes ?? []);
 				const count = rows.length ? await threads.receive(scope.sourceFolder, rows) : 0;
 				const total = conversion.placements.filter(p => p.studioReply).length;
-				new Notice(count === total ? `Linked ${count} replies in Writing Studio.` :
-					`Linked ${count} of ${total} replies. Check unmatched passages in Editorialist.`);
+				new Notice(count === total ? `Linked ${count} ${count === 1 ? "reply" : "replies"} in Writing Studio.` :
+					`Linked ${count} of ${total} ${total === 1 ? "reply" : "replies"}. Check unmatched passages in the Editorialist review panel.`);
 			},
 			onKeepWordFile: (batchId, fileName, editor, bytes) => this.keepWordFile(batchId, fileName, editor, bytes),
 			onImportRawToActiveNote: async (rawText, startReview) => {

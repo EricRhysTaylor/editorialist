@@ -56,7 +56,7 @@ function sceneReader(host: StudioHost) {
 }
 
 export function createStudioBridge(host: StudioHost): StudioBridge {
-	const saveFeedback = async (feedback: StudioFeedback, reader: boolean): Promise<StudioReceipt> => {
+	const prepareFeedback = async (feedback: StudioFeedback, reader: boolean) => {
 		await host.refresh();
 		const scope = host.scope();
 		const valid = () => scope.sourceFolder && scope.sourceFolder.replace(/\/$/, "") === feedback.folder.replace(/\/$/, "")
@@ -69,6 +69,10 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 			throw new Error("The scenes changed. Check the selected feedback in Studio.");
 		}
 		const agenda = feedbackAgenda(feedback, scope.label, reader);
+		return { agenda, items, valid };
+	};
+	const saveFeedback = async (feedback: StudioFeedback, reader: boolean): Promise<StudioReceipt> => {
+		const { agenda, items, valid } = await prepareFeedback(feedback, reader);
 		// A retried save must not create a second copy of a reply.
 		const previous = await agendas(host, items);
 		if (previous.size) {
@@ -84,7 +88,19 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 		return { type: "file", key: saved.filePath };
 	};
 	return {
+		checkFeedback: async feedback => { await prepareFeedback(feedback, false); },
 		importFeedback: feedback => saveFeedback(feedback, false),
+		savedReaderFeedback: async feedback => {
+			const { items, valid } = await prepareFeedback(feedback, true);
+			const found = await agendas(host, items);
+			const paths: Record<string, string> = {};
+			if (!valid()) throw new Error("Check the active book before importing.");
+			for (const [id, doc] of found) {
+				if (!doc) throw new Error("More than one copy of a reply was found. Check your Editorialisms.");
+				paths[id] = doc.filePath;
+			}
+			return paths;
+		},
 		importReaderFeedback: feedback => saveFeedback(feedback, true),
 		importWord: async (folder, file) => {
 			await host.refresh();
