@@ -4,7 +4,8 @@ import { studioAgenda, type StudioFeedback } from "./StudioReview";
 // a reviewer identity or a proposed change to the manuscript.
 function plain(value: string): string {
 	return value.replace(/\s+/g, " ").trim().replace(/\[/g, "［").replace(/\]/g, "］")
-		.replace(/</g, "＜").replace(/>/g, "＞").replace(/`/g, "ˋ").replace(/%%/g, "％％");
+		.replace(/</g, "＜").replace(/>/g, "＞").replace(/`/g, "ˋ").replace(/%%/g, "％％")
+		.replace(/#(?=[\p{L}\p{M}\p{N}_/-])/gu, "＃").replace(/:\/\//g, "：//").replace(/\bwww\./gi, "www．");
 }
 
 export function feedbackAgenda(feedback: StudioFeedback, book: string, reader = false) {

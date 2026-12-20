@@ -38,6 +38,8 @@ export interface StudioFeedback {
 }
 
 export interface StudioBridge {
+	checkFeedback(feedback: StudioFeedback): Promise<void>;
+	savedReaderFeedback(feedback: StudioFeedback): Promise<Record<string, string>>;
 	importReaderFeedback(feedback: StudioFeedback): Promise<StudioReceipt>;
 	importFeedback(feedback: StudioFeedback): Promise<StudioReceipt>;
 	importWord(folder: string, file: File): Promise<void>;
@@ -87,7 +89,7 @@ export function studioAgenda(pass: StudioPass, book: string, items: StudioItem[]
 			(tags.length ? " [tags:: " + tags.join(", ") + "]" : ""));
 		if (item.quote) {
 			const fragments = buildAnchorFragments(item.quote.replace(/^["“]+|["”]+$/g, ""));
-			if (!fragments) throw new Error("This passage needs a locatable quotation. Keep it in Studio or adjust the selection.");
+			if (!fragments) throw new Error(`Note ${items.indexOf(item) + 1} in ${item.path.split("/").pop()} needs a locatable quotation. Keep it in Studio or adjust the selection.`);
 			lines.push("  - [ ] " + formatAnchorBody(scene, fragments));
 		}
 	}
