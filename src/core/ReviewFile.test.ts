@@ -59,6 +59,17 @@ it("counts omitted fences across scenes without exporting private blocks", async
 	expect(file.omittedBlocks).toBe(1);
 });
 
+it.each([["\x60\x60\x60\x60", "\x60\x60\x60\x60\x60"], ["~~~", "~~~~~"]])("removes a fence whose closing line is longer than its opener (%s)", async (open, close) => {
+	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", open + "text", "Letter", close, "Ending."].join("\n"));
+	expect(file.omittedBlocks).toBe(1);
+	expect(file.content).toContain("Ending.");
+	expect(file.content).not.toContain("Letter");
+});
+
+it("does not close a backtick fence with tildes", async () => {
+	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", "\x60\x60\x60", "Letter", "~~~~", "Ending."].join("\n"))).rejects.toThrow();
+});
+
 it("counts an author's fence once among multiple generated review blocks", async () => {
 	const review = createReviewBlock("Reviewer: June\nReviewerType: author\n\n=== CUT ===\nTarget: Passage\nWhy: Private");
 	const raw = [review.replace("editorialist-review", ""), "Opening.", "\x60\x60\x60text", "Letter", "\x60\x60\x60", review, "Ending."].join("\n");

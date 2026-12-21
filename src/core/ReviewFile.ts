@@ -34,7 +34,8 @@ function extractProse(raw: string, passage: boolean) {
 		return "";
 	})
 		.replace(/!\[\[[^\]\n]*\]\]/g, "")
-		.replace(/^ *(\x60{3,}|~{3,})([^\n]*)\n[\s\S]*?^ *\1[ \t]*$/gm, (block: string, _fence, language: string) => {
+		// A closing fence may be longer than its opener, as in Markdown and Obsidian.
+		.replace(/^ *(\x60{3,}|~{3,})([^\n]*)\n[\s\S]*?^ *\1(?:(?<=\x60)\x60*|(?<=~)~*)[ \t]*$/gm, (block: string, _fence, language: string) => {
 			// Older reviews can also be wrapped in an unlabelled Markdown fence.
 			if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !noteContainsReviewBlock(block)) omittedBlocks++;
 			return "";
