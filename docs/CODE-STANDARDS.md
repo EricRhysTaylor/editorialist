@@ -128,6 +128,17 @@ and test both native search navigation and the older compatibility path.
   (`underline wavy <color>`), or `:has()`. Use a single-keyword
   `text-decoration`, a `border-bottom` for a styled underline, and a class
   toggled from code instead of `:has()`. `css-audit.mjs` fails on all three.
+- The same scan reports `column-gap` as "multicolumn", even on a grid or a flex
+  row, along with `columns`, the other `column-*` properties and
+  `break-before`/`break-after`/`break-inside`. Write the gap shorthand instead:
+  `gap: <row> <column>` (`gap: normal 2px` sets only the column gap). It also
+  reports `text-indent`, and the `all` property: reset a button's properties
+  one by one, as `.editorialist-project__editor-link` does. `css-audit.mjs`
+  fails on each of these (`tests/CssAuditScanner.test.ts`).
+- To run the scan's two CSS checks yourself, lint `styles.css` with
+  `stylelint-no-unsupported-browser-features` set to `chrome 128`, plus
+  `property-disallowed-list: ["all"]`. On 3.8.0 that reports the same three
+  lines the scan did. The plugin is not a dependency of this repo.
 
 ### 1.7 Vault and filesystem access
 

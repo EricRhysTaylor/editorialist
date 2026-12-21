@@ -37,6 +37,16 @@ const SUSPICIOUS_GLOBAL_SELECTORS = [
 	".setting-item",
 ];
 
+// What Obsidian's review scan reports by property name; see auditScannerCompatibility.
+const SCANNER_PROPERTIES = [
+	[/^(?:columns|column-(?:width|gap|rule|rule-color|rule-width|rule-style|count|span|fill)|break-(?:before|after|inside))$/,
+		(property) => `"${property}" is flagged by Obsidian's review scan as partially supported ("multicolumn"). For a grid or flex gap, use the gap shorthand: "gap: <row> <column>".`],
+	[/^text-indent$/,
+		() => `"text-indent" is flagged by Obsidian's review scan as partially supported. Use padding or margin on the block instead.`],
+	[/^all$/,
+		() => `"all" is flagged by Obsidian's review scan. Reset the properties one by one.`],
+];
+
 let hasError = false;
 
 for (const file of CSS_FILES) {
@@ -138,6 +148,16 @@ function checkUnprefixedClasses(file, selector) {
 //     a single keyword (`line-through`, `underline`, `none`) is fine
 //   - the :has() selector
 // Use a single-keyword shorthand, or a border-bottom for styled underlines.
+//
+// The scan of 3.8.0 reported two more, cleared on 2026-12-20:
+//   - column-gap, which the scan files under "multicolumn" along with
+//     columns, the other column-* properties and break-before/after/inside,
+//     even on a grid or a flex row. The gap shorthand is not reported.
+//   - the all property (the scan's disallowed-property list)
+// text-indent is here too: it was tried as part of the replacement for "all"
+// and is reported as "css-text-indent".
+// The scan's messages are those of stylelint-no-unsupported-browser-features.
+// Run against Chrome 128, that plugin reports the same lines the scan did.
 function auditScannerCompatibility(file, css) {
 	const source = css.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
 	const lineOf = (index) => source.slice(0, index).split("\n").length;
@@ -152,6 +172,12 @@ function auditScannerCompatibility(file, css) {
 	}
 	for (const match of source.matchAll(/:has\(/g)) {
 		failAt(file, lineOf(match.index), `":has()" is flagged by Obsidian's review scan. Toggle a class from code instead.`);
+	}
+	// A declaration starts a block or follows another one, so a selector such
+	// as "a:hover" or a value such as "transition: all" is never read as one.
+	for (const match of source.matchAll(/([;{]\s*)([a-z-]+)\s*:/g)) {
+		const message = SCANNER_PROPERTIES.find(([pattern]) => pattern.test(match[2]))?.[1];
+		if (message) failAt(file, lineOf(match.index + match[1].length), message(match[2]));
 	}
 }
 
