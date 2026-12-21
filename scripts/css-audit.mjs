@@ -37,6 +37,16 @@ const SUSPICIOUS_GLOBAL_SELECTORS = [
 	".setting-item",
 ];
 
+// What Obsidian's review scan reports by property name; see auditScannerCompatibility.
+const SCANNER_PROPERTIES = [
+	[/^(?:columns|column-(?:width|gap|rule|rule-color|rule-width|rule-style|count|span|fill)|break-(?:before|after|inside))$/,
+		(property) => `"${property}" is flagged by Obsidian's review scan as partially supported ("multicolumn"). For a grid or flex gap, use the gap shorthand: "gap: <row> <column>".`],
+	[/^text-indent$/,
+		() => `"text-indent" is flagged by Obsidian's review scan as partially supported. Use padding or margin on the block instead.`],
+	[/^all$/,
+		() => `"all" is flagged by Obsidian's review scan. Reset the properties one by one.`],
+];
+
 let hasError = false;
 
 for (const file of CSS_FILES) {
@@ -138,21 +148,79 @@ function checkUnprefixedClasses(file, selector) {
 //     a single keyword (`line-through`, `underline`, `none`) is fine
 //   - the :has() selector
 // Use a single-keyword shorthand, or a border-bottom for styled underlines.
+//
+// The scan of 3.8.0 reported two more, cleared on 2026-12-20:
+//   - column-gap, which the scan files under "multicolumn" along with
+//     columns, the other column-* properties and break-before/after/inside,
+//     even on a grid or a flex row. The gap shorthand is not reported.
+//   - the all property (the scan's disallowed-property list)
+// text-indent is here too: it was tried as part of the replacement for "all"
+// and is reported as "css-text-indent".
+// The scan's messages are those of stylelint-no-unsupported-browser-features.
+// Run against Chrome 128, that plugin reports the same lines the scan did.
 function auditScannerCompatibility(file, css) {
-	const source = css.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+	const source = blankNonCode(css);
 	const lineOf = (index) => source.slice(0, index).split("\n").length;
-	for (const match of source.matchAll(/(^|[;{\s])(text-decoration-[a-z-]+)\s*:/g)) {
-		failAt(file, lineOf(match.index), `"${match[2]}" is flagged by Obsidian's review scan as partially supported. Use a single-keyword text-decoration, or a border-bottom for a styled underline.`);
+	// CSS reads property names and :has() in any letter case.
+	for (const match of source.matchAll(/(^|[;{\s])(text-decoration-[a-z-]+)\s*:/gi)) {
+		failAt(file, lineOf(match.index), `"${match[2].toLowerCase()}" is flagged by Obsidian's review scan as partially supported. Use a single-keyword text-decoration, or a border-bottom for a styled underline.`);
 	}
-	for (const match of source.matchAll(/(^|[;{\s])text-decoration\s*:\s*([^;}]+)/g)) {
-		const value = match[2].trim().replace(/\s*!important$/, "");
+	for (const match of source.matchAll(/(^|[;{\s])text-decoration\s*:\s*([^;}]+)/gi)) {
+		const value = match[2].trim().replace(/\s*!important$/i, "");
 		if (/\s/.test(value.replace(/\([^)]*\)/g, ""))) {
 			failAt(file, lineOf(match.index), `Multi-value "text-decoration: ${value}" is flagged by Obsidian's review scan. Keep the shorthand to one keyword.`);
 		}
 	}
-	for (const match of source.matchAll(/:has\(/g)) {
+	for (const match of source.matchAll(/:has\(/gi)) {
 		failAt(file, lineOf(match.index), `":has()" is flagged by Obsidian's review scan. Toggle a class from code instead.`);
 	}
+	// A declaration starts a block, or follows another declaration or a nested
+	// block, so a selector such as "a:hover" or a value such as
+	// "transition: all" is never read as one.
+	for (const match of source.matchAll(/([;{}]\s*)([a-z-]+)\s*:/gi)) {
+		const property = match[2].toLowerCase();
+		const message = SCANNER_PROPERTIES.find(([pattern]) => pattern.test(property))?.[1];
+		if (message) failAt(file, lineOf(match.index + match[1].length), message(property));
+	}
+}
+
+// The stylesheet with every comment, the inside of every string and the
+// inside of every unquoted url() turned to spaces. What is left is selectors,
+// property names and plain values, each at its own line and column, so text
+// such as `content: "; all: unset"` or a data: address is never read as CSS.
+function blankNonCode(css) {
+	const out = css.split("");
+	const blank = (from, to) => {
+		for (let at = from; at < to; at++) if (out[at] !== "\n") out[at] = " ";
+	};
+	let at = 0;
+	while (at < css.length) {
+		const char = css[at];
+		if (char === "/" && css[at + 1] === "*") {
+			const close = css.indexOf("*/", at + 2);
+			const end = close < 0 ? css.length : close + 2;
+			blank(at, end);
+			at = end;
+		} else if (char === '"' || char === "'") {
+			// A string ends at its quote, or at a line end it does not escape.
+			let end = at + 1;
+			while (end < css.length && css[end] !== char && css[end] !== "\n") end += css[end] === "\\" ? 2 : 1;
+			blank(at + 1, Math.min(end, css.length));
+			at = Math.min(end, css.length) + 1;
+		} else if (css.slice(at, at + 4).toLowerCase() === "url(" && !/[\w-]/.test(css[at - 1] ?? "")) {
+			let start = at + 4;
+			while (/\s/.test(css[start] ?? "")) start++;
+			// A quoted address is a string; the branch above blanks it.
+			if (css[start] === '"' || css[start] === "'") { at = start; continue; }
+			let end = start;
+			while (end < css.length && css[end] !== ")") end += css[end] === "\\" ? 2 : 1;
+			blank(start, Math.min(end, css.length));
+			at = Math.min(end, css.length) + 1;
+		} else {
+			at++;
+		}
+	}
+	return out.join("");
 }
 
 function failAt(file, line, message) {
