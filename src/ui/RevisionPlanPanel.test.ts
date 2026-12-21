@@ -20,12 +20,32 @@ it.each(["button", "manual clear"])("unschedules a kept session using the %s wit
 		const input = root.querySelector("input")!;
 		input.value = "";
 		input.dispatchEvent(new Event("change"));
+		// Retyping one part of the date empties the field for a moment; that keeps the date and lock.
+		expect(edit).not.toHaveBeenCalled();
+		input.dispatchEvent(new Event("blur"));
 	}
 	expect(edit).toHaveBeenCalledOnce();
 	expect(entry).toEqual({ id: "session", day: null, lowMinutes: 10, highMinutes: 20, done: false, afterId: "first" });
 	root.empty();
 	draw();
 	expect(root.querySelector("button")).toBeNull();
+});
+
+it("keeps a kept session's date and lock while one part of its date is retyped", () => {
+	const panel = new RevisionPlanPanel({ app: {} } as never, {} as never);
+	const entry = { id: "session", day: "2026-12-21" as string | null, locked: true };
+	const edit = vi.fn((_id: string, update: (item: typeof entry) => void) => { update(entry); });
+	Object.assign(panel, { edit });
+	const root = panel.contentEl;
+	Reflect.get(panel, "renderSessionDate").call(panel, root, entry);
+	const input = root.querySelector("input")!;
+	input.value = "";
+	input.dispatchEvent(new Event("change"));
+	input.value = "2026-11-21";
+	input.dispatchEvent(new Event("change"));
+	input.dispatchEvent(new Event("blur"));
+	expect(edit).toHaveBeenCalledOnce();
+	expect(entry).toEqual({ id: "session", day: "2026-11-21", locked: true });
 });
 
 it("opens the work list with Auto-plan first when a book has no sessions", () => {

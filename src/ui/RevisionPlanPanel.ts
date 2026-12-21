@@ -793,7 +793,10 @@ export class RevisionPlanPanel extends ItemView {
 				if (!item.day) delete item.locked;
 			});
 		};
-		this.input(row, "Day", "date", entry.day ?? "", setDay);
+		// A date field reports an empty value while one part of the date is being
+		// retyped, so an empty Day only unschedules once the author leaves the field.
+		const day = this.input(row, "Day", "date", entry.day ?? "", (value) => { if (value) setDay(value); });
+		day.addEventListener("blur", () => { if (day.value === "" && entry.day) setDay(""); });
 		if (entry.day) this.button(row, "Unschedule", () => setDay(""));
 	}
 
