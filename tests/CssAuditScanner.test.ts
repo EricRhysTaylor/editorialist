@@ -34,6 +34,22 @@ const REPORTED: Array<[string, string]> = [
 	["break-inside: avoid;", "multicolumn"],
 	["text-indent: 1em;", "text-indent"],
 	["all: unset;", '"all" is flagged'],
+	// CSS reads a property name in any letter case, so the audit must too.
+	["Column-Gap: 2px;", '"column-gap" is flagged'],
+	["ALL: unset;", '"all" is flagged'],
+	["BREAK-INSIDE: avoid;", '"break-inside" is flagged'],
+	["Text-Decoration-Color: red;", '"text-decoration-color" is flagged'],
+];
+
+// Text that only looks like a declaration: inside a string or an address.
+// Each file must pass.
+const NOT_CSS: Array<[string, string]> = [
+	["quoted.css", '.editorialist-c::before {\n\tcontent: "; all: unset";\n}\n'],
+	["single-quoted.css", ".editorialist-c::before {\n\tcontent: '; column-gap: 2px';\n}\n"],
+	["escaped-quote.css", '.editorialist-c::before {\n\tcontent: "a \\" ; all: unset";\n}\n'],
+	["address.css", ".editorialist-c {\n\tbackground: url(data:image/svg+xml;all:unset);\n}\n"],
+	["quoted-address.css", '.editorialist-c {\n\tbackground: url("x.svg?a;column-gap:2px");\n}\n'],
+	["has-in-text.css", '.editorialist-c::before {\n\tcontent: ":has(";\n}\n'],
 ];
 
 describe("the stylesheet audit refuses what Obsidian's review scan reports", () => {
@@ -49,10 +65,15 @@ describe("the stylesheet audit refuses what Obsidian's review scan reports", () 
 				".editorialist-b:hover {\n\tgap: 3px normal;\n}",
 				"/* column-gap: 2px; all: unset; */",
 			].join("\n\n") + "\n",
+			...Object.fromEntries(NOT_CSS),
 		}));
 		bad = audit(fixture({
 			...Object.fromEntries(REPORTED.map(([declaration], index) => [`bad${index}.css`, rule(declaration)])),
 			"oneline.css": ".editorialist-a { display: grid; column-gap: 2px }\n",
+			"sole.css": ".editorialist-a { column-gap: 2px }\n",
+			"nested.css": ".editorialist-a {\n\t.editorialist-b { display: grid }\n\tall: unset;\n}\n",
+			"after-text.css": '.editorialist-a::before {\n\tcontent: "a \\" b";\n\tall: unset;\n}\n',
+			"after-address.css": ".editorialist-a {\n\tbackground: url( data:image/png;base64,AAAA );\n\tall: unset;\n}\n",
 		}));
 	}, 60_000);
 	afterAll(() => { for (const root of fixtures.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
@@ -71,6 +92,23 @@ describe("the stylesheet audit refuses what Obsidian's review scan reports", () 
 
 	it("fails on a reported declaration that shares its line with others", () => {
 		expect(bad.output).toContain("[css-audit] oneline.css:1\n");
+	});
+
+	it("fails on a reported declaration that is alone in its block, with no semicolon", () => {
+		expect(bad.output).toContain("[css-audit] sole.css:1\n");
+	});
+
+	it("fails on a reported declaration that follows a nested block", () => {
+		expect(bad.output).toContain("[css-audit] nested.css:3\n");
+	});
+
+	it("still reads the declaration after a string or an address", () => {
+		expect(bad.output).toContain("[css-audit] after-text.css:3\n");
+		expect(bad.output).toContain("[css-audit] after-address.css:3\n");
+	});
+
+	it.each(NOT_CSS.map(([file]) => file))("passes text that only looks like a declaration: %s", (file) => {
+		expect(good.output).not.toContain(`[css-audit] ${file}:`);
 	});
 
 	it("passes the plugin's own stylesheet", () => {
