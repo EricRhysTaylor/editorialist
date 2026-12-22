@@ -77,10 +77,15 @@ it.each([
 	["nor does one indented by a tab", [ticks, "Letter", "\t" + ticks, "Letter", ticks]],
 	["a closing fence can be indented by three spaces", ["  " + ticks, "Letter", "   " + ticks + "\x60 \t"]],
 	["a closing fence has nothing after it", [ticks, "Letter", ticks + " text", "Letter", ticks]],
-	["a fence inside a list closes at its own depth", ["    " + ticks, "    Letter", "    " + ticks]],
+	["a fence is measured from its list item", ["1.  Item", "", "    " + ticks, "    Letter", "        " + ticks, "    Letter", "    " + ticks]],
+	["a fence in a list can close three spaces deeper", ["- Item", "  " + ticks, "  Letter", "     " + ticks]],
+	["a fence in a list can be indented by a tab", ["- Item", "\t" + ticks, "\tLetter", "\t" + ticks]],
+	["a comment inside a fence stays code", ["~~~", "~~~~ <!-- sample -->", "Letter", "~~~txt", "~~~"]],
+	["an unfinished comment inside a fence stays code", [ticks, "Letter %% <!--", ticks]],
 ])("follows Markdown's fence rules: %s", async (_rule, lines) => {
 	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", ...lines, "Ending."].join("\n"));
-	expect(file.content).toContain("Opening.\n\nEnding.\n");
+	expect(file.content).toMatch(/Opening\.\n[^]*\nEnding\.\n/);
+	expect(file.content).not.toContain("Letter");
 	expect(file.omittedBlocks).toBe(1);
 });
 
@@ -88,15 +93,46 @@ it.each([
 	["a shorter fence does not close a longer one", ["\x60" + ticks, "Letter", ticks, "Letter", ticks, "Letter", ticks]],
 	["a fence closed only by an indented line is unfinished", [ticks, "Letter", "    " + ticks]],
 	["a line with backticks after the fence opens nothing", [ticks + "a" + ticks, "Prose", "\x60" + ticks, "Letter", ticks + "b" + ticks, "Letter", "\x60" + ticks]],
+	["an indented fence belongs to no list", ["    " + ticks, "Prose", ticks, "Letter", ticks, "    " + ticks]],
+	["a fence in a list never closes", ["- Item", "  " + ticks, "  Letter", "Letter", "  " + ticks]],
+	["a fence may or may not belong to a list", ["- Item", "more text", "  " + ticks, "  Letter", "     " + ticks]],
+	["a number may or may not start a list", ["1986. A year", "      " + ticks, "      Letter", "      " + ticks]],
+	["a quoted passage holds a fence", ["> " + ticks, "> Letter", "> " + ticks]],
+	["a fence starts on a list marker's line", ["- " + ticks, "  Letter", "  " + ticks, "- " + ticks, "  Letter", "  " + ticks]],
+	["a fence sits inside other markup", ["<div>", ticks, "", ticks, "Letter", ticks, "</div>"]],
+	["a comment begun mid-line runs over a fence", ["Prose <!-- note", ticks, "Letter -->", ticks, "Letter", ticks]],
 ])("asks the author to check the scene when %s", async (_rule, lines) => {
 	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", ...lines, "Ending."].join("\n"))).rejects.toThrow("code fence");
 });
 
-it("never lets an indented line pair off with a real fence", async () => {
-	const lines = ["Opening.", "    " + ticks, "Prose", ticks, "Letter", ticks, "    " + ticks, "Ending."];
+it("keeps the paragraphs between fences in a list", async () => {
+	const part = (n: number) => ["- Item", "  " + ticks, "  Letter", "    " + ticks, "", "Prose " + n + "."];
+	const lines = [...[1, 2, 3, 4].flatMap(part), ticks + "text", "Letter", ticks];
 	const file = await buildReviewFile("Novel", [chapter], async () => lines.join("\n"));
-	expect(file.content).toContain("Ending.");
+	for (const n of [1, 2, 3, 4]) expect(file.content).toContain("Prose " + n + ".");
 	expect(file.content).not.toContain("Letter");
+	expect(file.omittedBlocks).toBe(5);
+});
+
+it("pairs two fences of different lengths within one list item", async () => {
+	const lines = ["- item", "", "  ~~~", "  first", "    ~~~", "  public", "  ~~~~", "  Letter", "  ~~~", "  more", "  ~~~~"];
+	const file = await buildReviewFile("Novel", [chapter], async () => lines.join("\n"));
+	expect(file.content).toContain("public");
+	expect(file.content).not.toMatch(/first|Letter|more/);
+});
+
+it.each([["%%", "%%"], ["<!--", "-->"]])("removes a comment with a lone fence line in it and reads on normally (%s)", async (open, close) => {
+	const lines = ["Opening.", open, ticks, "Letter", close, "Prose.", ticks, "Letter", ticks, "Ending."];
+	const file = await buildReviewFile("Novel", [chapter], async () => lines.join("\n"));
+	expect(file.content).toContain("Opening.\n\nProse.\n\nEnding.");
+	expect(file.content).not.toContain("Letter");
+	expect(file.omittedBlocks).toBe(1);
+});
+
+it("exports scene breaks, lists and comments around a fence as before", async () => {
+	const lines = ["Opening.", "", "* * *", "", "- One %%note%%", "- Two", "", "1986. That was the year.", "", ticks, "Letter", ticks, "", "Prose <!-- a", "b --> goes on.", "---", "Ending."];
+	const file = await buildReviewFile("Novel", [chapter], async () => lines.join("\n"));
+	expect(file.content).toContain("Opening.\n\n* * *\n\n- One \n- Two\n\n1986. That was the year.\n\nProse  goes on.\n---\nEnding.\n");
 });
 
 it("counts an author's fence once among multiple generated review blocks", async () => {
