@@ -8,6 +8,7 @@ const SCENE_BREAK = /^([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 // A fence that starts on the line of a quote or list marker.
 const MARKED_FENCE = /^(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)+(?:\x60{3,}(?=[^\x60]*$)|~{3,})/;
 const FENCE_IN_COMMENT = /\n[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)*(?:\x60{3,}|~{3,})/;
+const QUOTE_LINE = /^ {0,3}>(.*)$/;
 // The lines that open an HTML block, each with the line that ends it (CommonMark 4.6).
 const HTML_BLOCKS: [RegExp, RegExp][] = [
 	[/^<(?:pre|script|style|textarea)(?=[ \t>]|$)/i, /<\/(?:pre|script|style|textarea)>/i],
@@ -70,7 +71,7 @@ function commentOpeners(text: string): (from: number) => { index: number; mark: 
  * Removes comments and fenced blocks in one pass, so neither can change how the
  * other is read: a comment inside a fence is code, and a fence inside a comment
  * is part of the comment. Fences are measured from their list item, as Markdown
- * does. Where the pass cannot tell what a fence belongs to, it stops.
+ * does, and a quote with a fence in it is read as a text of its own. Where the pass cannot tell what a fence belongs to, it stops.
  */
 export function removeCommentsAndFences(text: string, onFence: (block: string, language: string) => void): string {
 	const lineEnd = (from: number): number => { const end = text.indexOf("\n", from); return end === -1 ? text.length : end; };
@@ -81,6 +82,8 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 	const openerFrom = commentOpeners(text);
 	let fence: { start: number; run: string; language: string; column: number } | null = null;
 	let at = 0;
+	// A quote is read from its first line, and may go on until a blank line.
+	let inQuote = false;
 	while (at < text.length) {
 		const end = lineEnd(at);
 		const line = text.slice(at, end);
@@ -95,6 +98,7 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 				onFence(text.slice(fence.start, end), fence.language);
 				fence = null;
 				before = "none";
+				inQuote = false;
 				out += "\n";
 			}
 			at = end + 1;
@@ -107,6 +111,7 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 		if (!rest) {
 			out += "\n";
 			before = "none";
+			inQuote = false;
 			at = end + 1;
 			continue;
 		}
@@ -122,12 +127,33 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 			at = end + 1;
 			continue;
 		}
+		const quoteStarts = !inQuote && !inHtml && !inside.length && QUOTE_LINE.test(line);
+		inQuote ||= rest.startsWith(">");
+		if (quoteStarts) {
+			const quoted: string[] = [];
+			let quoteEnd = at;
+			for (let found = QUOTE_LINE.exec(line); found; found = quoteEnd < text.length ? QUOTE_LINE.exec(text.slice(quoteEnd, lineEnd(quoteEnd))) : null) {
+				quoted.push(found[1]!);
+				quoteEnd = lineEnd(quoteEnd) + 1;
+			}
+			if (FENCE_IN_COMMENT.test("\n" + quoted.join("\n"))) {
+				// How far a tab reaches depends on the quote mark before it.
+				if (quoted.some((inner) => /^[ >\d.)+*-]*\t/.test(inner))) throw new Error(UNPAIRED_FENCE);
+				const kept = removeCommentsAndFences(quoted.map((inner) => inner.replace(/^ /, "")).join("\n"), onFence);
+				out += kept.replace(/\n$/, "").split("\n").map((inner) => inner ? "> " + inner : ">").join("\n") + "\n";
+				items = [];
+				before = "maybe";
+				at = quoteEnd;
+				continue;
+			}
+		}
 		if (MARKED_FENCE.test(rest)) throw new Error(UNPAIRED_FENCE);
 
 		let after: Before = "none";
 		let surelyHtml: boolean = inHtml?.sure ?? false;
 		if (!surelyHtml) {
 			// Text straight after text can belong to a list item it is not indented under.
+			const textBefore: boolean = before === "text";
 			const afterText: boolean = before !== "none";
 			const shallow = indent - base <= 3;
 			const startsBlock = shallow && (rest.startsWith(">") || SCENE_BREAK.test(rest) || LIST_MARKER.test(rest) || (!inHtml && !!htmlBlockEnd(rest)));
@@ -154,9 +180,10 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 				if (odd) break;
 			}
 
-			const continues: boolean = first && before === "text";
 			const blockEnd = htmlBlockEnd(body);
 			const loneTag = !blockEnd && LONE_TAG.test(body);
+			// Markdown programs differ on a lone tag that goes on a list item's text outside the item.
+			const continues: boolean = first && textBefore && !(loneTag && ended.length);
 			if (!inHtml && (blockEnd || (loneTag && !continues)) && (unsure || !first || shallow)) {
 				surelyHtml = !unsure && (!!blockEnd || ((!first || before === "none") && !RAW_CLOSER.test(body)));
 				const end = blockEnd ?? BLANK;
@@ -177,6 +204,7 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 			if (comment.includes("\n")) {
 				stop = lineEnd(close);
 				const lines = text.slice(lineEnd(open.index) + 1, stop).split("\n");
+				inQuote ||= lines.some((inner) => /^[ \t]*>/.test(inner));
 				if (html && surelyHtml) {
 					if (FENCE_IN_COMMENT.test(comment)) throw new Error(UNPAIRED_FENCE);
 					// The block reads on through the comment, unless a line in it ends the block.

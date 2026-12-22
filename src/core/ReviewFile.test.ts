@@ -97,7 +97,13 @@ it.each([
 	["a fence in a list never closes", ["- Item", "  " + ticks, "  Letter", "Letter", "  " + ticks]],
 	["a fence may or may not belong to a list", ["- Item", "more text", "  " + ticks, "  Letter", "     " + ticks]],
 	["a number may or may not start a list", ["1986. A year", "      " + ticks, "      Letter", "      " + ticks]],
-	["a quoted passage holds a fence", ["> " + ticks, "> Letter", "> " + ticks]],
+	["a fence in a quote never closes", ["> " + ticks, "> Letter", "", ticks, "Letter", ticks]],
+	["a fence in a quote is closed outside it", ["> " + ticks, "> Letter", ticks, "Letter", ticks]],
+	["a quote with a fence is indented by a tab", ["> ~~~", "> Letter", "> \t~~~", "> Prose", "> ~~~"]],
+	["a line without its quote mark comes before a fence in the quote", ["> - Item", "more", ">   ~~~", ">   Letter", ">     ~~~", ">   Prose", ">   ~~~"]],
+	["a quote with a fence starts inside raw HTML", ["<pre>", "> - Item </pre>", ">   ~~~", ">   Letter", ">     ~~~", ">   Prose", ">   ~~~"]],
+	["a quote with a fence starts inside a comment", ["Prose <!-- a", "> - b -->", ">   ~~~", ">   Letter", ">     ~~~", ">   Prose", ">   ~~~"]],
+	["a quote with a fence sits in a list", ["- > " + ticks, "  > Letter", "  > " + ticks]],
 	["a fence starts on a list marker's line", ["- " + ticks, "  Letter", "  " + ticks, "- " + ticks, "  Letter", "  " + ticks]],
 	["a fence sits inside other markup", ["<div>", ticks, "", ticks, "Letter", ticks, "</div>"]],
 	["a comment begun mid-line runs over a fence", ["Prose <!-- note", ticks, "Letter -->", ticks, "Letter", ticks]],
@@ -122,7 +128,7 @@ it.each([
 });
 
 it.each([
-	["<em>Opening.</em>"], ["<em>Opening</em> line."], ["<span class=\"a\">Opening.</span>"], ["<https://example.com>"], ["Opening.\n<br>"], ["- Opening.\n<em>"],
+	["<em>Opening.</em>"], ["<em>Opening</em> line."], ["<span class=\"a\">Opening.</span>"], ["<https://example.com>"], ["Opening.\n<br>"], ["- Opening.\n  <em>"],
 ])("exports a scene with inline HTML straight before a fence (%s)", async line => {
 	const file = await buildReviewFile("Novel", [chapter], async () => [line, ticks, "Letter", ticks, "Ending."].join("\n"));
 	expect(file.content).toContain(line + "\n");
@@ -133,12 +139,26 @@ it.each([
 
 it.each([
 	["a tag alone on its line opens a block", ["<br>", ticks, "Letter", ticks]],
+	["a tag comes straight after a list item, where Markdown programs differ", ["- Item", "<em>", ticks, "Letter", ticks]],
 	["a tag may or may not open a block", ["# Title", "<em>", ticks, "Letter", ticks]],
 	["a comment begun mid-line holds an HTML line", ["Prose <!-- a", "</div>", "b -->", ticks, "", ticks, "Letter", ticks]],
 	["a comment hides where an HTML block ends", ["<div> <!-- a", "", "- b -->", "", "  " + ticks, "  Letter", "  " + ticks]],
 	["a comment may leave raw HTML open", ["Prose <!-- a", "<pre>", "b -->", "", ticks, "</pre>", ticks, "Letter", ticks]],
 ])("asks the author to check the scene when %s before a fence", async (_rule, lines) => {
 	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "Ending."].join("\n"))).rejects.toThrow("code fence");
+});
+
+it.each([
+	["a quoted letter", ["> Dear June,", "> " + ticks, "> Letter", "> " + ticks, "> Yours"], "> Dear June,\n>\n> Yours"],
+	["a callout", ["> [!note] Dear June,", ">" + ticks + "text", ">Letter", ">" + ticks + "\x60", ">Yours"], "> [!note] Dear June,\n>\n> Yours"],
+	["a quote in a quote", ["> Dear June,", "> > " + ticks, "> > Letter", "> > " + ticks, "> > Yours"], "> Dear June,\n> >\n> > Yours"],
+	["a list in a quote", ["> - Dear June,", ">   " + ticks, ">   Letter", ">   " + ticks, ">", "> Yours"], "> - Dear June,\n>\n>\n> Yours"],
+])("removes a fence in %s and keeps the rest of the quote", async (_place, lines, kept) => {
+	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "", ticks, "Letter", ticks, "Ending."].join("\n"));
+	expect(file.content).toContain("Opening.\n\n" + kept + "\n\n");
+	expect(file.content).toContain("Ending.");
+	expect(file.content).not.toContain("Letter");
+	expect(file.omittedBlocks).toBe(2);
 });
 
 it("looks for the next comment once, not again on every line", () => {
