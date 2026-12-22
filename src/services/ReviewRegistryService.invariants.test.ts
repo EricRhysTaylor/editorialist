@@ -1090,6 +1090,40 @@ describe("revision plan persistence", () => {
 	});
 });
 
+describe("revision plan edits that share one write", () => {
+	function sharedWrites() {
+		const writes: { resolve: () => void; reject: (error: Error) => void }[] = [];
+		const service = new ReviewRegistryService(makeApp([]), makeEngine({}), new ContributorDirectory(), () => new Promise<void>((resolve, reject) => { writes.push({ resolve, reject }); }), () => null);
+		const edit = (change: { deadline?: string; cushionDays?: number }) => service.setRevisionPlan("book", { ...service.getRevisionPlan("book"), ...change });
+		return { service, writes, edit };
+	}
+	it("rolls all of them back when the write fails", async () => {
+		const { service, writes, edit } = sharedWrites();
+		const saved = edit({ deadline: "2026-09-25" });
+		writes[0]!.resolve(); await saved;
+		const edits = Promise.allSettled([edit({ deadline: "2026-10-01" }), edit({ cushionDays: 3 })]);
+		for (const write of writes.slice(1)) write.reject(new Error("disk full"));
+		expect((await edits).map((item) => item.status)).toEqual(["rejected", "rejected"]);
+		expect(service.getRevisionPlan("book")).toMatchObject({ deadline: "2026-09-25", cushionDays: 14 });
+	});
+	it("keeps the edit that was saved when only the next write fails", async () => {
+		const { service, writes, edit } = sharedWrites();
+		const first = edit({ deadline: "2026-10-01" }), second = edit({ cushionDays: 3 });
+		writes[0]!.resolve(); await first;
+		writes[1]!.reject(new Error("disk full")); await expect(second).rejects.toThrow("disk full");
+		expect(service.getRevisionPlan("book")).toMatchObject({ deadline: "2026-10-01", cushionDays: 14 });
+	});
+	it("never returns to plans that a restored backup replaced", async () => {
+		const { service, writes, edit } = sharedWrites();
+		const before = edit({ deadline: "2026-10-01" });
+		service.load(null);
+		writes[0]!.resolve(); await before;
+		const after = edit({ cushionDays: 3 });
+		writes[1]!.reject(new Error("disk full")); await expect(after).rejects.toThrow("disk full");
+		expect(service.getRevisionPlan("book")).toMatchObject({ deadline: null, cushionDays: 14 });
+	});
+});
+
 describe("Editorial delivery persistence", () => {
 	const delivery = { id: "round", bookFolder: "Book", title: "Round one", reviewer: "Editor", role: "Copy editor", received: null, due: "2026-10-03", source: "Letter.md", files: ["Agenda.md"], batchIds: ["batch"] };
 	it("persists dates and links across reload and tracks file renames", async () => {

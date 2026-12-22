@@ -351,10 +351,11 @@ export class RevisionPlanPanel extends ItemView {
 		let saved = false;
 		try {
 			await this.plugin.saveRevisionPlan(this.book, next);
-			this.plan = this.author ? this.plugin.getAuthorPlanningPlan() : this.plugin.getRevisionPlan(this.book);
 			saved = true;
 		} catch { new Notice("Could not save the revision plan. Refresh before continuing."); this.stale = true; }
-		finally { this.busy = false; this.render(); }
+		this.plan = this.author ? this.plugin.getAuthorPlanningPlan() : this.plugin.getRevisionPlan(this.book);
+		this.busy = false;
+		this.render();
 		// Every plan shares the hours, and the day squares read them from every
 		// plan, so an hours change re-reads them all, not just this page's own.
 		if (saved && JSON.stringify(next.capacity) !== hours) await this.plugin.refreshPlanViews();

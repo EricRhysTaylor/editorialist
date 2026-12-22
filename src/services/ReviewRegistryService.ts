@@ -121,6 +121,9 @@ export class ReviewRegistryService {
 	private batchAttributionVersion = 0;
 	private editorialDeliveries = normalizeEditorialDeliveries(undefined);
 	private revisionPlans: RevisionPlanStore = normalizeRevisionPlans(undefined);
+	// The plans as last saved: what a failed save returns to.
+	private savedRevisionPlans = this.revisionPlans;
+	private loads = 0;
 	private editLedger: EditLedgerStore = normalizeEditLedger(undefined);
 	private settings: EditorialistSettings = defaultEditorialistSettings();
 	private readonly statsProjector: ReviewerStatsProjector;
@@ -271,6 +274,7 @@ export class ReviewRegistryService {
 	}
 
 	load(savedData: PersistedEditorialistData | null): void {
+		this.loads++;
 		this.scopeResolution++;
 		this.inventoryResolution++;
 		this.reviewDecisionIndex = normalizeReviewDecisionIndex(savedData?.reviewDecisionIndex);
@@ -281,7 +285,7 @@ export class ReviewRegistryService {
 		this.sweepRegistry = normalizeSweepRegistry(savedData?.sweepRegistry);
 		this.batchAttributionVersion = normalizeBatchAttributionVersion(savedData?.batchAttributionVersion);
 		this.settings = normalizeEditorialistSettings(savedData?.settings);
-		this.revisionPlans = normalizeRevisionPlans(savedData?.revisionPlans);
+		this.revisionPlans = this.savedRevisionPlans = normalizeRevisionPlans(savedData?.revisionPlans);
 		this.editorialDeliveries = normalizeEditorialDeliveries(savedData?.editorialDeliveries);
 		this.editLedger = normalizeEditLedger(savedData?.editLedger);
 	}
@@ -321,8 +325,15 @@ export class ReviewRegistryService {
 		// The saved plan's hours are the newest; they are everyone's hours.
 		const next = normalizeRevisionPlans({ version: 1, capacity: plan.capacity, books: { ...previous.books, [book]: plan } });
 		this.revisionPlans = next;
-		try { await this.persistData(); }
-		catch (error) { if (this.revisionPlans === next) this.revisionPlans = previous; throw error; }
+		const loads = this.loads;
+		// Edits made close together share one write, so when it fails the newest one
+		// returns to the plans before all of them, not to the edit before it.
+		try {
+			await this.persistData();
+			// Data loaded meanwhile, such as a restored backup, replaced these plans.
+			if (loads === this.loads) this.savedRevisionPlans = next;
+		}
+		catch (error) { if (this.revisionPlans === next) this.revisionPlans = this.savedRevisionPlans; throw error; }
 	}
 
 	getSettings(): EditorialistSettings {

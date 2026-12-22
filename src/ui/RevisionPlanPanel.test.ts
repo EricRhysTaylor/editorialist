@@ -2,6 +2,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { notices } from "../../tests/mocks/obsidianDom";
 import { emptyRevisionPlan, type PlanEntry, type RevisionPlan } from "../core/planning/RevisionPlan";
+import { ContributorDirectory } from "../state/ContributorDirectory";
+import { DebouncedSaver } from "../state/DebouncedSaver";
+import { ReviewRegistryService } from "../services/ReviewRegistryService";
 import { RevisionPlanPanel } from "./RevisionPlanPanel";
 
 vi.mock("./AuthorTargetPanel", () => ({ AuthorTargetPanel: class {} }));
@@ -12,11 +15,13 @@ const book = JSON.stringify(["folder", "Book"]);
 const session = (id: string): PlanEntry => ({ id, source: { kind: "pending", path: `Book/${id}.md`, locator: id }, title: id, lowMinutes: 10, highMinutes: 20, day: "2026-12-21", locked: true, required: true, done: false, afterId: null });
 
 /** The schedule page as the author sees it, with two kept sessions, over plans saved the way the registry saves them. */
-function schedulePage() {
+function schedulePage(registry?: ReviewRegistryService) {
 	let saved: RevisionPlan = { ...emptyRevisionPlan(), entries: [session("first"), session("second")] };
 	const saveRevisionPlan = vi.fn(async (_book: string, next: RevisionPlan) => { saved = structuredClone(next); });
 	const panel = new RevisionPlanPanel({ app: {} } as never, {
-		getActiveBookScopeInfo: () => ({ sourceFolder: "Book" }), getRevisionPlan: () => structuredClone(saved), saveRevisionPlan,
+		getActiveBookScopeInfo: () => ({ sourceFolder: "Book" }),
+		getRevisionPlan: (scope: string) => registry ? registry.getRevisionPlan(scope) : structuredClone(saved),
+		saveRevisionPlan: registry ? (scope: string, next: RevisionPlan) => registry.setRevisionPlan(scope, next) : saveRevisionPlan,
 		getEditorialDeliveries: () => [], getReviewerProfiles: () => [],
 	} as never);
 	Object.assign(panel, { book, loaded: true, section: "schedule", plan: structuredClone(saved) });
@@ -135,6 +140,24 @@ it("says so and shows the date again when an emptied Day cannot be saved", async
 	expect(notices.at(-1)).toContain("Could not save the revision plan");
 	expect(page.day("first").value).toBe("2026-12-21");
 	expect(page.entry("first")).toEqual(session("first"));
+});
+
+it("returns both sessions when an emptied Day and the removal clicked next cannot be saved", async () => {
+	vi.useFakeTimers();
+	let disk: "ok" | "full" = "ok";
+	const saver = new DebouncedSaver(async () => { if (disk === "full") throw new Error("disk full"); }, 300);
+	const registry = new ReviewRegistryService({} as never, {} as never, new ContributorDirectory(), () => saver.request(), () => null);
+	const page = schedulePage(registry);
+	const start = registry.setRevisionPlan(book, { ...emptyRevisionPlan(), entries: [session("first"), session("second")] });
+	await vi.advanceTimersByTimeAsync(300);
+	await start;
+	disk = "full";
+	leaveEmpty(page.day("first"));
+	page.button("second", "Remove from plan").click();
+	expect(registry.getRevisionPlan(book).entries).toMatchObject([{ id: "first", day: null }]);
+	await vi.advanceTimersByTimeAsync(1000);
+	expect(registry.getRevisionPlan(book).entries).toEqual([session("first"), session("second")]);
+	expect([page.day("first").value, page.day("second").value]).toEqual(["2026-12-21", "2026-12-21"]);
 });
 
 it("keeps the clear when the panel closes right after", async () => {
