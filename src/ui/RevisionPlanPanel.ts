@@ -57,8 +57,6 @@ export class RevisionPlanPanel extends ItemView {
 	private backlogLimit = 12;
 	private refreshTimer: number | null = null;
 	private redrawTimer: number | null = null;
-	// The Day fields emptied since the last redraw, by session.
-	private readonly emptiedDays = new Map<string, HTMLInputElement>();
 	// The author planner's calendar reads every plan, not only its own.
 	private vault: VaultPlans | null = null;
 	// A day opened from the calendar, shown in the sessions by day and scrolled to once.
@@ -367,14 +365,13 @@ export class RevisionPlanPanel extends ItemView {
 	 * commits it, so unlike change() this neither disables nor redraws the page:
 	 * the click or Tab that left the field still has to land.
 	 */
-	private async clearDay(book: string, id: string, input: HTMLInputElement): Promise<void> {
+	private async clearDay(book: string, id: string): Promise<void> {
 		const read = (): RevisionPlan => this.author ? this.plugin.getAuthorPlanningPlan() : this.plugin.getRevisionPlan(book);
 		const next = read();
 		const entry = next.entries.find((item) => item.id === id);
 		if (!entry?.day) return;
 		entry.day = null;
 		delete entry.locked;
-		this.emptiedDays.set(id, input);
 		// The plan in memory changes at once, so the next action builds on the clear.
 		const save = this.plugin.saveRevisionPlan(book, next);
 		if (this.book === book) this.plan = read();
@@ -385,9 +382,9 @@ export class RevisionPlanPanel extends ItemView {
 			this.stale = true;
 			if (this.book === book) this.plan = read();
 			// The redraw can wait on another field, so the dates that came back show at once.
-			for (const item of read().entries) {
-				const field = this.emptiedDays.get(item.id);
-				if (item.day && field?.value === "" && field !== field.ownerDocument.activeElement) field.value = item.day;
+			for (const field of Array.from(this.contentEl.querySelectorAll<HTMLInputElement>("input[data-plan-entry-day]"))) {
+				const date = this.plan.entries.find((item) => item.id === field.dataset.planEntryDay)?.day;
+				if (date && field.value === "" && field !== field.ownerDocument.activeElement) field.value = date;
 			}
 			this.redrawWhenIdle();
 		}
@@ -429,7 +426,6 @@ export class RevisionPlanPanel extends ItemView {
 	}
 	private render(): void {
 		this.cancelRedraw();
-		this.emptiedDays.clear();
 		const container = this.contentEl;
 		for (const item of Array.from(container.querySelectorAll<HTMLDetailsElement>("details[data-plan-section]"))) { const key = item.dataset.planSection; if (key) this.sectionOpen.set(key, item.open); }
 		// Background refreshes re-render; keep the author's place.
@@ -846,6 +842,7 @@ export class RevisionPlanPanel extends ItemView {
 		// An empty Day unschedules once the author leaves the field. A half-typed
 		// date also reads as empty; leaving one puts the session's date back.
 		const day = this.input(row, "Day", "date", entry.day ?? "", (value) => { if (value) setDay(value); });
+		day.dataset.planEntryDay = entry.id;
 		let edited = false;
 		day.addEventListener("input", () => { edited = true; });
 		day.addEventListener("blur", () => {
@@ -854,7 +851,7 @@ export class RevisionPlanPanel extends ItemView {
 			if (day.value !== "" || !entry.day || !book) return;
 			if (day.validity.badInput) day.value = this.plan.entries.find((item) => item.id === entry.id)?.day ?? "";
 			// Only passing through a field that is still empty is no second clear.
-			else if (cleared) void this.clearDay(book, entry.id, day);
+			else if (cleared) void this.clearDay(book, entry.id);
 		});
 		if (entry.day) this.button(row, "Unschedule", () => setDay(""));
 	}

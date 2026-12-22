@@ -203,6 +203,24 @@ it("clears neither Day again when two clears fail and the author tabs back throu
 	expect(registry.getRevisionPlan(book).entries).toEqual([session("first"), session("second")]);
 });
 
+it("shows the date again while another field is in use, even when the page redrew before the save failed", async () => {
+	vi.useFakeTimers();
+	const writes: ((error: Error) => void)[] = [];
+	const saver = new DebouncedSaver(() => registry.write([], () => new Promise((_resolve, reject) => { writes.push(reject); })), 300);
+	const registry: ReviewRegistryService = new ReviewRegistryService({} as never, {} as never, new ContributorDirectory(), () => saver.request(), () => null);
+	registry.load({ revisionPlans: { version: 1, books: { [book]: { ...emptyRevisionPlan(), entries: [session("first"), session("second")] } } } } as never);
+	const page = schedulePage(registry);
+	const before = page.day("first");
+	leaveEmpty(before);
+	await vi.advanceTimersByTimeAsync(400);
+	const input = page.day("first");
+	expect([before.isConnected, input.value]).toEqual([false, ""]);
+	page.row("second").querySelector<HTMLInputElement>('input[type="number"]')!.focus();
+	writes[0]!(new Error("disk full"));
+	await vi.advanceTimersByTimeAsync(1000);
+	expect(input.isConnected && input.value).toBe("2026-12-21");
+});
+
 it("returns both sessions when an emptied Day and the removal clicked next cannot be saved", async () => {
 	vi.useFakeTimers();
 	let disk: "ok" | "full" = "ok";
