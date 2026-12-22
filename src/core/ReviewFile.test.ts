@@ -70,6 +70,35 @@ it("does not close a backtick fence with tildes", async () => {
 	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", "\x60\x60\x60", "Letter", "~~~~", "Ending."].join("\n"))).rejects.toThrow();
 });
 
+const ticks = "\x60\x60\x60";
+it.each([
+	["a line indented like code does not close a fence", [ticks, "Letter", "    " + ticks, "Letter", "    " + ticks, "Letter", ticks]],
+	["nor does a longer one", [ticks, "Letter", "    " + ticks + "\x60", "Letter", "    " + ticks + "\x60", "Letter", ticks]],
+	["nor does one indented by a tab", [ticks, "Letter", "\t" + ticks, "Letter", ticks]],
+	["a closing fence can be indented by three spaces", ["  " + ticks, "Letter", "   " + ticks + "\x60 \t"]],
+	["a closing fence has nothing after it", [ticks, "Letter", ticks + " text", "Letter", ticks]],
+	["a fence inside a list closes at its own depth", ["    " + ticks, "    Letter", "    " + ticks]],
+])("follows Markdown's fence rules: %s", async (_rule, lines) => {
+	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", ...lines, "Ending."].join("\n"));
+	expect(file.content).toContain("Opening.\n\nEnding.\n");
+	expect(file.omittedBlocks).toBe(1);
+});
+
+it.each([
+	["a shorter fence does not close a longer one", ["\x60" + ticks, "Letter", ticks, "Letter", ticks, "Letter", ticks]],
+	["a fence closed only by an indented line is unfinished", [ticks, "Letter", "    " + ticks]],
+	["a line with backticks after the fence opens nothing", [ticks + "a" + ticks, "Prose", "\x60" + ticks, "Letter", ticks + "b" + ticks, "Letter", "\x60" + ticks]],
+])("asks the author to check the scene when %s", async (_rule, lines) => {
+	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", ...lines, "Ending."].join("\n"))).rejects.toThrow("code fence");
+});
+
+it("never lets an indented line pair off with a real fence", async () => {
+	const lines = ["Opening.", "    " + ticks, "Prose", ticks, "Letter", ticks, "    " + ticks, "Ending."];
+	const file = await buildReviewFile("Novel", [chapter], async () => lines.join("\n"));
+	expect(file.content).toContain("Ending.");
+	expect(file.content).not.toContain("Letter");
+});
+
 it("counts an author's fence once among multiple generated review blocks", async () => {
 	const review = createReviewBlock("Reviewer: June\nReviewerType: author\n\n=== CUT ===\nTarget: Passage\nWhy: Private");
 	const raw = [review.replace("editorialist-review", ""), "Opening.", "\x60\x60\x60text", "Letter", "\x60\x60\x60", review, "Ending."].join("\n");

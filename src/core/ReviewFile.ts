@@ -16,6 +16,14 @@ export interface ReviewFile {
 	context: ReviewTemplateContext;
 }
 
+// Markdown's rules for a fenced block. Both fences are indented by at most three
+// spaces, the closing one is the same character, at least as long and alone on its
+// line, and a backtick opener has no other backtick on its line.
+const FENCED_BLOCK = /^ {0,3}(\x60{3,}(?=[^\x60\n]*$)|~{3,}(?!~))([^\n]*)\n[\s\S]*?^ {0,3}\1(?:(?<=\x60)\x60*|(?<=~)~*)[ \t]*$/gm;
+// A block indented further, as inside a list. It never spans a fence of the first
+// kind, so it cannot hide one that was left open.
+const INDENTED_FENCED_BLOCK = /^ {4,}(\x60{3,}(?=[^\x60\n]*$)|~{3,}(?!~))([^\n]*)\n(?:(?! {0,3}(?:\x60{3}|~{3}))[^\n]*\n)*?^ {4,}\1[ \t]*$/gm;
+
 export function reviewProse(raw: string): string {
 	return extractProse(raw, false).text;
 }
@@ -33,13 +41,13 @@ function extractProse(raw: string, passage: boolean) {
 		if (!percent && !html) throw new Error("Close the unfinished comment before preparing this scene.");
 		return "";
 	})
-		.replace(/!\[\[[^\]\n]*\]\]/g, "")
-		// A closing fence may be longer than its opener, as in Markdown and Obsidian.
-		.replace(/^ *(\x60{3,}|~{3,})([^\n]*)\n[\s\S]*?^ *\1(?:(?<=\x60)\x60*|(?<=~)~*)[ \t]*$/gm, (block: string, _fence, language: string) => {
-			// Older reviews can also be wrapped in an unlabelled Markdown fence.
-			if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !noteContainsReviewBlock(block)) omittedBlocks++;
-			return "";
-		});
+		.replace(/!\[\[[^\]\n]*\]\]/g, "");
+	// Older reviews can also be wrapped in an unlabelled Markdown fence.
+	const omit = (block: string, _fence: string, language: string): string => {
+		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !noteContainsReviewBlock(block)) omittedBlocks++;
+		return "";
+	};
+	text = text.replace(FENCED_BLOCK, omit).replace(INDENTED_FENCED_BLOCK, omit);
 	text = stripAllReviewBlocks(text).text;
 	if (/^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist|BatchId:)/im.test(text)) {
 		throw new Error("Check the review block or code fence before preparing this scene.");
