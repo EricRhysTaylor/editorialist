@@ -38,6 +38,7 @@ function schedulePage(registry?: ReviewRegistryService) {
 function halfType(input: HTMLInputElement) {
 	input.focus();
 	input.value = "";
+	input.dispatchEvent(new Event("input"));
 	Object.defineProperty(input, "validity", { configurable: true, value: { badInput: true, valid: false } });
 	Object.defineProperty(input, "checkValidity", { configurable: true, value: () => false });
 	input.dispatchEvent(new Event("change"));
@@ -46,6 +47,7 @@ function halfType(input: HTMLInputElement) {
 function leaveEmpty(input: HTMLInputElement) {
 	input.focus();
 	input.value = "";
+	input.dispatchEvent(new Event("input"));
 	input.blur();
 }
 
@@ -157,11 +159,41 @@ it("does not clear a Day again when the author tabs back through it after a fail
 	expect(page.entry("first")).toEqual(session("first"));
 });
 
+it("clears neither Day again when two clears fail and the author tabs back through them", async () => {
+	vi.useFakeTimers();
+	const writes: ((error: Error) => void)[] = [];
+	const saver = new DebouncedSaver(() => registry.write([], () => new Promise((_resolve, reject) => { writes.push(reject); })), 300);
+	const registry: ReviewRegistryService = new ReviewRegistryService({} as never, {} as never, new ContributorDirectory(), () => saver.request(), () => null);
+	registry.load({ revisionPlans: { version: 1, books: { [book]: { ...emptyRevisionPlan(), entries: [session("first"), session("second")] } } } } as never);
+	const page = schedulePage(registry);
+	const inputs = [page.day("first"), page.day("second")];
+	const useNext = () => { page.row("first").querySelector<HTMLInputElement>('input[type="number"]')!.focus(); };
+	leaveEmpty(inputs[0]!);
+	useNext();
+	await vi.advanceTimersByTimeAsync(300);
+	leaveEmpty(inputs[1]!);
+	useNext();
+	await vi.advanceTimersByTimeAsync(300);
+	writes[0]!(new Error("disk full"));
+	await vi.advanceTimersByTimeAsync(10);
+	// Before its own save fails too, the first field may still be empty. Passing through it clears nothing.
+	inputs[0]!.focus();
+	inputs[0]!.blur();
+	useNext();
+	writes[1]!(new Error("disk full"));
+	await vi.advanceTimersByTimeAsync(1000);
+	expect(inputs.map((input) => input.isConnected && input.value)).toEqual(["2026-12-21", "2026-12-21"]);
+	for (const input of inputs) { input.focus(); input.blur(); }
+	await vi.advanceTimersByTimeAsync(1000);
+	expect(writes).toHaveLength(2);
+	expect(registry.getRevisionPlan(book).entries).toEqual([session("first"), session("second")]);
+});
+
 it("returns both sessions when an emptied Day and the removal clicked next cannot be saved", async () => {
 	vi.useFakeTimers();
 	let disk: "ok" | "full" = "ok";
-	const saver = new DebouncedSaver(async () => { if (disk === "full") throw new Error("disk full"); }, 300);
-	const registry = new ReviewRegistryService({} as never, {} as never, new ContributorDirectory(), () => saver.request(), () => null);
+	const saver = new DebouncedSaver(() => registry.write([], async () => { if (disk === "full") throw new Error("disk full"); }), 300);
+	const registry: ReviewRegistryService = new ReviewRegistryService({} as never, {} as never, new ContributorDirectory(), () => saver.request(), () => null);
 	const page = schedulePage(registry);
 	const start = registry.setRevisionPlan(book, { ...emptyRevisionPlan(), entries: [session("first"), session("second")] });
 	await vi.advanceTimersByTimeAsync(300);

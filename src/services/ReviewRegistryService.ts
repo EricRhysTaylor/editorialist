@@ -325,14 +325,9 @@ export class ReviewRegistryService {
 		// The saved plan's hours are the newest; they are everyone's hours.
 		const next = normalizeRevisionPlans({ version: 1, capacity: plan.capacity, books: { ...previous.books, [book]: plan } });
 		this.revisionPlans = next;
-		const loads = this.loads;
 		// Edits made close together share one write, so when it fails the newest one
-		// returns to the plans before all of them, not to the edit before it.
-		try {
-			await this.persistData();
-			// Data loaded meanwhile, such as a restored backup, replaced these plans.
-			if (loads === this.loads) this.savedRevisionPlans = next;
-		}
+		// returns to the plans last written, not to the edit before it.
+		try { await this.persistData(); }
 		catch (error) { if (this.revisionPlans === next) this.revisionPlans = this.savedRevisionPlans; throw error; }
 	}
 
@@ -408,6 +403,15 @@ export class ReviewRegistryService {
 
 	rebuildReviewerStatsFromSignals(): void {
 		this.statsProjector.rebuildFromSignals(this.reviewerSignalIndex);
+	}
+
+	/** Writes everything with `save`. A write can hold newer edits than the one that asked for it, so what it saved is recorded here. */
+	async write(reviewerProfiles: ContributorProfile[], save: (data: EditorialistPluginData) => Promise<void>): Promise<void> {
+		const plans = this.revisionPlans;
+		const loads = this.loads;
+		await save(this.buildPluginData(reviewerProfiles));
+		// Data loaded meanwhile, such as a restored backup, replaced these plans.
+		if (loads === this.loads) this.savedRevisionPlans = plans;
 	}
 
 	buildPluginData(reviewerProfiles: ContributorProfile[]): EditorialistPluginData {
