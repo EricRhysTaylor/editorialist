@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createReviewBlock } from "./ReviewBlockFormat";
 import { buildReviewFile, reviewProse, type ReviewSource } from "./ReviewFile";
 import { buildReviewTemplate } from "./ReviewTemplate";
@@ -103,6 +103,48 @@ it.each([
 	["a comment begun mid-line runs over a fence", ["Prose <!-- note", ticks, "Letter -->", ticks, "Letter", ticks]],
 ])("asks the author to check the scene when %s", async (_rule, lines) => {
 	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", ...lines, "Ending."].join("\n"))).rejects.toThrow("code fence");
+});
+
+it.each([
+	["a list marker inside raw HTML starts no list", ["<pre>", "- item </pre>", "", "  ~~~", "    ~~~~", "  Letter", "  ~~~~", "  ~~~~", "  ~~~", "  ~~~~"], 2],
+	["nor does one inside an HTML block", ["<div>", "- item", "</div>", "", "  ~~~", "    ~~~", "  Letter", "  ~~~"], 1],
+	["nor one after a blank line in raw HTML", ["<pre>", "", "- item", "</pre>", "  ~~~", "    ~~~", "  Letter", "  ~~~"], 1],
+	["an HTML block ends with its list item", ["- <div>", "~~~", "Letter", "~~~"], 1],
+	["a comment in raw HTML leaves the block open", ["<pre> <!-- a", "b -->", "- item </pre>", "  ~~~", "    ~~~", "  Letter", "  ~~~"], 1],
+])("reads HTML as Markdown does: %s", async (_rule, lines, fences) => {
+	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "Ending."].join("\n"));
+	expect(file.content).toMatch(/Opening\.\n[^]*Ending\.\n/);
+	expect(file.content).not.toContain("Letter");
+	expect(file.omittedBlocks).toBe(fences);
+});
+
+it.each([
+	["<em>Opening.</em>"], ["<em>Opening</em> line."], ["<span class=\"a\">Opening.</span>"], ["<https://example.com>"], ["Opening.\n<br>"], ["- Opening.\n<em>"],
+])("exports a scene with inline HTML straight before a fence (%s)", async line => {
+	const file = await buildReviewFile("Novel", [chapter], async () => [line, ticks, "Letter", ticks, "Ending."].join("\n"));
+	expect(file.content).toContain(line + "\n");
+	expect(file.content).toContain("Ending.");
+	expect(file.content).not.toContain("Letter");
+	expect(file.omittedBlocks).toBe(1);
+});
+
+it.each([
+	["a tag alone on its line opens a block", ["<br>", ticks, "Letter", ticks]],
+	["a tag may or may not open a block", ["# Title", "<em>", ticks, "Letter", ticks]],
+	["a comment begun mid-line holds an HTML line", ["Prose <!-- a", "</div>", "b -->", ticks, "", ticks, "Letter", ticks]],
+	["a comment hides where an HTML block ends", ["<div> <!-- a", "", "- b -->", "", ticks, "Letter", ticks]],
+])("asks the author to check the scene when %s before a fence", async (_rule, lines) => {
+	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "Ending."].join("\n"))).rejects.toThrow("code fence");
+});
+
+it("looks for the next comment once, not again on every line", () => {
+	const exec = vi.spyOn(RegExp.prototype, "exec");
+	const searches = (lines: number) => {
+		exec.mockClear();
+		reviewProse("Prose.\n".repeat(lines) + "%%note%%");
+		return exec.mock.contexts.filter(pattern => (pattern as RegExp).source === "%%|<!--").length;
+	};
+	try { expect(searches(400)).toBe(searches(4)); } finally { exec.mockRestore(); }
 });
 
 it("keeps the paragraphs between fences in a list", async () => {
