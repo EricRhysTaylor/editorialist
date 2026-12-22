@@ -99,7 +99,6 @@ it.each([
 	["a number may or may not start a list", ["1986. A year", "      " + ticks, "      Letter", "      " + ticks]],
 	["a fence in a quote never closes", ["> " + ticks, "> Letter", "", ticks, "Letter", ticks]],
 	["a fence in a quote is closed outside it", ["> " + ticks, "> Letter", ticks, "Letter", ticks]],
-	["a quote with a fence is indented by a tab", ["> ~~~", "> Letter", "> \t~~~", "> Prose", "> ~~~"]],
 	["a line without its quote mark comes before a fence in the quote", ["> - Item", "more", ">   ~~~", ">   Letter", ">     ~~~", ">   Prose", ">   ~~~"]],
 	["a quote with a fence starts inside raw HTML", ["<pre>", "> - Item </pre>", ">   ~~~", ">   Letter", ">     ~~~", ">   Prose", ">   ~~~"]],
 	["a quote with a fence starts inside a comment", ["Prose <!-- a", "> - b -->", ">   ~~~", ">   Letter", ">     ~~~", ">   Prose", ">   ~~~"]],
@@ -150,8 +149,10 @@ it.each([
 
 it.each([
 	["a quoted letter", ["> Dear June,", "> " + ticks, "> Letter", "> " + ticks, "> Yours"], "> Dear June,\n>\n> Yours"],
-	["a callout", ["> [!note] Dear June,", ">" + ticks + "text", ">Letter", ">" + ticks + "\x60", ">Yours"], "> [!note] Dear June,\n>\n> Yours"],
+	["a callout", ["> [!note] Dear June,", ">" + ticks + "text", ">Letter", ">" + ticks + "\x60", ">Yours"], "> [!note] Dear June,\n>\n>Yours"],
 	["a quote in a quote", ["> Dear June,", "> > " + ticks, "> > Letter", "> > " + ticks, "> > Yours"], "> Dear June,\n> >\n> > Yours"],
+	["a quote with a tab in its code", ["> Dear June,", "> " + ticks, "> \tLetter", ">\tLetter", "> " + ticks, ">\tYours"], "> Dear June,\n>\n>\tYours"],
+	["a quote whose fence closes after a tab", ["> Dear June,", "> " + ticks, "> Letter", "> \t" + ticks, "> Yours"], "> Dear June,\n>\n> Yours"],
 	["a list in a quote", ["> - Dear June,", ">   " + ticks, ">   Letter", ">   " + ticks, ">", "> Yours"], "> - Dear June,\n>\n>\n> Yours"],
 ])("removes a fence in %s and keeps the rest of the quote", async (_place, lines, kept) => {
 	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "", ticks, "Letter", ticks, "Ending."].join("\n"));
@@ -159,6 +160,15 @@ it.each([
 	expect(file.content).toContain("Ending.");
 	expect(file.content).not.toContain("Letter");
 	expect(file.omittedBlocks).toBe(2);
+});
+
+it.each([
+	["> Dear June,\n> \n> More."], [">Yours"], [">> Aside"], ["  > Spaced"],
+])("reviews a passage selected from a quote that holds a fence (%s)", async (selection) => {
+	const raw = ["> Dear June,", "> ", "> More.", "> " + ticks, "> Letter", "> " + ticks, ">Yours", ">", ">> Aside", "", "  > Spaced", "> " + ticks, "> Letter", "> " + ticks].join("\n");
+	const file = await buildReviewFile("Novel", [chapter], async () => raw, selection);
+	expect(file.content).toContain(selection.trim());
+	expect(file.content).not.toContain("Letter");
 });
 
 it("looks for the next comment once, not again on every line", () => {

@@ -8,7 +8,7 @@ const SCENE_BREAK = /^([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 // A fence that starts on the line of a quote or list marker.
 const MARKED_FENCE = /^(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)+(?:\x60{3,}(?=[^\x60]*$)|~{3,})/;
 const FENCE_IN_COMMENT = /\n[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)*(?:\x60{3,}|~{3,})/;
-const QUOTE_LINE = /^ {0,3}>(.*)$/;
+const QUOTE_LINE = /^( {0,3}> ?)(.*)$/;
 // The lines that open an HTML block, each with the line that ends it (CommonMark 4.6).
 const HTML_BLOCKS: [RegExp, RegExp][] = [
 	[/^<(?:pre|script|style|textarea)(?=[ \t>]|$)/i, /<\/(?:pre|script|style|textarea)>/i],
@@ -31,9 +31,17 @@ interface HtmlBlock { end: RegExp; column: number; sure: boolean }
 /** What the line before was: surely a paragraph's text, surely not, or not known. */
 type Before = "text" | "none" | "maybe";
 
-/** The column a run of spaces and tabs ends at, starting from `column`. */
-function columnAfter(space: string, column: number): number {
-	for (const char of space) column = char === "\t" ? column + 4 - column % 4 : column + 1;
+/**
+ * Where a line of a quote sits: the quote marks before it, the column its text is
+ * measured from, and where it starts from there: -1 when a tab after the mark also
+ * stands for the mark's own space.
+ */
+interface QuotedLine { marks: string; origin: number; start: number }
+const UNQUOTED: QuotedLine = { marks: "", origin: 0, start: 0 };
+
+/** The column a run of spaces and tabs ends at, starting from `column`. Tab stops count from the start of the line, `origin` columns earlier. */
+function columnAfter(space: string, column: number, origin: number): number {
+	for (const char of space) column = char === "\t" ? column + 4 - (column + origin) % 4 : column + 1;
 	return column;
 }
 function leadingSpace(text: string): string { return /^[ \t]*/.exec(text)![0]; }
@@ -74,6 +82,12 @@ function commentOpeners(text: string): (from: number) => { index: number; mark: 
  * does, and a quote with a fence in it is read as a text of its own. Where the pass cannot tell what a fence belongs to, it stops.
  */
 export function removeCommentsAndFences(text: string, onFence: (block: string, language: string) => void): string {
+	return scan(text, onFence, null);
+}
+
+/** `quote` holds each line's place in the quote being read, by where the line starts in `text`. */
+function scan(text: string, onFence: (block: string, language: string) => void, quote: Map<number, QuotedLine> | null): string {
+	const placeOf = (start: number): QuotedLine => quote?.get(start) ?? UNQUOTED;
 	const lineEnd = (from: number): number => { const end = text.indexOf("\n", from); return end === -1 ? text.length : end; };
 	let out = "";
 	let items: ListItem[] = [];
@@ -89,7 +103,8 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 		const line = text.slice(at, end);
 		const space = leadingSpace(line);
 		const rest = line.slice(space.length);
-		const indent = columnAfter(space, 0);
+		const { marks, origin, start: lineStart } = placeOf(at);
+		const indent = columnAfter(space, lineStart, origin);
 		const mark = FENCE.exec(rest);
 
 		if (fence) {
@@ -99,7 +114,7 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 				fence = null;
 				before = "none";
 				inQuote = false;
-				out += "\n";
+				out += marks.trimEnd() + "\n";
 			}
 			at = end + 1;
 			continue;
@@ -109,7 +124,7 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 		const inHtml: HtmlBlock | null = html;
 		if (html?.end.test(line)) html = null;
 		if (!rest) {
-			out += "\n";
+			out += (quote ? marks + line : "") + "\n";
 			before = "none";
 			inQuote = false;
 			at = end + 1;
@@ -130,17 +145,21 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 		const quoteStarts = !inQuote && !inHtml && !inside.length && QUOTE_LINE.test(line);
 		inQuote ||= rest.startsWith(">");
 		if (quoteStarts) {
-			const quoted: string[] = [];
+			const lines: string[] = [];
+			const places = new Map<number, QuotedLine>();
 			let quoteEnd = at;
+			let start = 0;
 			for (let found = QUOTE_LINE.exec(line); found; found = quoteEnd < text.length ? QUOTE_LINE.exec(text.slice(quoteEnd, lineEnd(quoteEnd))) : null) {
-				quoted.push(found[1]!);
+				const place = placeOf(quoteEnd);
+				const tab = found[2]!.startsWith("\t") && !found[1]!.endsWith(" ");
+				places.set(start, { marks: place.marks + found[1]!, origin: place.origin + place.start + found[1]!.length + (tab ? 1 : 0), start: tab ? -1 : 0 });
+				lines.push(found[2]!);
+				start += found[2]!.length + 1;
 				quoteEnd = lineEnd(quoteEnd) + 1;
 			}
-			if (FENCE_IN_COMMENT.test("\n" + quoted.join("\n"))) {
-				// How far a tab reaches depends on the quote mark before it.
-				if (quoted.some((inner) => /^[ >\d.)+*-]*\t/.test(inner))) throw new Error(UNPAIRED_FENCE);
-				const kept = removeCommentsAndFences(quoted.map((inner) => inner.replace(/^ /, "")).join("\n"), onFence);
-				out += kept.replace(/\n$/, "").split("\n").map((inner) => inner ? "> " + inner : ">").join("\n") + "\n";
+			const quoted = lines.join("\n");
+			if (FENCE_IN_COMMENT.test("\n" + quoted)) {
+				out += scan(quoted, onFence, places);
 				items = [];
 				before = "maybe";
 				at = quoteEnd;
@@ -167,7 +186,7 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 				const afterMarker = body.slice(marker[0].length);
 				const gap = leadingSpace(afterMarker);
 				const markerEnd = column + marker[0].length;
-				const textColumn = columnAfter(gap, markerEnd);
+				const textColumn = columnAfter(gap, markerEnd, origin);
 				const odd = gap.length === afterMarker.length || textColumn - markerEnd > 4;
 				// Only a list starting at 1 can begin straight after a paragraph.
 				const maybeText: boolean = first && afterText && (ended.length ? ended.some((item) => item.unsure) : marker[1] !== undefined && Number(marker[1]) !== 1);
@@ -193,6 +212,7 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 			if (!surelyHtml) after = plain && !inHtml && !html ? "text" : "maybe";
 		}
 
+		out += marks;
 		let from = at;
 		let stop = end;
 		for (let open = openerFrom(from); open && open.index < stop; open = openerFrom(from)) {
@@ -209,7 +229,12 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 					if (FENCE_IN_COMMENT.test(comment)) throw new Error(UNPAIRED_FENCE);
 					// The block reads on through the comment, unless a line in it ends the block.
 					const { end: blockEnd, column } = html;
-					const ends = lines.findIndex((inner) => blockEnd.test(inner) || (!BLANK.test(inner) && columnAfter(leadingSpace(inner), 0) < column));
+					let next = lineEnd(open.index) + 1;
+					const ends = lines.findIndex((inner) => {
+						const place = placeOf(next);
+						next += inner.length + 1;
+						return blockEnd.test(inner) || (!BLANK.test(inner) && columnAfter(leadingSpace(inner), place.start, place.origin) < column);
+					});
 					if (ends !== -1) {
 						const markdown = lines.slice(blockEnd.test(lines[ends]!) ? ends + 1 : ends);
 						html = maybeOpen(markdown);
