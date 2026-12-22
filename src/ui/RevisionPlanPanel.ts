@@ -56,6 +56,7 @@ export class RevisionPlanPanel extends ItemView {
 	private deliveryFilter = "all";
 	private backlogLimit = 12;
 	private refreshTimer: number | null = null;
+	private redrawTimer: number | null = null;
 	// The author planner's calendar reads every plan, not only its own.
 	private vault: VaultPlans | null = null;
 	// A day opened from the calendar, shown in the sessions by day and scrolled to once.
@@ -224,7 +225,7 @@ export class RevisionPlanPanel extends ItemView {
 			this.contentEl.setAttribute("aria-busy", "true");
 			this.scheduleRefresh();
 		};
-		this.register(() => { if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer); });
+		this.register(() => { if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer); this.cancelRedraw(); });
 		if (this.author) {
 			this.rtSignature = JSON.stringify(this.plugin.radialBookGoals.status());
 			this.registerInterval(window.setInterval(() => {
@@ -358,6 +359,43 @@ export class RevisionPlanPanel extends ItemView {
 		// plan, so an hours change re-reads them all, not just this page's own.
 		if (saved && JSON.stringify(next.capacity) !== hours) await this.plugin.refreshPlanViews();
 	}
+	/**
+	 * Unschedules the session whose Day was cleared. Leaving the field is what
+	 * commits it, so unlike change() this neither disables nor redraws the page:
+	 * the click or Tab that left the field still has to land.
+	 */
+	private async clearDay(book: string, id: string): Promise<void> {
+		const read = (): RevisionPlan => this.author ? this.plugin.getAuthorPlanningPlan() : this.plugin.getRevisionPlan(book);
+		const next = read();
+		const entry = next.entries.find((item) => item.id === id);
+		if (!entry?.day) return;
+		entry.day = null;
+		delete entry.locked;
+		// The plan in memory changes at once, so the next action builds on the clear.
+		const save = this.plugin.saveRevisionPlan(book, next);
+		if (this.book === book) this.plan = read();
+		this.redrawWhenIdle();
+		try { await save; }
+		catch {
+			new Notice("Could not save the revision plan. Refresh before continuing.");
+			this.stale = true;
+			if (this.book === book) this.plan = read();
+			this.redrawWhenIdle();
+		}
+	}
+	private cancelRedraw(): void {
+		if (this.redrawTimer !== null) window.clearTimeout(this.redrawTimer);
+		this.redrawTimer = null;
+	}
+	/** Redraws once the author is not pressing, dragging, typing in or tabbing through the page. */
+	private redrawWhenIdle(): void {
+		this.cancelRedraw();
+		this.redrawTimer = window.setTimeout(() => {
+			this.redrawTimer = null;
+			const inUse = this.busy || this.dragging || this.contentEl.matches(":active") || this.contentEl.querySelector("input:focus, select:focus, textarea:focus, :focus-visible");
+			if (inUse) this.redrawWhenIdle(); else this.render();
+		}, 150);
+	}
 	private button(parent: HTMLElement, label: string, action: () => void, disabled = false): HTMLButtonElement {
 		const button = parent.createEl("button", { text: label, attr: { type: "button" } });
 		button.disabled = disabled || this.busy;
@@ -381,6 +419,7 @@ export class RevisionPlanPanel extends ItemView {
 		return input;
 	}
 	private render(): void {
+		this.cancelRedraw();
 		const container = this.contentEl;
 		for (const item of Array.from(container.querySelectorAll<HTMLDetailsElement>("details[data-plan-section]"))) { const key = item.dataset.planSection; if (key) this.sectionOpen.set(key, item.open); }
 		// Background refreshes re-render; keep the author's place.
@@ -758,7 +797,7 @@ export class RevisionPlanPanel extends ItemView {
 		}
 		const required = this.input(details, deadline?.schedule || !deadline ? "Required by the schedule deadline" : "Required work", "checkbox", "", () => { void this.edit(entry.id, (item) => { item.required = required.checked; }); });
 		required.checked = entry.required;
-		const locked = this.input(details, "Keep this date", "checkbox", "", () => { void this.edit(entry.id, (item) => { item.locked = locked.checked; }); });
+		const locked = this.input(details, "Keep this date", "checkbox", "", () => { void this.edit(entry.id, (item) => { item.locked = locked.checked && Boolean(item.day); }); });
 		locked.checked = Boolean(entry.day && entry.locked);
 		locked.disabled = this.busy || !entry.day;
 		const label = details.createEl("label", { text: "After", cls: "editorialist-plan__field" });
@@ -793,10 +832,15 @@ export class RevisionPlanPanel extends ItemView {
 				if (!item.day) delete item.locked;
 			});
 		};
-		// A date field reports an empty value while one part of the date is being
-		// retyped, so an empty Day only unschedules once the author leaves the field.
+		const book = this.book;
+		// An empty Day unschedules once the author leaves the field. A half-typed
+		// date also reads as empty; leaving one puts the session's date back.
 		const day = this.input(row, "Day", "date", entry.day ?? "", (value) => { if (value) setDay(value); });
-		day.addEventListener("blur", () => { if (day.value === "" && entry.day) setDay(""); });
+		day.addEventListener("blur", () => {
+			if (day.value !== "" || !entry.day || !book) return;
+			if (day.validity.badInput) day.value = entry.day;
+			else void this.clearDay(book, entry.id);
+		});
 		if (entry.day) this.button(row, "Unschedule", () => setDay(""));
 	}
 
