@@ -34,14 +34,14 @@ function schedulePage(registry?: ReviewRegistryService) {
 	const entry = (id: string) => saved.entries.find((item) => item.id === id);
 	return { panel, saveRevisionPlan, render, row, day, button, entry };
 }
-/** Clears one part of Day. Chromium then reports an empty value with badInput set, which happy-dom lacks. */
+/** Leaves Day with only part of a date. Chromium then reports an empty value with badInput set, which happy-dom lacks, and no events when Day was empty before. */
 function halfType(input: HTMLInputElement) {
 	input.focus();
+	const hadDate = input.value !== "";
 	input.value = "";
-	input.dispatchEvent(new Event("input"));
 	Object.defineProperty(input, "validity", { configurable: true, value: { badInput: true, valid: false } });
 	Object.defineProperty(input, "checkValidity", { configurable: true, value: () => false });
-	input.dispatchEvent(new Event("change"));
+	if (hadDate) for (const name of ["input", "change"]) input.dispatchEvent(new Event(name));
 }
 /** Clears every part of Day and leaves it. */
 function leaveEmpty(input: HTMLInputElement) {
@@ -131,6 +131,20 @@ it("waits to redraw while the author types in the next field", async () => {
 	await vi.advanceTimersByTimeAsync(1000);
 	expect(next.isConnected).toBe(false);
 	expect(page.button("first", "Unschedule")).toBeUndefined();
+});
+
+it("does not show a cleared date again when a half-typed Day is left before the redraw", async () => {
+	vi.useFakeTimers();
+	const page = schedulePage();
+	const input = page.day("first");
+	leaveEmpty(input);
+	page.row("first").querySelector<HTMLInputElement>('input[type="number"]')!.focus();
+	await vi.advanceTimersByTimeAsync(1000);
+	halfType(input);
+	input.blur();
+	expect(input.isConnected && input.value).toBe("");
+	expect(page.entry("first")).toMatchObject({ day: null });
+	expect(page.saveRevisionPlan).toHaveBeenCalledOnce();
 });
 
 it("says so and shows the date again when an emptied Day cannot be saved", async () => {

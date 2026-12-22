@@ -849,12 +849,12 @@ export class RevisionPlanPanel extends ItemView {
 		let edited = false;
 		day.addEventListener("input", () => { edited = true; });
 		day.addEventListener("blur", () => {
-			// Only passing through a field that is still empty is no second clear.
-			if (!edited) return;
+			const cleared = edited;
 			edited = false;
 			if (day.value !== "" || !entry.day || !book) return;
-			if (day.validity.badInput) day.value = entry.day;
-			else void this.clearDay(book, entry.id, day);
+			if (day.validity.badInput) day.value = this.plan.entries.find((item) => item.id === entry.id)?.day ?? "";
+			// Only passing through a field that is still empty is no second clear.
+			else if (cleared) void this.clearDay(book, entry.id, day);
 		});
 		if (entry.day) this.button(row, "Unschedule", () => setDay(""));
 	}
