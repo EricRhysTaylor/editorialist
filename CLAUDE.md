@@ -94,8 +94,9 @@ The rules around that:
   - A round is half a day or a day of work on one feature, on your own branch, such as `claude/<date>-<topic>`.
   - Push it to its own GitHub branch: `git push -u origin <branch>`.
   - No outside reviews during the round. Your own checks and the realistic check still run.
-- **A round reaches `main` only when Eric moves it to the release queue.** Say when your round is ready and ask him; never move it yourself.
-  - Moving it starts two outside reviews of the whole round: a fresh Claude `/code-review high`, and a reviewer from another provider.
+- **A round reaches `main` only with Eric's yes and clean outside reviews** (Eric, 2026-12-21; `Command Center/Decisions/2026-12-21 Finished work reviews itself, Eric gets two lists a day.md`).
+  - When the round is finished, run the Control Board's `ready` in the same turn. It starts two outside reviews of the whole round: a fresh Claude `/code-review high`, and a reviewer from another provider.
+  - Don't ask Eric to move it. It goes on his next list, at 10 a.m. or 5 p.m., and he says yes or no there.
   - The reviewer re-checks the fixes once. Then the round merges with a `Reviewed by:` line naming both reviewers.
   - Docs-only changes need no outside review.
 - **Always deliver finished work to your branch.** After checks pass, commit and push the branch without asking. Use `npm run build`, never `build:dev`, on a branch: `build:dev` copies into Eric's vaults.
