@@ -203,7 +203,7 @@ it("clears neither Day again when two clears fail and the author tabs back throu
 	expect(registry.getRevisionPlan(book).entries).toEqual([session("first"), session("second")]);
 });
 
-it("shows the date again while another field is in use, even when the page redrew before the save failed", async () => {
+it.each(["another field", "the cleared Day"])("shows the date again when the save fails after a redraw, with %s in use", async (used) => {
 	vi.useFakeTimers();
 	const writes: ((error: Error) => void)[] = [];
 	const saver = new DebouncedSaver(() => registry.write([], () => new Promise((_resolve, reject) => { writes.push(reject); })), 300);
@@ -215,10 +215,15 @@ it("shows the date again while another field is in use, even when the page redre
 	await vi.advanceTimersByTimeAsync(400);
 	const input = page.day("first");
 	expect([before.isConnected, input.value]).toEqual([false, ""]);
-	page.row("second").querySelector<HTMLInputElement>('input[type="number"]')!.focus();
+	const other = page.row("second").querySelector<HTMLInputElement>('input[type="number"]')!;
+	(used === "another field" ? other : input).focus();
 	writes[0]!(new Error("disk full"));
 	await vi.advanceTimersByTimeAsync(1000);
+	other.focus();
+	await vi.advanceTimersByTimeAsync(1000);
 	expect(input.isConnected && input.value).toBe("2026-12-21");
+	expect(writes).toHaveLength(1);
+	expect(registry.getRevisionPlan(book).entries).toEqual([session("first"), session("second")]);
 });
 
 it("returns both sessions when an emptied Day and the removal clicked next cannot be saved", async () => {
