@@ -1,6 +1,7 @@
 export const UNPAIRED_FENCE = "Check the review block or code fence before preparing this scene.";
 
 const BLANK = /^[ \t]*$/;
+const NEVER = /(?!)/;
 const FENCE = /^(\x60{3,}|~{3,})(.*)$/;
 const LIST_MARKER = /^(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)/;
 const SCENE_BREAK = /^([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
@@ -38,9 +39,17 @@ function leadingSpace(text: string): string { return /^[ \t]*/.exec(text)![0]; }
 
 function htmlBlockEnd(body: string): RegExp | undefined { return HTML_BLOCKS.find(([start]) => start.test(body))?.[1]; }
 
-function mayOpenHtml(line: string): boolean {
-	const body = line.replace(/^[ \t]*(?:(?:>|[-+*]|\d{1,9}[.)])[ \t]*)*/, "");
-	return !!htmlBlockEnd(body) || LONE_TAG.test(body);
+/** The HTML block that `lines` may leave open, given one that may be open before them. */
+function maybeOpen(lines: string[], before?: RegExp): HtmlBlock | null {
+	const ends = new Set(before ? [before] : []);
+	for (const line of lines) {
+		for (const end of ends) if (end.test(line)) ends.delete(end);
+		const body = line.replace(/^[ \t]*(?:(?:>|[-+*]|\d{1,9}[.)])[ \t]*)*/, "");
+		const end = htmlBlockEnd(body) ?? (LONE_TAG.test(body) ? BLANK : undefined);
+		if (end && !end.test(body)) ends.add(end);
+	}
+	const [end] = ends;
+	return end ? { end: ends.size > 1 ? NEVER : end, column: 0, sure: false } : null;
 }
 
 /** Finds comment openers in order, searching each part of the text once. */
@@ -173,15 +182,22 @@ export function removeCommentsAndFences(text: string, onFence: (block: string, l
 					// The block reads on through the comment, unless a line in it ends the block.
 					const { end: blockEnd, column } = html;
 					const ends = lines.findIndex((inner) => blockEnd.test(inner) || (!BLANK.test(inner) && columnAfter(leadingSpace(inner), 0) < column));
-					if (ends !== -1) html = null;
-					if (ends !== -1 && (ends < lines.length - 1 || !blockEnd.test(lines[ends]!))) items.push({ column: 0, unsure: true });
+					if (ends !== -1) {
+						const markdown = lines.slice(blockEnd.test(lines[ends]!) ? ends + 1 : ends);
+						html = maybeOpen(markdown);
+						if (markdown.length) {
+							items.push({ column: 1, unsure: true });
+							after = "maybe";
+						}
+					}
 				} else {
 					// Only a comment that starts its own line outside a list surely runs on over fences.
 					const block = !inHtml && !html && !items.length && indent <= 3 && open.index === at + space.length && !/^<!---?>/.test(comment);
 					if (!block) {
 						if (FENCE_IN_COMMENT.test(comment)) throw new Error(UNPAIRED_FENCE);
+						items.push({ column: 1, unsure: true });
 						// To Markdown an HTML line can cut such a comment short, and hide the fences after it.
-						items.push({ column: lines.some(mayOpenHtml) ? 0 : 1, unsure: true });
+						html = maybeOpen(lines, html?.end);
 					}
 					after = "maybe";
 				}

@@ -110,6 +110,9 @@ it.each([
 	["nor does one inside an HTML block", ["<div>", "- item", "</div>", "", "  ~~~", "    ~~~", "  Letter", "  ~~~"], 1],
 	["nor one after a blank line in raw HTML", ["<pre>", "", "- item", "</pre>", "  ~~~", "    ~~~", "  Letter", "  ~~~"], 1],
 	["an HTML block ends with its list item", ["- <div>", "~~~", "Letter", "~~~"], 1],
+	["doubt about a tag in a comment ends at the blank line", ["Prose <!-- a", "<br>", "b -->", "", "More prose.", "", ticks, "Letter", ticks], 1],
+	["doubt about raw HTML in a comment ends with its closing tag", ["Prose <!-- a", "<pre>", "</pre>", "b -->", "", ticks, "Letter", ticks], 1],
+	["a list in a comment does not hold a fence outside it", ["<div> <!-- a", "", "- b -->", "", ticks, "Letter", ticks], 1],
 	["a comment in raw HTML leaves the block open", ["<pre> <!-- a", "b -->", "- item </pre>", "  ~~~", "    ~~~", "  Letter", "  ~~~"], 1],
 ])("reads HTML as Markdown does: %s", async (_rule, lines, fences) => {
 	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "Ending."].join("\n"));
@@ -132,7 +135,8 @@ it.each([
 	["a tag alone on its line opens a block", ["<br>", ticks, "Letter", ticks]],
 	["a tag may or may not open a block", ["# Title", "<em>", ticks, "Letter", ticks]],
 	["a comment begun mid-line holds an HTML line", ["Prose <!-- a", "</div>", "b -->", ticks, "", ticks, "Letter", ticks]],
-	["a comment hides where an HTML block ends", ["<div> <!-- a", "", "- b -->", "", ticks, "Letter", ticks]],
+	["a comment hides where an HTML block ends", ["<div> <!-- a", "", "- b -->", "", "  " + ticks, "  Letter", "  " + ticks]],
+	["a comment may leave raw HTML open", ["Prose <!-- a", "<pre>", "b -->", "", ticks, "</pre>", ticks, "Letter", ticks]],
 ])("asks the author to check the scene when %s before a fence", async (_rule, lines) => {
 	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "Ending."].join("\n"))).rejects.toThrow("code fence");
 });
