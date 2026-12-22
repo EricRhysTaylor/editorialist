@@ -23,6 +23,7 @@ import { createEditorialProject } from "../core/planning/EditorialProject";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { TFile } from "obsidian";
 import { ReviewRegistryService } from "./ReviewRegistryService";
+import { DebouncedSaver } from "../state/DebouncedSaver";
 import { ContributorDirectory } from "../state/ContributorDirectory";
 import { createReviewBlock, findImportedReviewBlocks } from "../core/ReviewBlockFormat";
 import type { ReviewEngine } from "../core/ReviewEngine";
@@ -1087,6 +1088,65 @@ describe("revision plan persistence", () => {
 		plan.deadline = "2026-09-25";
 		await expect(service.setRevisionPlan("book", plan)).rejects.toThrow("disk full");
 		expect(service.getRevisionPlan("book").deadline).toBe(null);
+	});
+});
+
+describe("revision plan edits that share one write", () => {
+	function sharedWrites() {
+		const writes: { resolve: () => void; reject: (error: Error) => void }[] = [];
+		const service: ReviewRegistryService = new ReviewRegistryService(makeApp([]), makeEngine({}), new ContributorDirectory(), () => service.write([], () => new Promise<void>((resolve, reject) => { writes.push({ resolve, reject }); })), () => null);
+		const edit = (change: { deadline?: string; cushionDays?: number }) => service.setRevisionPlan("book", { ...service.getRevisionPlan("book"), ...change });
+		return { service, writes, edit };
+	}
+	it("rolls all of them back when the write fails", async () => {
+		const { service, writes, edit } = sharedWrites();
+		const saved = edit({ deadline: "2026-09-25" });
+		writes[0]!.resolve(); await saved;
+		const edits = Promise.allSettled([edit({ deadline: "2026-10-01" }), edit({ cushionDays: 3 })]);
+		for (const write of writes.slice(1)) write.reject(new Error("disk full"));
+		expect((await edits).map((item) => item.status)).toEqual(["rejected", "rejected"]);
+		expect(service.getRevisionPlan("book")).toMatchObject({ deadline: "2026-09-25", cushionDays: 14 });
+	});
+	it("keeps the edit that was saved when only the next write fails", async () => {
+		const { service, writes, edit } = sharedWrites();
+		const first = edit({ deadline: "2026-10-01" }), second = edit({ cushionDays: 3 });
+		writes[0]!.resolve(); await first;
+		writes[1]!.reject(new Error("disk full")); await expect(second).rejects.toThrow("disk full");
+		expect(service.getRevisionPlan("book")).toMatchObject({ deadline: "2026-10-01", cushionDays: 14 });
+	});
+	it("keeps an edit that an earlier edit's write already saved", async () => {
+		vi.useFakeTimers();
+		try {
+			const writes: { deadline: string | null; resolve: () => void; reject: (error: Error) => void }[] = [];
+			const saver = new DebouncedSaver(() => service.write([], (data) => new Promise<void>((resolve, reject) => { writes.push({ deadline: data.revisionPlans?.books.book?.deadline ?? null, resolve, reject }); })), 300);
+			const service: ReviewRegistryService = new ReviewRegistryService(makeApp([]), makeEngine({}), new ContributorDirectory(), () => saver.request(), () => null);
+			const edit = (change: { deadline?: string; cushionDays?: number }) => service.setRevisionPlan("book", { ...service.getRevisionPlan("book"), ...change });
+			const edits = [edit({ cushionDays: 3 })];
+			await vi.advanceTimersByTimeAsync(300);
+			edits.push(edit({ cushionDays: 4 }));
+			await vi.advanceTimersByTimeAsync(300);
+			edits.push(edit({ deadline: "2026-10-01" }));
+			const settled = Promise.allSettled(edits);
+			await vi.advanceTimersByTimeAsync(300);
+			writes[0]!.resolve();
+			await vi.advanceTimersByTimeAsync(0);
+			// The second write waited for the first, so it holds the third edit too.
+			expect(writes[1]!.deadline).toBe("2026-10-01");
+			writes[1]!.resolve();
+			await vi.advanceTimersByTimeAsync(0);
+			writes[2]!.reject(new Error("disk full"));
+			expect((await settled).map((item) => item.status)).toEqual(["fulfilled", "fulfilled", "rejected"]);
+			expect(service.getRevisionPlan("book")).toMatchObject({ deadline: "2026-10-01", cushionDays: 4 });
+		} finally { vi.useRealTimers(); }
+	});
+	it("never returns to plans that a restored backup replaced", async () => {
+		const { service, writes, edit } = sharedWrites();
+		const before = edit({ deadline: "2026-10-01" });
+		service.load(null);
+		writes[0]!.resolve(); await before;
+		const after = edit({ cushionDays: 3 });
+		writes[1]!.reject(new Error("disk full")); await expect(after).rejects.toThrow("disk full");
+		expect(service.getRevisionPlan("book")).toMatchObject({ deadline: null, cushionDays: 14 });
 	});
 });
 

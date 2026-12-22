@@ -3768,7 +3768,7 @@ export default class EditorialistPlugin extends Plugin {
 	// JSON write. Callers still await savePluginData() and get a promise that
 	// resolves only after the write that covers their request completes.
 	private readonly pluginDataSaver = new DebouncedSaver(
-		() => this.saveData(this.registry.buildPluginData(this.reviewerDirectory.getProfiles())),
+		() => this.registry.write(this.reviewerDirectory.getProfiles(), (data) => this.saveData(data)),
 		300,
 	);
 

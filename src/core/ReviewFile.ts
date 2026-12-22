@@ -1,4 +1,5 @@
 import { noteContainsReviewBlock, REVIEW_BLOCK_FENCE, stripAllReviewBlocks } from "./ReviewBlockFormat";
+import { removeCommentsAndFences, UNPAIRED_FENCE } from "./ProseScanner";
 import type { ReviewTemplateContext } from "./ReviewTemplate";
 
 export interface ReviewSource {
@@ -29,19 +30,13 @@ function extractProse(raw: string, passage: boolean) {
 		text = text.slice(header[0].length);
 	}
 	// Remove private annotations before parsing review syntax. Never expand embeds.
-	text = text.replace(/%%[\s\S]*?(?:(%%)|$)|<!--[\s\S]*?(?:(-->)|$)/g, (_, percent, html) => {
-		if (!percent && !html) throw new Error("Close the unfinished comment before preparing this scene.");
-		return "";
-	})
-		.replace(/!\[\[[^\]\n]*\]\]/g, "")
-		.replace(/^ *(\x60{3,}|~{3,})([^\n]*)\n[\s\S]*?^ *\1[ \t]*$/gm, (block: string, _fence, language: string) => {
-			// Older reviews can also be wrapped in an unlabelled Markdown fence.
-			if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !noteContainsReviewBlock(block)) omittedBlocks++;
-			return "";
-		});
+	text = removeCommentsAndFences(text, (block, language) => {
+		// Older reviews can also be wrapped in an unlabelled Markdown fence.
+		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !noteContainsReviewBlock(block)) omittedBlocks++;
+	}).replace(/!\[\[[^\]\n]*\]\]/g, "");
 	text = stripAllReviewBlocks(text).text;
 	if (/^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist|BatchId:)/im.test(text)) {
-		throw new Error("Check the review block or code fence before preparing this scene.");
+		throw new Error(UNPAIRED_FENCE);
 	}
 	return { text: text.replace(/\n{3,}/g, "\n\n").trim(), omittedBlocks };
 }
