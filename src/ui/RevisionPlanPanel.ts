@@ -365,7 +365,7 @@ export class RevisionPlanPanel extends ItemView {
 	 * commits it, so unlike change() this neither disables nor redraws the page:
 	 * the click or Tab that left the field still has to land.
 	 */
-	private async clearDay(book: string, id: string): Promise<void> {
+	private async clearDay(book: string, id: string, input: HTMLInputElement): Promise<void> {
 		const read = (): RevisionPlan => this.author ? this.plugin.getAuthorPlanningPlan() : this.plugin.getRevisionPlan(book);
 		const next = read();
 		const entry = next.entries.find((item) => item.id === id);
@@ -381,6 +381,8 @@ export class RevisionPlanPanel extends ItemView {
 			new Notice("Could not save the revision plan. Refresh before continuing.");
 			this.stale = true;
 			if (this.book === book) this.plan = read();
+			// The redraw can wait on another field. Left empty, this one would clear the date again.
+			if (input.value === "" && !input.validity.badInput) input.value = read().entries.find((item) => item.id === id)?.day ?? "";
 			this.redrawWhenIdle();
 		}
 	}
@@ -840,7 +842,7 @@ export class RevisionPlanPanel extends ItemView {
 		day.addEventListener("blur", () => {
 			if (day.value !== "" || !entry.day || !book) return;
 			if (day.validity.badInput) day.value = entry.day;
-			else void this.clearDay(book, entry.id);
+			else void this.clearDay(book, entry.id, day);
 		});
 		if (entry.day) this.button(row, "Unschedule", () => setDay(""));
 	}

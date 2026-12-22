@@ -142,6 +142,21 @@ it("says so and shows the date again when an emptied Day cannot be saved", async
 	expect(page.entry("first")).toEqual(session("first"));
 });
 
+it("does not clear a Day again when the author tabs back through it after a failed save", async () => {
+	vi.useFakeTimers();
+	const page = schedulePage();
+	page.saveRevisionPlan.mockRejectedValueOnce(new Error("disk full"));
+	const input = page.day("first");
+	leaveEmpty(input);
+	page.row("first").querySelector<HTMLInputElement>('input[type="number"]')!.focus();
+	await vi.advanceTimersByTimeAsync(1000);
+	expect(input.isConnected && input.value).toBe("2026-12-21");
+	input.focus();
+	input.blur();
+	expect(page.saveRevisionPlan).toHaveBeenCalledOnce();
+	expect(page.entry("first")).toEqual(session("first"));
+});
+
 it("returns both sessions when an emptied Day and the removal clicked next cannot be saved", async () => {
 	vi.useFakeTimers();
 	let disk: "ok" | "full" = "ok";
