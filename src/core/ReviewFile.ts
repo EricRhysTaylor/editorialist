@@ -36,12 +36,14 @@ export function reviewProse(raw: string): string {
 
 function extractProse(raw: string, passage: boolean) {
 	let omittedBlocks = 0;
+	let afterHeader = false;
 	let text = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 	if (!passage && /^---[ \t]*\n/.test(text)) {
 		const header = /^---[ \t]*\n[\s\S]*?^---[ \t]*(?:\n|$)/m.exec(text);
 		// Obsidian does not end the properties at a line of dots, so what follows one may still be properties.
 		if (!header || /^\.\.\.[ \t]*$/m.test(header[0])) throw new Error(UNSURE_PROPERTIES);
 		text = text.slice(header[0].length);
+		afterHeader = true;
 	}
 	// Remove private annotations before parsing review syntax. Never expand embeds.
 	text = removeCommentsAndFences(text, (block, language) => {
@@ -49,7 +51,7 @@ function extractProse(raw: string, passage: boolean) {
 		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !holdsReviewSection(block)) omittedBlocks++;
 	}).replace(/!\[\[[^\]\n]*\]\]/g, "").replace(LINK_COMMENT, "$1");
 	if (OPEN_LINK_COMMENT.test(text)) throw new Error(UNCLOSED_COMMENT);
-	if (holdsProperties(text)) throw new Error(UNSURE_PROPERTIES);
+	if (holdsProperties(text, afterHeader)) throw new Error(UNSURE_PROPERTIES);
 	// Nothing marks where a review without a fence ends, so its text can't be told from the scene's.
 	if (holdsReviewSection(text) || holdsMemoHeading(text) || /^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist)/im.test(text)) {
 		throw new Error(UNPAIRED_FENCE);

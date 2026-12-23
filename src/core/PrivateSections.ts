@@ -74,10 +74,13 @@ export function holdsReviewSection(text: string): boolean {
 	});
 }
 
-/** Whether `text`, a note without its properties, holds properties between two `---` lines anyway. */
-export function holdsProperties(text: string): boolean {
+/**
+ * Whether `text`, a note without its properties, holds properties between two `---` lines anyway.
+ * After a properties header was removed, no later block can be the note's first.
+ */
+export function holdsProperties(text: string, afterHeader = false): boolean {
 	let block: string[] | null = null;
-	let first = !text.startsWith("---");
+	let first = !afterHeader && !text.startsWith("---");
 	for (const line of text.split("\n")) {
 		const end = /^[\s>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*(?:---|\.\.\.)[ \t]*$/.test(line);
 		if (!end) {

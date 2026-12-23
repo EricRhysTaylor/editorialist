@@ -311,6 +311,10 @@ it.each([
 	expect(reviewProse(raw)).toBe(raw);
 });
 
+it.each(["From: Tom\nTo: Anna", "Monday: rain again."])("keeps a block between two scene breaks right after the note properties (%s)", block => {
+	expect(reviewProse("---\ntitle: x\n---\n\n---\n" + block + "\n---\n\nShe ran.")).toBe("---\n" + block + "\n---\n\nShe ran.");
+});
+
 it("keeps a scene break above the first line of prose", () => {
 	expect(reviewProse("\n---\nShe ran: fast.\nHe fell.\n---\nEnding.")).toBe("---\nShe ran: fast.\nHe fell.\n---\nEnding.");
 });
