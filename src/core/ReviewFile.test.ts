@@ -331,6 +331,8 @@ it.each([
 	["has a memo's title in one star", ["*Memo*", "Note"]],
 	["has a memo's title in two stars", ["**MEMO**", "", "Note"]],
 	["has a memo's title in three stars", ["***memo***", "Note"]],
+	["has a memo's title with stars only before it", ["**MEMO", "Note"]],
+	["has a memo's title with other marks after it", ["- ***Memo ##", "Note"]],
 	["has a memo's title with a colon", ["- **Memo:**", "Note"]],
 	["has a memo's title in stars in a quote", ["> **Memo**", "> Note"]],
 	["has a memo's heading in brackets", ["[Memo]", "Note"]],
@@ -383,7 +385,7 @@ describe("private text", () => {
 		"[//]: # (WORD)", "[//]: # \"WORD\"", "[//]: #\n\"WORD\"", "[//]: # (a\nWORD)", "[//]: # (WORD", "[comment]: <> (WORD)",
 		"---\nSynopsis: WORD\n---", "---\n# mine\nPlot secret: WORD\nPOV: x\n---",
 		"```\nWORD\n```", "~~~\na\n\nWORD\n~~~", "```editorialist-review\n=== MEMO ===\nWORD\n```",
-		"=== MEMO ===\nWORD", "# Memo\nWORD", "*Memo*\nWORD", "**MEMO**\n\nWORD", "***Memo***\na\nWORD", "### Memo ###\n\na\n\nWORD", "## Memo\nReviewer: June\nWORD", "Reviewer: June\n\n## Memo\nWORD", "## Edit\na\nOriginal: WORD", "*Cut*\n---\nTarget: WORD",
+		"=== MEMO ===\nWORD", "# Memo\nWORD", "*Memo*\nWORD", "**MEMO**\n\nWORD", "***Memo***\na\nWORD", "**MEMO\nWORD", "### Memo ###\n\na\n\nWORD", "## Memo\nReviewer: June\nWORD", "Reviewer: June\n\n## Memo\nWORD", "## Edit\na\nOriginal: WORD", "*Cut*\n---\nTarget: WORD",
 		...REVIEW_SECTION_FIELDS.map((field) => "# Query\n\na\n\n" + field + ": WORD"),
 	];
 	const around: [string, (text: string) => string][] = [

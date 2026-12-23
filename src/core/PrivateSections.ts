@@ -1,5 +1,5 @@
 import {
-	normalizeReviewFieldKey, REVIEW_METADATA_KEYS, REVIEW_OPERATION_KEYWORDS, REVIEW_SECTION_FIELDS,
+	normalizeReviewFieldKey, REVIEW_METADATA_KEYS, REVIEW_OPERATION_KEYWORDS, REVIEW_SECTION_FIELDS, REVIEW_SECTION_HEADER_PATTERN,
 } from "./ReviewBlockGrammar";
 
 const REVIEW_FIELDS: ReadonlySet<string> = new Set([...REVIEW_SECTION_FIELDS, ...REVIEW_METADATA_KEYS]);
@@ -38,13 +38,16 @@ function lettersOf(line: string): string {
 	return line.replace(/[^\p{L}]/gu, "").toUpperCase();
 }
 
-// The parser reads stars around a title, but not underscores.
-const STARRED_MEMO = /^[\s>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)*\*{1,3}\s*memo\s*:?\s*\*{1,3}\s*:?\s*$/i;
+/** Whether the parser reads a line as a memo's title once the marks of a quote and a list are off, or it reads like one with a colon or more marks. */
+function isMemoTitle(line: string): boolean {
+	const bare = line.replace(/^[\s>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)*/, "").replace(/:(?=[\s*#]*$)/, "");
+	return REVIEW_SECTION_HEADER_PATTERN.exec(bare)?.[1]?.toUpperCase() === "MEMO"
+		|| (/(?:#|--|(?<!\[)\[)[\s#*_-]*memo/i.test(bare) && lettersOf(bare) === "MEMO");
+}
 
 /** Whether `text` has a memo's heading. A memo is the one section that needs no fields, so nothing under it tells it from prose. */
 export function holdsMemoHeading(text: string): boolean {
-	return text.split("\n").some((line) => STARRED_MEMO.test(line)
-		|| (/(?:#|--|(?<!\[)\[)[\s#*_-]*memo/i.test(line) && lettersOf(line) === "MEMO"));
+	return text.split("\n").some(isMemoTitle);
 }
 
 /**
