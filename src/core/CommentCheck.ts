@@ -156,7 +156,7 @@ function linesAgree(text: string, removed: Removed[]): boolean {
 			continue;
 		}
 		if (!block) {
-			const opener = /%%|<!--/g;
+			const opener = /<!--|%%/g;
 			for (let found = opener.exec(line); found; found = opener.exec(line)) {
 				const start = opener.lastIndex;
 				const mark = found[0] === "%%" ? "%%" : "-->";
