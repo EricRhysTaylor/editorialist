@@ -57,6 +57,19 @@ function looksReversed(first: string, between: string, second: string): boolean 
 	return between.trim() === between && ((!first && !second) || (/\s$/.test(first) && /^\s/.test(second)));
 }
 
+/** Whether a comment's marks could be the signs of two percentages: one after a number, one that a number ends at. Emphasis can sit between. */
+function afterNumber(text: string, start: number, content: string): boolean {
+	return /^[^\p{L}\p{N}]/u.test(content) && /\d[ \t*_~=]*$/.test(text.slice(Math.max(0, start - 20), start));
+}
+function endsInNumber(content: string): boolean {
+	// "see chapter 12" sits tight in its marks, so they are a comment's own.
+	return /\d[ \t*_~=]*$/.test(content.slice(-20)) && !(/^[\p{L}\p{N}]/u.test(content) && /\d$/.test(content));
+}
+/** Whether a comment is a paragraph of its own, which is read right whatever came before it. */
+function isAlone(text: string, item: Removed): boolean {
+	return /(?:^|\n[ \t]*\n)[ \t]*$/.test(text.slice(Math.max(0, item.start - 200), item.start)) && /^[ \t]*(?:\n|$)/.test(text.slice(item.end, item.end + 200));
+}
+
 /** The text of a paragraph before `removed[index]`, without its comments. */
 function keptBefore(text: string, removed: Removed[], index: number): string {
 	let kept = "";
@@ -93,6 +106,7 @@ function commentsAreCertain(text: string, removed: Removed[]): boolean {
 		return content.includes("\n") || !((table && content.includes("|")) || crossesMarkup(content, () => keptBefore(text, removed, index)));
 	};
 	let previous = -1;
+	let percentage = false;
 	for (const [index, item] of removed.entries()) {
 		const literalEnd = item.mark === "block" ? 0 : item.start < from ? from : literalOutside(from, item.start);
 		if (literalEnd && item.mark === "%%") return false;
@@ -104,6 +118,10 @@ function commentsAreCertain(text: string, removed: Removed[]): boolean {
 		const content = text.slice(item.start + 2, item.end - 2);
 		// "100%% sure" and "and 50%%" are percentages. "ch 12%%" can end a comment.
 		if (/\d/.test(text.charAt(item.start - 1)) || (/\d$/.test(content) && /^[^\p{L}\p{N}]/u.test(content))) return false;
+		// Two percentages can pair with the marks of a comment between them.
+		if (isAlone(text, item)) percentage = false;
+		percentage ||= afterNumber(text, item.start, content);
+		if (percentage && endsInNumber(content)) return false;
 		if (content.lastIndexOf("<!--") > content.lastIndexOf("-->")) return false;
 		if (literalInside(item.start + 2, item.end - 2)) return false;
 		const last = removed[previous];

@@ -251,6 +251,11 @@ it.each([
 	["a percentage before a comment of several lines", ["100%% sure.", "", "%%", "Note", "%%", "", "And 50%% off."]],
 	["a link title", ["[//]: # (50%%)", "", "%%Note%%", "", "[//]: # (50%%)"]],
 	["an HTML comment", ["Prose %% a <!-- %% Note --> c"]],
+	["a percentage, with a space before its marks", ["100 %% sure. %% Note %% and 50 %% off."]],
+	["a percentage with a space, over two lines", ["100 %% sure. %% Note %% and", "only 50 %% off."]],
+	["a percentage with a space, in another paragraph", ["100 %% sure. %% Note %% She ran.", "", "And 50 %% off."]],
+	["a percentage with a space, and two comments", ["100 %% sure. %% Note %% and %% Note %% then 50 %% off."]],
+	["a percentage in emphasis", ["**100** %% sure. %% Note %% and **50** %% off."]],
 ])("asks the author to check a comment when the scene also has its marks in %s", async (_place, lines) => {
 	const read = async () => ["Opening.", ...lines, "Ending."].join("\n");
 	await expect(buildReviewFile("Novel", [chapter], read)).rejects.toThrow(UNSURE);
@@ -258,7 +263,10 @@ it.each([
 });
 
 it.each(["She ran. %%note", "She ran. <!-- note", "%%\nnote\n\nShe ran.", "She ran. %%one%% He fell. %%two",
-	"[//]: # (note\n\nShe ran (fast).", "[//]: # (note) more\nShe ran (fast).", "Use \x60<!--\x60 here. She ran. <!-- note -->"])("says so when a comment is never closed (%s)", async raw => {
+	"[//]: # (note\n\nShe ran (fast).", "[//]: # (note) more\nShe ran (fast).", "Use \x60<!--\x60 here. She ran. <!-- note -->",
+	"She ran. <!--> He fell. <!-- note --> The end.", "She ran. <!---> He fell. <!-- note --> The end.", "<!-->\nShe ran.\n<!-- note -->",
+	"She ran.\n[//]: # (He fell.)\nThe end.", "> She ran.\n[//]: # (He fell.)", "- She ran.\n  [//]: # (He fell.)", "She ran.\n[1]: #a\n[//]: # (He fell.)",
+	"She ran.\n[//]: #\n\"He fell.\"", "[//]: #\n(note) more"])("says so when a comment is never closed (%s)", async raw => {
 	await expect(buildReviewFile("Novel", [chapter], async () => raw)).rejects.toThrow("Close the unfinished comment before preparing this scene.");
 });
 
@@ -277,6 +285,9 @@ it.each([
 	["In 1912 %%check%% she ran. %%see chapter 12%% The end.", "In 1912  she ran.  The end."],
 	["Use \x60a <!-- b --> c\x60 and \x60d\x60. She ran. %%note%%", "Use \x60a  c\x60 and \x60d\x60. She ran."],
 	["She ran. %%cut | keep?%% He fell. %%and this%% The end.", "She ran.  He fell.  The end."],
+	["In 1912 %% check %% she ran. %% see it %% The end.", "In 1912  she ran.  The end."],
+	["In 1912 %% check %% she ran.\n\n%% draft 2 %%\n\nThe end.", "In 1912  she ran.\n\nThe end."],
+	["She ran. %% draft 2 %% In 1912 %% check %% he fell.", "She ran.  In 1912  he fell."],
 	["She ran. %%* a [x] b]%% He *fell*. %%and this%% The end.", "She ran.  He *fell*.  The end."],
 ])("still prepares ordinary comments (%s)", (raw, prose) => {
 	expect(reviewProse(raw)).toBe(prose);
@@ -288,6 +299,25 @@ it("leaves out a comment written as a link that goes nowhere", () => {
 	expect(reviewProse("Prose.\n\n[//]: #\n  \"Note\"\n\nEnding.")).toBe("Prose.\n\nEnding.");
 	expect(() => reviewProse("Prose.\n\n[//]: #\n  \"Note\n\nEnding.")).toThrow("Close the unfinished comment");
 	expect(reviewProse("Prose.\n\n[//]: # \"She said \"no\" here\"\n\nEnding.")).toBe("Prose.\n\nEnding.");
+});
+
+it.each(['"Go," she said, "now."', '"Go," she said.', "'Go,' she said, 'now.'", '"Go,\nnow," she said.', '"Go \\"now\\"," she said, "now."'])("keeps dialogue on the line under an empty link comment (%s)", line => {
+	expect(reviewProse("She ran.\n\n[//]: #\n" + line + "\n\nEnding.")).toBe("She ran.\n\n[//]: #\n" + line + "\n\nEnding.");
+	expect(reviewProse("> [//]: #\n> " + line.replace("\n", "\n> "))).toBe("> [//]: #\n> " + line.replace("\n", "\n> "));
+});
+
+it.each([
+	["# Title\n[//]: # (Note)\nShe ran.", "# Title\n\nShe ran."],
+	["Title\n===\n[//]: # (Note)\nShe ran.", "Title\n===\n\nShe ran."],
+	["She ran.\n\n***\n[//]: # (Note)\nHe fell.", "She ran.\n\n***\n\nHe fell."],
+	["She ran.\n> [//]: # (Note)", "She ran.\n>"],
+	["- She ran.\n- [//]: # (Note)", "- She ran.\n-"],
+	["She ran.\n\n[1]: http://a.b\n[//]: # (Note)\n[//]: # (Note)\n\nHe fell.", "She ran.\n\n[1]: http://a.b\n\nHe fell."],
+	["%%note%%\n[//]: # (Note)\nShe ran.", "She ran."],
+	["[//]: # (Note\nNote)\n[//]: # (Note)\nShe ran.", "She ran."],
+	["---\nID: x\n---\n[//]: # (Note)\nShe ran.", "She ran."],
+])("leaves out a link comment that starts a block (%s)", (raw, prose) => {
+	expect(reviewProse(raw)).toBe(prose);
 });
 
 it.each([
@@ -325,6 +355,13 @@ it.each(["*Move*", "**Cut**", "_Memo_", "* Memo", "*Memory*", "*Memo* she read."
 	expect(file.content).toContain(raw);
 });
 
+it.each(["Before 10:30 the street was empty.", "Before she left: nothing.", "He asked why, and after that: nothing.", "And one more scene: the house.", "Tom, note: it is late."])("keeps a scene where a line like a review header comes before a line that only holds a field's name (%s)", line => {
+	for (const header of ["*Move.*", "# Cut"]) {
+		const raw = "Opening.\n\n" + header + "\n\nShe ran.\n\n" + line;
+		expect(reviewProse(raw)).toBe(raw);
+	}
+});
+
 it.each([
 	["marks its sections", ["=== MEMO ===", "Note"]],
 	["has only a memo's heading", ["# Memo", "Note"]],
@@ -354,6 +391,11 @@ it.each([
 	["has a tag on its fields", ["## Edit", "<b>Original:</b> Note"]],
 	["closes a tag before its colon", ["## Edit", "<b>Why</b>: Note"]],
 	["has brackets on its fields", ["## Edit", "[Original]: Note"]],
+	["has a remark after its field", ["## Edit", "**Original** (line 4): Note", "Revised [short]: Note"]],
+	["numbers its fields", ["## Edit", "Original 1: Note"]],
+	["has its fields in a numbered list", ["## Edit", "1. Original: Note"]],
+	["has its fields in tasks", ["## Edit", "- [x] Original: Note"]],
+	["names two fields at once", ["## Query", "Question/Answer: Note"]],
 	["has text over a memo's body", ["## Memo", "Note", "Body: Note"]],
 	["has text over its notes", ["## Memo", "Note", "Notes: Note"]],
 	["has text under its reviewer", ["Reviewer: June", "Note", "## Memo", "Note"]],
