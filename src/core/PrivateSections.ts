@@ -38,9 +38,13 @@ function lettersOf(line: string): string {
 	return line.replace(/[^\p{L}]/gu, "").toUpperCase();
 }
 
+// The parser reads stars around a title, but not underscores.
+const STARRED_MEMO = /^[\s>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)*\*{1,3}\s*memo\s*:?\s*\*{1,3}\s*:?\s*$/i;
+
 /** Whether `text` has a memo's heading. A memo is the one section that needs no fields, so nothing under it tells it from prose. */
 export function holdsMemoHeading(text: string): boolean {
-	return text.split("\n").some((line) => /(?:#|--|(?<!\[)\[)[\s#*_-]*memo/i.test(line) && lettersOf(line) === "MEMO");
+	return text.split("\n").some((line) => STARRED_MEMO.test(line)
+		|| (/(?:#|--|(?<!\[)\[)[\s#*_-]*memo/i.test(line) && lettersOf(line) === "MEMO"));
 }
 
 /**
