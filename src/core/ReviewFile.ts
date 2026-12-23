@@ -1,5 +1,5 @@
 import { REVIEW_BLOCK_FENCE } from "./ReviewBlockFormat";
-import { holdsProperties, holdsReviewSection } from "./PrivateSections";
+import { holdsMemoHeading, holdsProperties, holdsReviewSection } from "./PrivateSections";
 import { UNCLOSED_COMMENT } from "./CommentCheck";
 import { removeCommentsAndFences, UNPAIRED_FENCE } from "./ProseScanner";
 import type { ReviewTemplateContext } from "./ReviewTemplate";
@@ -51,7 +51,7 @@ function extractProse(raw: string, passage: boolean) {
 	if (OPEN_LINK_COMMENT.test(text)) throw new Error(UNCLOSED_COMMENT);
 	if (holdsProperties(text)) throw new Error(UNSURE_PROPERTIES);
 	// Nothing marks where a review without a fence ends, so its text can't be told from the scene's.
-	if (holdsReviewSection(text) || /^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist)/im.test(text)) {
+	if (holdsReviewSection(text) || holdsMemoHeading(text) || /^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist)/im.test(text)) {
 		throw new Error(UNPAIRED_FENCE);
 	}
 	return { text: text.replace(/\n{3,}/g, "\n\n").trim(), omittedBlocks };

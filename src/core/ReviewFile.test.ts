@@ -315,7 +315,7 @@ it("keeps a scene break above the first line of prose", () => {
 	expect(reviewProse("\n---\nShe ran: fast.\nHe fell.\n---\nEnding.")).toBe("---\nShe ran: fast.\nHe fell.\n---\nEnding.");
 });
 
-it.each(["*Move*", "**Cut**", "# Memo", "## Expand", "[Edit]", "--- Query ---"])("keeps the whole scene after a line that reads like a review header (%s)", async line => {
+it.each(["*Move*", "**Cut**", "*Memo*", "**Memo**", "Memo", "- Memo", "- [ ] Memo", "[[Memo]]", "# Query", "# Memory", "# The Memo", "## Expand", "[Edit]", "--- Query ---"])("keeps the whole scene after a line that reads like a review header (%s)", async line => {
 	const raw = ["Opening.", "", line, "She ran: fast.", "", "The door slammed behind her."].join("\n");
 	const file = await buildReviewFile("Novel", [chapter], async () => raw);
 	expect(file.content).toContain(raw);
@@ -323,6 +323,12 @@ it.each(["*Move*", "**Cut**", "# Memo", "## Expand", "[Edit]", "--- Query ---"])
 
 it.each([
 	["marks its sections", ["=== MEMO ===", "Note"]],
+	["has only a memo's heading", ["# Memo", "Note"]],
+	["has a memo's heading at any level", ["###### memo", "", "Note"]],
+	["has marks on a memo's heading", ["## **Memo:** ##", "Note"]],
+	["has a memo's heading in a quote", ["> ## Memo", "> Note"]],
+	["has a memo's heading in dashes", ["--- MEMO ---", "Note"]],
+	["has a memo's heading in brackets", ["[Memo]", "Note"]],
 	["has fields under a plain header", ["## Edit", "", "Original: Note"]],
 	["names its reviewer first", ["Reviewer: June", "", "# Memo", "Note"]],
 	["has a divider under its reviewer", ["Reviewer: June", "---", "## Memo", "Note"]],
@@ -372,7 +378,7 @@ describe("private text", () => {
 		"[//]: # (WORD)", "[//]: # \"WORD\"", "[//]: #\n\"WORD\"", "[//]: # (a\nWORD)", "[//]: # (WORD", "[comment]: <> (WORD)",
 		"---\nSynopsis: WORD\n---", "---\n# mine\nPlot secret: WORD\nPOV: x\n---",
 		"```\nWORD\n```", "~~~\na\n\nWORD\n~~~", "```editorialist-review\n=== MEMO ===\nWORD\n```",
-		"=== MEMO ===\nWORD", "## Memo\nReviewer: June\nWORD", "Reviewer: June\n\n## Memo\nWORD", "## Edit\na\nOriginal: WORD", "*Cut*\n---\nTarget: WORD",
+		"=== MEMO ===\nWORD", "# Memo\nWORD", "### Memo ###\n\na\n\nWORD", "## Memo\nReviewer: June\nWORD", "Reviewer: June\n\n## Memo\nWORD", "## Edit\na\nOriginal: WORD", "*Cut*\n---\nTarget: WORD",
 		...REVIEW_SECTION_FIELDS.map((field) => "# Query\n\na\n\n" + field + ": WORD"),
 	];
 	const around: [string, (text: string) => string][] = [

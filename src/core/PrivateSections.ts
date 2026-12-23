@@ -31,11 +31,20 @@ function fieldOf(line: string): string {
 
 /** Whether a line is a review section's header, such as `=== MEMO ===`, or reads like one, such as `# Memo` or `*Move*`. */
 function isReviewTitle(line: string): boolean {
-	return /[#*_=[]|--/.test(line) && REVIEW_TITLES.has(line.replace(/[^\p{L}]/gu, "").toUpperCase());
+	return /[#*_=[]|--/.test(line) && REVIEW_TITLES.has(lettersOf(line));
+}
+
+function lettersOf(line: string): string {
+	return line.replace(/[^\p{L}]/gu, "").toUpperCase();
+}
+
+/** Whether `text` has a memo's heading. A memo is the one section that needs no fields, so nothing under it tells it from prose. */
+export function holdsMemoHeading(text: string): boolean {
+	return text.split("\n").some((line) => /(?:#|--|(?<!\[)\[)[\s#*_-]*memo/i.test(line) && lettersOf(line) === "MEMO");
 }
 
 /**
- * Whether `text` holds a review section. A title alone can be prose. `===`
+ * Whether `text` holds a review section with something to tell it by. A title alone can be prose. `===`
  * marks, a review's field on any line under it, or a reviewer's details above
  * it make it a review's.
  */
