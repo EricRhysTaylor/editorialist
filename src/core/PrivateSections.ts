@@ -41,7 +41,9 @@ function lettersOf(line: string): string {
 /** Whether the parser reads a line as a memo's title once the marks of a quote and a list are off, or it reads like one with a colon or more marks. */
 function isMemoTitle(line: string): boolean {
 	const bare = line.replace(/^[\s>]*(?:(?:[-+*]|\d{1,9}[.)])\s+)*/, "").replace(/:(?=[\s*#]*$)/, "");
-	return REVIEW_SECTION_HEADER_PATTERN.exec(bare)?.[1]?.toUpperCase() === "MEMO"
+	// "* Memo" is a list item, but "* Memo *" is a title.
+	const titled = /[^\p{L}\s]\s*$/u.test(line) ? line.replace(/^[\s>]+/, "") : bare;
+	return [bare, titled].some((each) => REVIEW_SECTION_HEADER_PATTERN.exec(each)?.[1]?.toUpperCase() === "MEMO")
 		|| (/(?:#|--|(?<!\[)\[)[\s#*_-]*memo/i.test(bare) && lettersOf(bare) === "MEMO");
 }
 

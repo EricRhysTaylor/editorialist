@@ -333,6 +333,7 @@ it.each([
 	["has a memo's title in three stars", ["***memo***", "Note"]],
 	["has a memo's title with stars only before it", ["**MEMO", "Note"]],
 	["has a memo's title with other marks after it", ["- ***Memo ##", "Note"]],
+	["has a memo's title in spaced stars", ["* Memo *", "Note"]],
 	["has a memo's title with a colon", ["- **Memo:**", "Note"]],
 	["has a memo's title in stars in a quote", ["> **Memo**", "> Note"]],
 	["has a memo's heading in brackets", ["[Memo]", "Note"]],
