@@ -292,6 +292,7 @@ it("leaves out a comment written as a link that goes nowhere", () => {
 
 it.each([
 	["a line of dots does not end them", "---\nA: 1\n...\nSynopsis: Note\n---\nProse."],
+	["they have only everyday names", "Prose.\n\n---\nPlace: Note\nCharacter:\n  - Note\n---\nProse."],
 	["they start with a remark", "\n---\n# private\n\nSynopsis: Note\n---\nProse."],
 	["they sit between paragraphs", "Prose.\n\n---\nmine: x\nPublish Stage: Note\n---\nProse."],
 	["they sit below a blank line", "\n---\nSynopsis: Note\nTags:\n  - a\n---\nProse."],
@@ -301,6 +302,13 @@ it.each([
 
 it("reads unfinished properties below a blank line at once", () => {
 	expect(reviewProse("\n---\nTags:\n" + "  - a\n".repeat(2000) + "Prose.")).toContain("Prose.");
+});
+
+it.each([
+	"Date: 4 June 1912\nDear Tom, I am well.", "Place: Boston\n\n\tShe ran.", "Dear Tom,\n\nType: a letter\n\nYours",
+])("keeps a letter between two scene breaks (%s)", letter => {
+	const raw = "She opened it.\n\n---\n" + letter + "\n\n---\n\nHe folded it.";
+	expect(reviewProse(raw)).toBe(raw);
 });
 
 it("keeps a scene break above the first line of prose", () => {
@@ -326,6 +334,8 @@ it.each([
 	["names its reviewer under a header", ["## Memo", "Reviewer: June", "Note"]],
 	["has marks on its fields", ["## Edit", "", "**Original:** Note", "- **Revised**: Note"]],
 	["has a tag on its fields", ["## Edit", "<b>Original:</b> Note"]],
+	["closes a tag before its colon", ["## Edit", "<b>Why</b>: Note"]],
+	["has brackets on its fields", ["## Edit", "[Original]: Note"]],
 	["has text over a memo's body", ["## Memo", "Note", "Body: Note"]],
 	["has text over its notes", ["## Memo", "Note", "Notes: Note"]],
 	["has text under its reviewer", ["Reviewer: June", "Note", "## Memo", "Note"]],

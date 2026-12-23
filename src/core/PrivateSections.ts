@@ -6,12 +6,15 @@ const REVIEW_FIELDS: ReadonlySet<string> = new Set([...REVIEW_SECTION_FIELDS, ..
 const REVIEW_TITLES: ReadonlySet<string> = new Set(REVIEW_OPERATION_KEYWORDS);
 
 // Properties that Obsidian, Radial Timeline and Editorialist write, without case, spaces or marks. Gossamer's are numbered.
-const PROPERTIES: ReadonlySet<string> = new Set(`act aliases alias authorcustom beatmodel bodymode book bookfolder books brief canto chapter character
-	characters class created cssclass cssclasses currentsceneanalysis date displayname due duration editorial editorialid editorialist end id image
-	inthisbook internal iteration narration narrativeframe nextsceneanalysis pendingedits place placeafterscene pov previoussceneanalysis
-	publishstage pulseupdate purpose questions range readeremotion reviewer reviewertype role rtsamplevault runtime scenecount sceneid
-	schemaversion shift sketchorder source sourcereference status subplot subplots summary summaryupdate supportfiles synopsis tag tags textform
-	textualstatus timereferences timezone title totaltime type usebookmeta when words`.split(/\s+/));
+const PROPERTIES: ReadonlySet<string> = new Set(`aliases authorcustom beatmodel bodymode bookfolder cssclass cssclasses currentsceneanalysis displayname
+	editorialid editorialist inthisbook narrativeframe nextsceneanalysis pendingedits placeafterscene pov previoussceneanalysis publishstage pulseupdate
+	readeremotion reviewer reviewertype rtsamplevault scenecount sceneid schemaversion sketchorder sourcereference subplot subplots summaryupdate
+	supportfiles synopsis textform textualstatus timereferences timezone totaltime usebookmeta`.split(/\s+/));
+// The ones that a letter or a report in a scene can have too.
+const EVERYDAY_PROPERTIES: ReadonlySet<string> = new Set(`act alias book books brief canto chapter character characters class created date due duration
+	editorial end id image internal iteration narration place purpose questions range role runtime shift source status summary tag tags title type
+	when words`.split(/\s+/));
+const PROPERTY_LINE = /^(?:[\w"'][^:]*:(?:[ \t].*)?| .*|-[ \t].*|#.*|)$/;
 
 /** The name before a line's first colon, such as `Original` in `- **Original:** text`, whatever marks a quote, a list, emphasis or a tag puts before it. */
 function nameOf(line: string): string {
@@ -19,8 +22,11 @@ function nameOf(line: string): string {
 	return colon === -1 ? "" : /[\p{L}\p{N}][\p{L}\p{N} -]*$/u.exec(line.slice(0, colon).replace(/[*_~=\x60\\]/g, "").trimEnd())?.[0] ?? "";
 }
 
+/** The review field a line starts with, even with a tag or a bracket closed before the colon. */
 function fieldOf(line: string): string {
-	return normalizeReviewFieldKey(nameOf(line));
+	const colon = line.indexOf(":");
+	const names = colon === -1 ? [] : line.slice(0, colon).replace(/[*_~=\x60\\]/g, "").match(/\p{L}[\p{L} ]*/gu) ?? [];
+	return names.map(normalizeReviewFieldKey).find((name) => REVIEW_FIELDS.has(name)) ?? "";
 }
 
 /** Whether a line is a review section's header, such as `=== MEMO ===`, or reads like one, such as `# Memo` or `*Move*`. */
@@ -45,8 +51,8 @@ export function holdsReviewSection(text: string): boolean {
 		}
 		const field = fieldOf(line);
 		reviewer ||= field === "reviewer" || field === "reviewertype" || field === "importedby";
-		details = Boolean(field) && (details || REVIEW_METADATA_KEYS.has(field));
-		return field === "batchid" || (section && REVIEW_FIELDS.has(field));
+		details = line.includes(":") && (details || REVIEW_METADATA_KEYS.has(field));
+		return field === "batchid" || (section && field !== "");
 	});
 }
 
@@ -62,9 +68,10 @@ export function holdsProperties(text: string): boolean {
 			if (!block && line.trim()) first = false;
 			continue;
 		}
-		if (block?.some((inner) => isProperty(inner))) return true;
-		if (first && block?.some((inner) => /^[\w"'][^:]*:(?:[ \t]|$)/.test(inner))
-			&& block.every((inner) => /^(?:[\w"'][^:]*:(?:[ \t].*)?|[ \t].*|-[ \t].*|#.*|)$/.test(inner))) return true;
+		const inner = block?.map((each) => each.replace(/^[ \t]*(?:>[ \t]?)+/, "")) ?? [];
+		const shaped = inner.every((each) => PROPERTY_LINE.test(each));
+		if (inner.some((each) => isProperty(each, shaped))) return true;
+		if (first && shaped && inner.some((each) => /^[\w"'][^:]*:(?:[ \t]|$)/.test(each))) return true;
 		if (block) first = false;
 		// One line can end a block and start the next.
 		block = [];
@@ -72,7 +79,7 @@ export function holdsProperties(text: string): boolean {
 	return false;
 }
 
-function isProperty(line: string): boolean {
+function isProperty(line: string, shaped: boolean): boolean {
 	const key = nameOf(line).replace(/[ -]/g, "").toLowerCase();
-	return PROPERTIES.has(key) || /^gossamer/.test(key);
+	return PROPERTIES.has(key) || (shaped && EVERYDAY_PROPERTIES.has(key)) || /^gossamer/.test(key);
 }
