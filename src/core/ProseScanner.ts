@@ -1,7 +1,8 @@
 import { commentsAreCertain, type Removed } from "./CommentCheck";
 
 export const UNPAIRED_FENCE = "Check the review block or code fence before preparing this scene.";
-export const UNSURE_COMMENT = "Close the unfinished comment before preparing this scene.";
+const UNCLOSED_COMMENT = "Close the unfinished comment before preparing this scene.";
+export const UNSURE_COMMENT = "Editorialist can't tell where a private comment ends in this scene. Check its %% marks, then prepare it again.";
 
 const BLANK = /^[ \t]*$/;
 const NEVER = /(?!)/;
@@ -236,7 +237,7 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 		for (let open = openerFrom(from); open && open.index < stop; open = openerFrom(from)) {
 			const closing = open.mark === "%%" ? "%%" : "-->";
 			const found = text.indexOf(closing, open.index + open.mark.length);
-			if (found === -1) throw new Error(UNSURE_COMMENT);
+			if (found === -1) throw new Error(UNCLOSED_COMMENT);
 			const close = found + closing.length;
 			const comment = text.slice(open.index, close);
 			removed.push({ start: open.index, end: close, mark: open.mark });

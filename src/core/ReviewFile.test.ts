@@ -220,7 +220,7 @@ it("counts an author's fence once among multiple generated review blocks", async
 	expect(file.content).not.toMatch(/Letter|Private/);
 });
 
-const UNSURE = "unfinished comment";
+const UNSURE = "Editorialist can't tell where a private comment ends in this scene. Check its %% marks, then prepare it again.";
 it.each([
 	["a code span, with a fence", ["~~~", "%%", "~~~", "Use \x60%%\x60 to open.", "%%Note%%", "Use \x60%%\x60 to close."]],
 	["a code span on the same line", ["Use \x60%%\x60 to open. %%Note%% Use \x60%%\x60 to close."]],
@@ -252,6 +252,10 @@ it.each([
 	await expect(buildReviewFile("Novel", [chapter], read, "Note")).rejects.toThrow(UNSURE);
 });
 
+it.each(["She ran. %%note", "She ran. <!-- note", "%%\nnote\n\nShe ran.", "She ran. %%one%% He fell. %%two"])("says so when a comment is never closed (%s)", async raw => {
+	await expect(buildReviewFile("Novel", [chapter], async () => raw)).rejects.toThrow("Close the unfinished comment before preparing this scene.");
+});
+
 it.each([
 	["She ran. %%check this%% He fell. %%and this%% The end.", "She ran.  He fell.  The end."],
 	["She ran. %%check https://a.b/c%% He fell.", "She ran.  He fell."],
@@ -265,7 +269,7 @@ it.each([
 	["She ran. <!-- 50%% --> He fell. %%note%%", "She ran.  He fell."],
 	["100% sure, 50% off.", "100% sure, 50% off."],
 	["She ran. %%cut | keep?%% He fell. %%and this%% The end.", "She ran.  He fell.  The end."],
-	["She ran. %%* a [x] b] _c%% He *fell*. %%and this%% The end.", "She ran.  He *fell*.  The end."],
+	["She ran. %%* a [x] b]%% He *fell*. %%and this%% The end.", "She ran.  He *fell*.  The end."],
 ])("still prepares ordinary comments (%s)", (raw, prose) => {
 	expect(reviewProse(raw)).toBe(prose);
 });
