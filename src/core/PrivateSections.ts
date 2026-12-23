@@ -30,7 +30,7 @@ const LINE_START = /^[\s>]*(?:(?:[-+]|\d{1,9}[.)]|[a-z][.)])\s+)*(?:\[(?:.|![^\]
  * and a remark in brackets or a number after it: `**Original:**`, `<b>Why</b>:`, `Original (line 4):`.
  */
 function fieldOf(line: string): string {
-	const bare = line.replace(/<\/?[a-z][^<>]*>/gi, "").replace(/[*_~=\x60\\]/g, "").replace(LINE_START, "")
+	const bare = line.replace(/<\/?[a-z][^<>]*>/gi, " ").replace(/[*_~=\x60\\]/g, "").replace(LINE_START, "")
 		.replace(/^([^\p{L}]*\p{L}[\p{L} ]*)(?:\([^()]*\)|\[[^[\]]*\])/u, "$1");
 	const colon = bare.indexOf(":");
 	// "Before 10:30" starts with a time, not a field.

@@ -303,7 +303,7 @@ it("leaves out a comment written as a link that goes nowhere", () => {
 
 it.each(['"Go," she said, "now."', '"Go," she said.', "'Go,' she said, 'now.'", '"Go,\nnow," she said.', '"Go \\"now\\"," she said, "now."'])("keeps dialogue on the line under an empty link comment (%s)", line => {
 	expect(reviewProse("She ran.\n\n[//]: #\n" + line + "\n\nEnding.")).toBe("She ran.\n\n[//]: #\n" + line + "\n\nEnding.");
-	expect(reviewProse("> [//]: #\n> " + line.replace("\n", "\n> "))).toBe("> [//]: #\n> " + line.replace("\n", "\n> "));
+	expect(reviewProse("> [//]: #\n> " + line.replace(/\n/g, "\n> "))).toBe("> [//]: #\n> " + line.replace(/\n/g, "\n> "));
 });
 
 it.each([
