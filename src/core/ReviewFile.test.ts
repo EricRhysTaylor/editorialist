@@ -325,6 +325,7 @@ it.each([
 	["has text over its strengths", ["## Memo", "Note", "Strengths: Note"]],
 	["names its reviewer under a header", ["## Memo", "Reviewer: June", "Note"]],
 	["has marks on its fields", ["## Edit", "", "**Original:** Note", "- **Revised**: Note"]],
+	["has a tag on its fields", ["## Edit", "<b>Original:</b> Note"]],
 	["has text over a memo's body", ["## Memo", "Note", "Body: Note"]],
 	["has text over its notes", ["## Memo", "Note", "Notes: Note"]],
 	["has text under its reviewer", ["Reviewer: June", "Note", "## Memo", "Note"]],

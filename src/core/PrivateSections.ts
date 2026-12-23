@@ -1,5 +1,5 @@
 import {
-	normalizeReviewFieldKey, REVIEW_FIELD_PATTERN, REVIEW_METADATA_KEYS, REVIEW_OPERATION_KEYWORDS, REVIEW_SECTION_FIELDS,
+	normalizeReviewFieldKey, REVIEW_METADATA_KEYS, REVIEW_OPERATION_KEYWORDS, REVIEW_SECTION_FIELDS,
 } from "./ReviewBlockGrammar";
 
 const REVIEW_FIELDS: ReadonlySet<string> = new Set([...REVIEW_SECTION_FIELDS, ...REVIEW_METADATA_KEYS]);
@@ -13,13 +13,14 @@ const PROPERTIES: ReadonlySet<string> = new Set(`act aliases alias authorcustom 
 	schemaversion shift sketchorder source sourcereference status subplot subplots summary summaryupdate supportfiles synopsis tag tags textform
 	textualstatus timereferences timezone title totaltime type usebookmeta when words`.split(/\s+/));
 
-/** What a line says without the marks a quote, a list or emphasis puts around it. */
-function plain(line: string): string {
-	return line.replace(/<[^<>]*>|[*_~=\x60\\]/g, "").replace(/^[^\p{L}\p{N}]*(?:\d+[.)][ \t]+)?[^\p{L}]*/u, "").trim();
+/** The name before a line's first colon, such as `Original` in `- **Original:** text`, whatever marks a quote, a list, emphasis or a tag puts before it. */
+function nameOf(line: string): string {
+	const colon = line.indexOf(":");
+	return colon === -1 ? "" : /[\p{L}\p{N}][\p{L}\p{N} -]*$/u.exec(line.slice(0, colon).replace(/[*_~=\x60\\]/g, "").trimEnd())?.[0] ?? "";
 }
 
 function fieldOf(line: string): string {
-	return normalizeReviewFieldKey(REVIEW_FIELD_PATTERN.exec(plain(line))?.[1] ?? "");
+	return normalizeReviewFieldKey(nameOf(line));
 }
 
 /** Whether a line is a review section's header, such as `=== MEMO ===`, or reads like one, such as `# Memo` or `*Move*`. */
@@ -72,6 +73,6 @@ export function holdsProperties(text: string): boolean {
 }
 
 function isProperty(line: string): boolean {
-	const key = /^([^:]+):(?:\s|$)/.exec(plain(line))?.[1]?.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase() ?? "";
+	const key = nameOf(line).replace(/[ -]/g, "").toLowerCase();
 	return PROPERTIES.has(key) || /^gossamer/.test(key);
 }
