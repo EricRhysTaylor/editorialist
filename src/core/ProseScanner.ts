@@ -1,9 +1,12 @@
+import { checkComments, UNCLOSED_COMMENT, type Removed } from "./CommentCheck";
+
 export const UNPAIRED_FENCE = "Check the review block or code fence before preparing this scene.";
 
 const BLANK = /^[ \t]*$/;
 const NEVER = /(?!)/;
 const FENCE = /^(\x60{3,}|~{3,})(.*)$/;
 const LIST_MARKER = /^(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)/;
+const LIST_LINE = /^[ \t]*(?:>[ \t]*)*(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$)/;
 const SCENE_BREAK = /^([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 // A fence that starts on the line of a quote or list marker.
 const MARKED_FENCE = /^(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)+(?:\x60{3,}(?=[^\x60]*$)|~{3,})/;
@@ -61,15 +64,26 @@ function maybeOpen(lines: string[], before?: RegExp): HtmlBlock | null {
 	return end ? { end: ends.size > 1 ? NEVER : end, column: 0, sure: false } : null;
 }
 
+/** The list items that may be open after a comment that ran on over `lines`, which Markdown may read as text. In a quote a tab can be as narrow as a space. */
+function afterComment(items: ListItem[], lines: string[], quoted: boolean): ListItem[] {
+	const text = lines.filter((line) => !BLANK.test(line));
+	const shallowest = Math.min(...text.map(leadingSpace).map((space) => quoted ? space.length : columnAfter(space, 0, 0)));
+	const open = items.map((item) => item.column <= shallowest ? item : { ...item, unsure: true });
+	if (text.some((line) => LIST_LINE.test(line))) open.push({ column: 1, unsure: true });
+	return open;
+}
+
+interface CommentOpener { index: number; mark: "%%" | "<!--" }
+
 /** Finds comment openers in order, searching each part of the text once. */
-function commentOpeners(text: string): (from: number) => { index: number; mark: string } | null {
+function commentOpeners(text: string): (from: number) => CommentOpener | null {
 	const opener = /%%|<!--/g;
-	let next: { index: number; mark: string } | null = { index: -1, mark: "" };
+	let next: CommentOpener | null = { index: -1, mark: "%%" };
 	return (from) => {
 		if (next && next.index < from) {
 			opener.lastIndex = from;
 			const found = opener.exec(text);
-			next = found && { index: found.index, mark: found[0] };
+			next = found && { index: found.index, mark: found[0] === "%%" ? "%%" : "<!--" };
 		}
 		return next;
 	};
@@ -98,6 +112,7 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 	let at = 0;
 	// A quote is read from its first line, and may go on until a blank line.
 	let inQuote = false;
+	const removed: Removed[] = [];
 	while (at < text.length) {
 		const end = lineEnd(at);
 		const line = text.slice(at, end);
@@ -111,6 +126,7 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 			if (rest && indent < fence.column) throw new Error(UNPAIRED_FENCE);
 			if (mark && indent - fence.column <= 3 && mark[1]!.startsWith(fence.run) && BLANK.test(mark[2]!)) {
 				onFence(text.slice(fence.start, end), fence.language);
+				removed.push({ start: fence.start, end, mark: "block" });
 				fence = null;
 				before = "none";
 				inQuote = false;
@@ -160,6 +176,7 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 			const quoted = lines.join("\n");
 			if (FENCE_IN_COMMENT.test("\n" + quoted)) {
 				out += scan(quoted, onFence, places);
+				removed.push({ start: at, end: quoteEnd, mark: "block" });
 				items = [];
 				before = "maybe";
 				at = quoteEnd;
@@ -218,9 +235,10 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 		for (let open = openerFrom(from); open && open.index < stop; open = openerFrom(from)) {
 			const closing = open.mark === "%%" ? "%%" : "-->";
 			const found = text.indexOf(closing, open.index + open.mark.length);
-			if (found === -1) throw new Error("Close the unfinished comment before preparing this scene.");
+			if (found === -1) throw new Error(UNCLOSED_COMMENT);
 			const close = found + closing.length;
 			const comment = text.slice(open.index, close);
+			removed.push({ start: open.index, end: close, mark: open.mark });
 			if (comment.includes("\n")) {
 				stop = lineEnd(close);
 				const lines = text.slice(lineEnd(open.index) + 1, stop).split("\n");
@@ -239,7 +257,7 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 						const markdown = lines.slice(blockEnd.test(lines[ends]!) ? ends + 1 : ends);
 						html = maybeOpen(markdown);
 						if (markdown.length) {
-							items.push({ column: 1, unsure: true });
+							items = afterComment(items, markdown, !!quote);
 							after = "maybe";
 						}
 					}
@@ -248,7 +266,7 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 					const block = !inHtml && !html && !items.length && indent <= 3 && open.index === at + space.length && !/^<!---?>/.test(comment);
 					if (!block) {
 						if (FENCE_IN_COMMENT.test(comment)) throw new Error(UNPAIRED_FENCE);
-						items.push({ column: 1, unsure: true });
+						items = afterComment(items, lines, !!quote);
 						// To Markdown an HTML line can cut such a comment short, and hide the fences after it.
 						html = maybeOpen(lines, html?.end);
 					}
@@ -263,5 +281,6 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 		at = stop + 1;
 	}
 	if (fence) throw new Error(UNPAIRED_FENCE);
+	checkComments(text, removed);
 	return out;
 }

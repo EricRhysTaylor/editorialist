@@ -28,6 +28,9 @@ export class ReviewFileStep {
 	private ready?: Prepared;
 	private generation = 0;
 	private preparing = false;
+	// Whether the selected passage could not be prepared, by the newest try that has ended.
+	private refused = false;
+	private refusedTry = 0;
 	private root?: HTMLElement;
 
 	constructor(private input: ReviewSources, private book: string, private unit: string) {
@@ -58,7 +61,7 @@ export class ReviewFileStep {
 	instructions() {
 		return {
 			context: this.ready?.context ?? reviewContext(this.book, this.chosen()),
-			passage: !this.ready && this.mode === "selection" ? this.input.selectedText : undefined,
+			passage: !this.ready && !this.preparing && !this.refused && this.mode === "selection" ? this.input.selectedText : undefined,
 		};
 	}
 
@@ -154,8 +157,17 @@ export class ReviewFileStep {
 		this.preparing = true;
 		this.draw(root);
 		try {
-			const result = await buildReviewFile(this.book, sources, source => this.input.read(source),
-				this.mode === "selection" ? this.input.selectedText : undefined);
+			const selection = this.mode === "selection" ? this.input.selectedText : undefined;
+			const settle = (refused: boolean): void => {
+				if (selection === undefined || version < this.refusedTry) return;
+				this.refusedTry = version;
+				this.refused = refused;
+			};
+			const result = await buildReviewFile(this.book, sources, source => this.input.read(source), selection).catch((error: unknown) => {
+				settle(true);
+				throw error;
+			});
+			settle(false);
 			if (version !== this.generation || this.input.signal?.aborted) return;
 			const file = await createReviewAttachment(result, root.ownerDocument.win);
 			if (version !== this.generation || this.input.signal?.aborted) {

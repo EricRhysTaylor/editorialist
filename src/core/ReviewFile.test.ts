@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createReviewBlock } from "./ReviewBlockFormat";
 import { buildReviewFile, reviewProse, type ReviewSource } from "./ReviewFile";
+import { REVIEW_SECTION_FIELDS } from "./ReviewBlockGrammar";
 import { buildReviewTemplate } from "./ReviewTemplate";
 
 const chapter: ReviewSource = { title: "2 Arrival", path: "Novel/2 Arrival.md", sceneId: "scn_second", note: "2 Arrival" };
@@ -218,4 +219,214 @@ it("counts an author's fence once among multiple generated review blocks", async
 	expect(file.omittedBlocks).toBe(1);
 	expect(file.content).toContain("Ending.");
 	expect(file.content).not.toMatch(/Letter|Private/);
+});
+
+const UNSURE = "Editorialist can't tell where a private comment ends in this scene. Check its %% marks, then prepare it again.";
+it.each([
+	["a code span, with a fence", ["~~~", "%%", "~~~", "Use \x60%%\x60 to open.", "%%Note%%", "Use \x60%%\x60 to close."]],
+	["a code span on the same line", ["Use \x60%%\x60 to open. %%Note%% Use \x60%%\x60 to close."]],
+	["a code span over two lines", ["Use \x60%%", "a\x60 b %%Note%% c \x60%%\x60 d"]],
+	["a code span in the comment", ["Prose %%see \x60%%\x60 Note \x60%%\x60 x%% after."]],
+	["code by its indent", ["", "    code %%", "", "%%Note%%", "", "    code %%"]],
+	["an escape", ["Prose \\%% x %%Note%% y \\%% z"]],
+	["a formula", ["Prose $x %% y$ then %%Note%% and $x %% y$ z"]],
+	["a formula on lines of its own", ["$$", "50%% x", "$$", "%%Note%%", "$$", "50%%", "$$"]],
+	["a link's address", ["Prose [x](http://a.b/%%20) %%Note%% [x](http://a.b/%%20) z"]],
+	["a bare address", ["Prose http://a.b/c%%20 then %%Note%% http://a.b/c%%20 z"]],
+	["a link to a note", ["Prose [[No%%te]] then %%Note%% and [[No%%te]] z"]],
+	["a link's text", ["Prose [50%%](x) %%Note%% [50%%](y) z"]],
+	["a tag", ["Prose <i title=\"%%\">s</i> %%Note%% <i title=\"%%\">s</i> z"]],
+	["an HTML block", ["<div>", "50%% a", "</div>", "", "%%Note%%", "", "<div>", "50%% a", "</div>"]],
+	["emphasis", ["Prose **50%%** %%Note%% **50%%** z"]],
+	["a highlight", ["Prose ==50%%== %%Note%% ==50%%== z"]],
+	["a table", ["| a | b | c |", "|---|---|---|", "| 50%% | %%Note%% | 50%% |"]],
+	["emphasis over two lines", ["Prose **bold", "50%%** %% Note %% **50%%** z"]],
+	["a table without outer marks", ["a | b | c", "---|---|---", "50%% x | y %% Note %% z | 50%%"]],
+	["a percentage", ["100%% sure. %%Note%% and 50%% off."]],
+	["a percentage, with a spaced comment", ["100%% sure. %% Note %% and 50%% off."]],
+	["a percentage, over two lines", ["100%% sure. %% Note %% and", "only 50%% off."]],
+	["a code span with an HTML comment", ["Use \x60<!-- a --> %%b%%\x60 here."]],
+	["a percentage, with a comment over two lines", ["100%% sure. %% Note", "note %% and 50%% off."]],
+	["a percentage in another paragraph", ["100%% sure.", "", "%%Note%%", "", "And 50%% off."]],
+	["a percentage before a comment of several lines", ["100%% sure.", "", "%%", "Note", "%%", "", "And 50%% off."]],
+	["a link title", ["[//]: # (50%%)", "", "%%Note%%", "", "[//]: # (50%%)"]],
+	["an HTML comment", ["Prose %% a <!-- %% Note --> c"]],
+])("asks the author to check a comment when the scene also has its marks in %s", async (_place, lines) => {
+	const read = async () => ["Opening.", ...lines, "Ending."].join("\n");
+	await expect(buildReviewFile("Novel", [chapter], read)).rejects.toThrow(UNSURE);
+	await expect(buildReviewFile("Novel", [chapter], read, "Note")).rejects.toThrow(UNSURE);
+});
+
+it.each(["She ran. %%note", "She ran. <!-- note", "%%\nnote\n\nShe ran.", "She ran. %%one%% He fell. %%two",
+	"[//]: # (note\n\nShe ran (fast).", "[//]: # (note) more\nShe ran (fast).", "Use \x60<!--\x60 here. She ran. <!-- note -->"])("says so when a comment is never closed (%s)", async raw => {
+	await expect(buildReviewFile("Novel", [chapter], async () => raw)).rejects.toThrow("Close the unfinished comment before preparing this scene.");
+});
+
+it.each([
+	["She ran. %%check this%% He fell. %%and this%% The end.", "She ran.  He fell.  The end."],
+	["She ran. %%check https://a.b/c%% He fell.", "She ran.  He fell."],
+	["She ran.%%one\n\ntwo%% He fell.", "She ran. He fell."],
+	["%%\nnotes\n\n- list\n%%\nShe ran.", "She ran."],
+	["The \x60key\x60 %%check \x60this\x60%% turned in the \x60lock\x60.", "The \x60key\x60  turned in the \x60lock\x60."],
+	["It cost $5 %%check%% and $6 then.", "It cost $5  and $6 then."],
+	["**Bold** %%a **note**%% and [a link](http://a.b) %%b%% [[Note]].", "**Bold**  and [a link](http://a.b)  [[Note]]."],
+	["\tShe ran. %%note%%\n\n\tHe fell. %%note%%", "She ran. \n\n\tHe fell."],
+	["- One %%a%%\n- Two %%b\nc%%\n- Three", "- One \n- Two \n- Three"],
+	["She ran. <!-- 50%% --> He fell. %%note%%", "She ran.  He fell."],
+	["100% sure, 50% off.", "100% sure, 50% off."],
+	["In 1912 %%check%% she ran. %%see chapter 12%% The end.", "In 1912  she ran.  The end."],
+	["Use \x60a <!-- b --> c\x60 and \x60d\x60. She ran. %%note%%", "Use \x60a  c\x60 and \x60d\x60. She ran."],
+	["She ran. %%cut | keep?%% He fell. %%and this%% The end.", "She ran.  He fell.  The end."],
+	["She ran. %%* a [x] b]%% He *fell*. %%and this%% The end.", "She ran.  He *fell*.  The end."],
+])("still prepares ordinary comments (%s)", (raw, prose) => {
+	expect(reviewProse(raw)).toBe(prose);
+});
+
+it("leaves out a comment written as a link that goes nowhere", () => {
+	expect(reviewProse("Prose.\n\n[//]: # (Note)\n\n> [comment]: # \"Note\"\n\n[1]: http://a.b\n[2]: #part\n\nEnding.")).toBe("Prose.\n\n>\n\n[1]: http://a.b\n[2]: #part\n\nEnding.");
+	expect(reviewProse("Prose.\n\n[//]: # (Note\nNote)\n\nEnding (soon).")).toBe("Prose.\n\nEnding (soon).");
+	expect(reviewProse("Prose.\n\n[//]: #\n  \"Note\"\n\nEnding.")).toBe("Prose.\n\nEnding.");
+	expect(() => reviewProse("Prose.\n\n[//]: #\n  \"Note\n\nEnding.")).toThrow("Close the unfinished comment");
+	expect(reviewProse("Prose.\n\n[//]: # \"She said \"no\" here\"\n\nEnding.")).toBe("Prose.\n\nEnding.");
+});
+
+it.each([
+	["a line of dots does not end them", "---\nA: 1\n...\nSynopsis: Note\n---\nProse."],
+	["they have only everyday names", "Prose.\n\n---\nPlace: Note\nCharacter:\n  - Note\n---\nProse."],
+	["they start with a remark", "\n---\n# private\n\nSynopsis: Note\n---\nProse."],
+	["they sit between paragraphs", "Prose.\n\n---\nmine: x\nPublish Stage: Note\n---\nProse."],
+	["they sit below a blank line", "\n---\nSynopsis: Note\nTags:\n  - a\n---\nProse."],
+])("refuses note properties when %s", (_rule, raw) => {
+	expect(() => reviewProse(raw)).toThrow("note properties");
+});
+
+it("reads unfinished properties below a blank line at once", () => {
+	expect(reviewProse("\n---\nTags:\n" + "  - a\n".repeat(2000) + "Prose.")).toContain("Prose.");
+});
+
+it.each([
+	"Date: 4 June 1912\nDear Tom, I am well.", "Place: Boston\n\n\tShe ran.", "Dear Tom,\n\nType: a letter\n\nYours",
+])("keeps a letter between two scene breaks (%s)", letter => {
+	const raw = "She opened it.\n\n---\n" + letter + "\n\n---\n\nHe folded it.";
+	expect(reviewProse(raw)).toBe(raw);
+});
+
+it("keeps a scene break above the first line of prose", () => {
+	expect(reviewProse("\n---\nShe ran: fast.\nHe fell.\n---\nEnding.")).toBe("---\nShe ran: fast.\nHe fell.\n---\nEnding.");
+});
+
+it.each(["*Move*", "**Cut**", "_Memo_", "* Memo", "*Memory*", "*Memo* she read.", "Memo", "- Memo", "- [ ] Memo", "[[Memo]]", "# Query", "# Memory", "# The Memo", "## Expand", "[Edit]", "--- Query ---"])("keeps the whole scene after a line that reads like a review header (%s)", async line => {
+	const raw = ["Opening.", "", line, "She ran: fast.", "", "The door slammed behind her."].join("\n");
+	const file = await buildReviewFile("Novel", [chapter], async () => raw);
+	expect(file.content).toContain(raw);
+});
+
+it.each([
+	["marks its sections", ["=== MEMO ===", "Note"]],
+	["has only a memo's heading", ["# Memo", "Note"]],
+	["has a memo's heading at any level", ["###### memo", "", "Note"]],
+	["has marks on a memo's heading", ["## **Memo:** ##", "Note"]],
+	["has a memo's heading in a quote", ["> ## Memo", "> Note"]],
+	["has a memo's heading in dashes", ["--- MEMO ---", "Note"]],
+	["has a memo's title in one star", ["*Memo*", "Note"]],
+	["has a memo's title in two stars", ["**MEMO**", "", "Note"]],
+	["has a memo's title in three stars", ["***memo***", "Note"]],
+	["has a memo's title with stars only before it", ["**MEMO", "Note"]],
+	["has a memo's title with other marks after it", ["- ***Memo ##", "Note"]],
+	["has a memo's title in spaced stars", ["* Memo *", "Note"]],
+	["has a memo's title with a colon", ["- **Memo:**", "Note"]],
+	["has a memo's title in stars in a quote", ["> **Memo**", "> Note"]],
+	["has a memo's heading in brackets", ["[Memo]", "Note"]],
+	["has fields under a plain header", ["## Edit", "", "Original: Note"]],
+	["names its reviewer first", ["Reviewer: June", "", "# Memo", "Note"]],
+	["has a divider under its reviewer", ["Reviewer: June", "---", "## Memo", "Note"]],
+	["has a divider over its fields", ["## Edit", "---", "Original: Note", "Revised: Note"]],
+	["has more details under its reviewer", ["Reviewer: June", "SceneId: x", "# Memo", "Note"]],
+	["has text over its fields", ["## Edit", "Note", "Original: Note"]],
+	["has text over its question", ["## Query", "Note", "Question: Note", "Answer: Note"]],
+	["has text over its strengths", ["## Memo", "Note", "Strengths: Note"]],
+	["names its reviewer under a header", ["## Memo", "Reviewer: June", "Note"]],
+	["has marks on its fields", ["## Edit", "", "**Original:** Note", "- **Revised**: Note"]],
+	["has a tag on its fields", ["## Edit", "<b>Original:</b> Note"]],
+	["closes a tag before its colon", ["## Edit", "<b>Why</b>: Note"]],
+	["has brackets on its fields", ["## Edit", "[Original]: Note"]],
+	["has text over a memo's body", ["## Memo", "Note", "Body: Note"]],
+	["has text over its notes", ["## Memo", "Note", "Notes: Note"]],
+	["has text under its reviewer", ["Reviewer: June", "Note", "## Memo", "Note"]],
+])("refuses a scene with an unfenced review that %s, never dropping the prose after it", async (_kind, lines) => {
+	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "", "Ending."].join("\n"))).rejects.toThrow("review block");
+});
+
+it("counts a fence that holds a line like a review header", async () => {
+	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", ticks, "# Memo", "Letter", ticks].join("\n"));
+	expect(file.omittedBlocks).toBe(1);
+});
+
+it.each([
+	["an HTML comment", ["A letter <!-- personal", "not for AI -->", "", " ~~~", "Letter", " ~~~"]],
+	["an Obsidian comment", ["A letter %%personal", "", "not for AI%%", "", "  " + ticks, "Letter".padStart(8), "  " + ticks]],
+	["a comment inside its list item", ["- Item %%personal", "  not for AI%%", "", "  ~~~", "  Letter", "  ~~~"]],
+	["a comment inside an HTML block", ["<div> <!-- a", "", "b -->", "", " ~~~", " Letter", " ~~~"]],
+])("removes an indented fence after %s of several lines", async (_kind, lines) => {
+	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "Ending."].join("\n"));
+	expect(file.content).toMatch(/Opening\.\n[^]*Ending\.\n/);
+	expect(file.content).not.toMatch(/Letter|personal/);
+	expect(file.omittedBlocks).toBe(1);
+});
+
+it("still asks about a fence that a comment may have moved out of its list item", async () => {
+	const lines = ["- Item %%a", "", "b%%", "", "  ~~~", "    ~~~", "  Letter", "  ~~~"];
+	await expect(buildReviewFile("Novel", [chapter], async () => lines.join("\n"))).rejects.toThrow("code fence");
+});
+
+// Every private part, in every place an author could put it: none may reach the file, whether the scene is refused or prepared.
+describe("private text", () => {
+	const inline = ["%%WORD%%", "%% WORD %%", "%%a\nWORD%%", "%%\nWORD\n%%", "%%a\n\nWORD\n%%", "<!-- WORD -->", "<!-- a\nWORD -->", "%%query: WORD%%"];
+	const blocks = [
+		"[//]: # (WORD)", "[//]: # \"WORD\"", "[//]: #\n\"WORD\"", "[//]: # (a\nWORD)", "[//]: # (WORD", "[comment]: <> (WORD)",
+		"---\nSynopsis: WORD\n---", "---\n# mine\nPlot secret: WORD\nPOV: x\n---",
+		"```\nWORD\n```", "~~~\na\n\nWORD\n~~~", "```editorialist-review\n=== MEMO ===\nWORD\n```",
+		"=== MEMO ===\nWORD", "# Memo\nWORD", "*Memo*\nWORD", "**MEMO**\n\nWORD", "***Memo***\na\nWORD", "**MEMO\nWORD", "### Memo ###\n\na\n\nWORD", "## Memo\nReviewer: June\nWORD", "Reviewer: June\n\n## Memo\nWORD", "## Edit\na\nOriginal: WORD", "*Cut*\n---\nTarget: WORD",
+		...REVIEW_SECTION_FIELDS.map((field) => "# Query\n\na\n\n" + field + ": WORD"),
+	];
+	const around: [string, (text: string) => string][] = [
+		["alone", (text) => text],
+		["after a line", (text) => "Prose.\n" + text],
+		["between lines", (text) => "Prose.\n" + text + "\nProse."],
+		["between paragraphs", (text) => "Prose.\n\n" + text + "\n\nProse."],
+		["below blank lines", (text) => "\n\n" + text + "\nProse."],
+		["in a quote", (text) => "> Prose.\n" + text.replace(/^/gm, "> ") + "\n\nProse."],
+		["in a quote in a quote", (text) => text.replace(/^/gm, "> > ")],
+		["in a list", (text) => "- Prose.\n- " + text.replace(/\n/g, "\n  ") + "\n- Prose."],
+		["in a numbered list", (text) => "1. " + text.replace(/\n/g, "\n   ")],
+		["indented", (text) => "Prose.\n\n" + text.replace(/^/gm, "  ")],
+		["with marked fields", (text) => text.replace(/^([A-Za-z ]+):/gm, "**$1:**")],
+		["with fields in a list", (text) => text.replace(/^([A-Za-z ]+:)/gm, "- _$1_")],
+	];
+	const beside: [string, (text: string) => string][] = [
+		["after prose", (text) => "Prose. " + text],
+		["in prose", (text) => "Prose. " + text + " Prose."],
+		["in tight prose", (text) => "Prose" + text + "prose."],
+		["in emphasis", (text) => "Prose *a* **" + text + "** _b_."],
+		["in half emphasis", (text) => "**Prose " + text + "** more."],
+		["after code", (text) => "Prose `a` " + text + " `b`."],
+		["next to a comment", (text) => "%%a%% " + text + " %%b%% Prose."],
+		["between percentages", (text) => "100%% sure. " + text + " and 50%% off."],
+		["between percentages on other lines", (text) => "100%% sure.\n" + text + "\nand 50%% off."],
+		["between marks in code", (text) => "Use `%%` " + text + " or `%%`."],
+	];
+	const cases = [
+		...[...inline, ...blocks].flatMap((text) => around.map(([place, put]) => [place, put(text)])),
+		...inline.flatMap((text) => beside.flatMap(([place, put]) => [[place, put(text)], ...around.map(([outer, wrap]) => [place + ", " + outer, wrap(put(text))])])),
+	];
+	it.each(cases)("stays out of the file %s: %j", (_place, raw) => {
+		let prose = "";
+		try { prose = reviewProse(raw!); } catch { return; }
+		expect(prose).not.toContain("WORD");
+	});
+
+	it("is left out of most scenes without refusing them", () => {
+		const plain = inline.flatMap((text) => [...around, ...beside.slice(0, 2)].map(([, put]) => put("She ran. " + text)));
+		for (const raw of plain) expect(() => reviewProse(raw)).not.toThrow();
+	});
 });

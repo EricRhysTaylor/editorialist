@@ -1,4 +1,6 @@
-import { noteContainsReviewBlock, REVIEW_BLOCK_FENCE, stripAllReviewBlocks } from "./ReviewBlockFormat";
+import { REVIEW_BLOCK_FENCE } from "./ReviewBlockFormat";
+import { holdsMemoHeading, holdsProperties, holdsReviewSection } from "./PrivateSections";
+import { UNCLOSED_COMMENT } from "./CommentCheck";
 import { removeCommentsAndFences, UNPAIRED_FENCE } from "./ProseScanner";
 import type { ReviewTemplateContext } from "./ReviewTemplate";
 
@@ -17,6 +19,17 @@ export interface ReviewFile {
 	context: ReviewTemplateContext;
 }
 
+const UNSURE_PROPERTIES = "Check the closing line of the note properties.";
+// A link that goes nowhere, whose title is a comment: [//]: # (a note). The title can start on the
+// next line, ends its line, and can run on to the end of the paragraph.
+const BREAK = String.raw`[ \t]*\n[ \t>]*`;
+const LINK_START = String.raw`(?:\[[^[\]\n]+\]:(?:${BREAK}|[ \t]*)(?:#|<#?>)|\[(?://|comment)\]:(?:${BREAK}|[ \t]*)[^\s"'(]\S*)(?:${BREAK}|[ \t]+)`;
+const linkTitle = (open: string, close: string): string =>
+	String.raw`${open}(?:.*|[^${open}${close}\n]*(?:\n(?![ \t]*\n)[^${open}${close}\n]*)+)${close}`;
+const LINK_TITLES = [linkTitle('"', '"'), linkTitle("'", "'"), linkTitle("\\(", "\\)")].join("|");
+const LINK_COMMENT = new RegExp(String.raw`^((?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])))*)[ \t]*${LINK_START}(?:${LINK_TITLES})[ \t]*$`, "gim");
+const OPEN_LINK_COMMENT = new RegExp(String.raw`${LINK_START}["'(]`, "i");
+
 export function reviewProse(raw: string): string {
 	return extractProse(raw, false).text;
 }
@@ -25,17 +38,20 @@ function extractProse(raw: string, passage: boolean) {
 	let omittedBlocks = 0;
 	let text = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 	if (!passage && /^---[ \t]*\n/.test(text)) {
-		const header = /^---[ \t]*\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\n|$)/m.exec(text);
-		if (!header) throw new Error("Check the closing line of the note properties.");
+		const header = /^---[ \t]*\n[\s\S]*?^---[ \t]*(?:\n|$)/m.exec(text);
+		// Obsidian does not end the properties at a line of dots, so what follows one may still be properties.
+		if (!header || /^\.\.\.[ \t]*$/m.test(header[0])) throw new Error(UNSURE_PROPERTIES);
 		text = text.slice(header[0].length);
 	}
 	// Remove private annotations before parsing review syntax. Never expand embeds.
 	text = removeCommentsAndFences(text, (block, language) => {
 		// Older reviews can also be wrapped in an unlabelled Markdown fence.
-		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !noteContainsReviewBlock(block)) omittedBlocks++;
-	}).replace(/!\[\[[^\]\n]*\]\]/g, "");
-	text = stripAllReviewBlocks(text).text;
-	if (/^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist|BatchId:)/im.test(text)) {
+		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !holdsReviewSection(block)) omittedBlocks++;
+	}).replace(/!\[\[[^\]\n]*\]\]/g, "").replace(LINK_COMMENT, "$1");
+	if (OPEN_LINK_COMMENT.test(text)) throw new Error(UNCLOSED_COMMENT);
+	if (holdsProperties(text)) throw new Error(UNSURE_PROPERTIES);
+	// Nothing marks where a review without a fence ends, so its text can't be told from the scene's.
+	if (holdsReviewSection(text) || holdsMemoHeading(text) || /^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist)/im.test(text)) {
 		throw new Error(UNPAIRED_FENCE);
 	}
 	return { text: text.replace(/\n{3,}/g, "\n\n").trim(), omittedBlocks };
