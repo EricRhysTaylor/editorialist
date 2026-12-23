@@ -1,6 +1,7 @@
 import { REVIEW_BLOCK_FENCE } from "./ReviewBlockFormat";
 import { normalizeReviewFieldKey, REVIEW_FIELD_PATTERN, REVIEW_METADATA_KEYS, REVIEW_SECTION_HEADER_PATTERN } from "./ReviewBlockGrammar";
-import { removeCommentsAndFences, UNPAIRED_FENCE, UNSURE_COMMENT } from "./ProseScanner";
+import { UNCLOSED_COMMENT } from "./CommentCheck";
+import { removeCommentsAndFences, UNPAIRED_FENCE } from "./ProseScanner";
 import type { ReviewTemplateContext } from "./ReviewTemplate";
 
 export interface ReviewSource {
@@ -22,14 +23,20 @@ const UNSURE_PROPERTIES = "Check the closing line of the note properties.";
 // Properties below a blank line: Obsidian shows them as text, but they are not prose.
 const LOW_PROPERTIES = /^(?:[ \t]*\n)+---[ \t]*\n[\w"'][^:\n]*:(?:[ \t][^\n]*)?\n(?:(?:[\w"'][^:\n]*:(?:[ \t][^\n]*)?|[ \t][^\n]*|-[ \t][^\n]*|#[^\n]*|)\n)*(?:---|\.\.\.)[ \t]*(?:\n|$)/;
 // A link that goes nowhere, whose title is a comment: [//]: # (a note).
-const LINK_COMMENT = /^((?:[ \t]*>)*)[ \t]*\[[^\]\n]+\]:[ \t]*(?:#|<>)[ \t]+(?=["'(])([^\n]*)$/gm;
-const LINK_TITLE = /^(?:"[^"]*"|'[^']*'|\(.*\))[ \t]*$/;
+// The title ends its line, and can run on to the end of the paragraph.
+const LINK_START = String.raw`^((?:[ \t]*>)*)[ \t]*\[[^\]\n]+\]:[ \t]*(?:#|<>)[ \t]+`;
+const linkTitle = (open: string, close: string): string =>
+	`${open}(?:.*|[^${open}${close}\\n]*(?:\\n(?![ \\t]*\\n)[^${open}${close}\\n]*)+)${close}`;
+const LINK_COMMENT = new RegExp(`${LINK_START}(?:${linkTitle('"', '"')}|${linkTitle("'", "'")}|${linkTitle("\\(", "\\)")})[ \\t]*$`, "gm");
+const OPEN_LINK_COMMENT = new RegExp(`${LINK_START}["'(]`, "m");
 // The fields a review writes under its section headers.
 const REVIEW_FIELDS = new Set(["after", "answer", "before", "body", "context", "id", "issues", "note", "notes", "original", "path", "question",
 	"recommendation", "revised", "scene", "sceneid", "strengths", "studioid", "suggestion", "target", "why"]);
 
 // The ones only a review has, wherever they are in a section.
-const SURE_FIELDS = new Set(["original", "revised", "sceneid", "target"]);
+const SURE_FIELDS = new Set(["answer", "issues", "original", "question", "recommendation", "revised", "sceneid", "strengths", "suggestion", "target"]);
+// The details that make every section under them a review's.
+const REVIEWER_FIELDS = new Set(["importedby", "reviewer", "reviewertype"]);
 
 /**
  * Whether `text` holds a review section. A header alone can be prose: a title
@@ -39,14 +46,16 @@ const SURE_FIELDS = new Set(["original", "revised", "sceneid", "target"]);
  */
 function holdsReviewSection(text: string): boolean {
 	const lines = text.split("\n").map((line) => line.trim()).filter((line) => /[\p{L}\p{N}]/u.test(line));
+	let reviewer = false;
 	let details = false;
 	let section = -1;
 	return lines.some((line, index) => {
 		if (REVIEW_SECTION_HEADER_PATTERN.test(line)) {
 			section = index;
-			return details || line.startsWith("==");
+			return reviewer || details || line.startsWith("==");
 		}
 		const field = normalizeReviewFieldKey(REVIEW_FIELD_PATTERN.exec(line)?.[1] ?? "");
+		reviewer ||= REVIEWER_FIELDS.has(field);
 		details = Boolean(field) && (details || REVIEW_METADATA_KEYS.has(field));
 		return section !== -1 && (SURE_FIELDS.has(field) || (section === index - 1 && REVIEW_FIELDS.has(field)));
 	});
@@ -71,10 +80,8 @@ function extractProse(raw: string, passage: boolean) {
 	text = removeCommentsAndFences(text, (block, language) => {
 		// Older reviews can also be wrapped in an unlabelled Markdown fence.
 		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !holdsReviewSection(block)) omittedBlocks++;
-	}).replace(/!\[\[[^\]\n]*\]\]/g, "").replace(LINK_COMMENT, (_line, quote: string, title: string) => {
-		if (!LINK_TITLE.test(title)) throw new Error(UNSURE_COMMENT);
-		return quote;
-	});
+	}).replace(/!\[\[[^\]\n]*\]\]/g, "").replace(LINK_COMMENT, "$1");
+	if (OPEN_LINK_COMMENT.test(text)) throw new Error(UNCLOSED_COMMENT);
 	// Nothing marks where a review without a fence ends, so its text can't be told from the scene's.
 	if (holdsReviewSection(text) || /^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist|BatchId:)/im.test(text)) {
 		throw new Error(UNPAIRED_FENCE);

@@ -145,7 +145,10 @@ it("keeps a passage out of the instructions once it could not be prepared", asyn
 	expect(step.instructions().passage).toBe("Quill");
 });
 
-it("keeps a refused passage out when an older preparation ends later", async () => {
+it.each([true, false])("goes by the newest preparation when an older one ends later (newest refused: %s)", async refused => {
+	const fenced = "Prose\n~~~\nQuill\n~~~";
+	const file = { drag: vi.fn(() => false), reveal: vi.fn(), dispose: vi.fn().mockResolvedValue(undefined) };
+	vi.mocked(createReviewAttachment).mockResolvedValue(file);
 	const root = document.body.createDiv();
 	const reads: ((note: string) => void)[] = [];
 	const step = new ReviewFileStep({
@@ -164,9 +167,10 @@ it("keeps a refused passage out when an older preparation ends later", async () 
 	choose("selection");
 	expect(step.instructions().passage).toBe("Quill");
 	prepare();
-	reads[1]!("Prose\n~~~\nQuill\n~~~");
-	await vi.waitFor(() => expect(root.textContent).toContain("Prepare for AI"));
-	reads[0]!("Quill prose");
+	reads[1]!(refused ? fenced : "Quill prose");
+	await vi.waitFor(() => expect(root.textContent).toContain(refused ? "Prepare for AI" : "Change"));
+	reads[0]!(refused ? "Quill prose" : fenced);
 	await new Promise(resolve => { window.setTimeout(resolve, 0); });
-	expect(step.instructions().passage).toBeUndefined();
+	step.clear();
+	expect(step.instructions().passage).toBe(refused ? undefined : "Quill");
 });

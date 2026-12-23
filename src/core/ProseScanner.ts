@@ -1,8 +1,6 @@
-import { commentsAreCertain, type Removed } from "./CommentCheck";
+import { checkComments, UNCLOSED_COMMENT, type Removed } from "./CommentCheck";
 
 export const UNPAIRED_FENCE = "Check the review block or code fence before preparing this scene.";
-const UNCLOSED_COMMENT = "Close the unfinished comment before preparing this scene.";
-export const UNSURE_COMMENT = "Editorialist can't tell where a private comment ends in this scene. Check its %% marks, then prepare it again.";
 
 const BLANK = /^[ \t]*$/;
 const NEVER = /(?!)/;
@@ -283,6 +281,6 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 		at = stop + 1;
 	}
 	if (fence) throw new Error(UNPAIRED_FENCE);
-	if (!commentsAreCertain(text, removed)) throw new Error(UNSURE_COMMENT);
+	checkComments(text, removed);
 	return out;
 }

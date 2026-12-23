@@ -1,3 +1,6 @@
+export const UNCLOSED_COMMENT = "Close the unfinished comment before preparing this scene.";
+const UNSURE_COMMENT = "Editorialist can't tell where a private comment ends in this scene. Check its %% marks, then prepare it again.";
+
 /** Text a scan leaves out: a comment, by its opening mark, or a whole block (a fence, or a quote read on its own). */
 export interface Removed { start: number; end: number; mark: "%%" | "<!--" | "block" }
 
@@ -19,8 +22,8 @@ const EMPHASIS = [/\*+/g, /==/g, /~~/g, /(?<!\w)_+|_+(?!\w)/g];
 const TABLE = /^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 const hasTable = (text: string): boolean => text.split("\n").some((line) => line.includes("|") && TABLE.test(line));
 
-/** Tells whether literal text that starts at or after `from`, read in order, runs over `index`. Call it with rising positions. */
-function literalReader(text: string, kinds: string[]): (from: number, index: number) => boolean {
+/** Finds where the literal text that runs over `index` ends, reading in order from `from`, or 0 when none does. Call it with rising positions. */
+function literalReader(text: string, kinds: string[]): (from: number, index: number) => number {
 	const literal = new RegExp(kinds.join("|"), "gi");
 	let next: { start: number; end: number } | null = { start: -1, end: 0 };
 	return (from, index) => {
@@ -30,13 +33,13 @@ function literalReader(text: string, kinds: string[]): (from: number, index: num
 				literal.lastIndex = at;
 				const found = literal.exec(text);
 				next = found && { start: found.index, end: found.index + found[0].length };
-				if (!next) return false;
+				if (!next) return 0;
 			}
-			if (next.start >= index) return false;
-			if (next.end > index) return true;
+			if (next.start >= index) return 0;
+			if (next.end > index) return next.end;
 			at = next.end;
 		}
-		return false;
+		return 0;
 	};
 }
 
@@ -50,7 +53,9 @@ function crossesMarkup(content: string, before: () => string): boolean {
 }
 
 /** Whether what sits between two comments looks like the comment, and they like the text around it. */
-function looksReversed(first: string, between: string, second: string): boolean {
+function looksReversed(before: string, first: string, between: string, second: string): boolean {
+	// "100%% sure" is a percentage.
+	if (/\d$/.test(before) && /^[^\p{L}\p{N}]/u.test(first)) return true;
 	return between.trim() === between && ((!first && !second) || (/\s$/.test(first) && /^\s/.test(second)));
 }
 
@@ -67,11 +72,15 @@ function keptBefore(text: string, removed: Removed[], index: number): string {
 }
 
 /**
- * Whether Markdown surely reads the comments in `text` as the scan did. `removed`
+ * Stops unless Markdown surely reads the comments in `text` as the scan did. `removed`
  * holds what the scan left out, in order. Obsidian's reading view and its editor
  * differ on some comments, so both readings must agree with the scan.
  */
-export function commentsAreCertain(text: string, removed: Removed[]): boolean {
+export function checkComments(text: string, removed: Removed[]): void {
+	if (removed.length && !commentsAreCertain(text, removed)) throw new Error(UNSURE_COMMENT);
+}
+
+function commentsAreCertain(text: string, removed: Removed[]): boolean {
 	// Blocks end a paragraph.
 	let flat = "";
 	for (const item of removed) if (item.mark === "block") flat += text.slice(flat.length, item.start) + "\n".repeat(item.end - item.start);
@@ -87,8 +96,11 @@ export function commentsAreCertain(text: string, removed: Removed[]): boolean {
 	};
 	let previous = -1;
 	for (const [index, item] of removed.entries()) {
-		if (item.mark !== "block" && literalOutside(from, item.start)) return false;
-		from = item.end;
+		const literalEnd = item.mark === "block" ? 0 : item.start < from ? from : literalOutside(from, item.start);
+		if (literalEnd && item.mark === "%%") return false;
+		// An HTML comment that only starts in literal text has no end of its own.
+		if (literalEnd && literalEnd < item.end) throw new Error(UNCLOSED_COMMENT);
+		from = Math.max(item.end, literalEnd);
 		if (item.mark === "block") previous = -1;
 		if (item.mark !== "%%") continue;
 		const content = text.slice(item.start + 2, item.end - 2);
@@ -97,7 +109,7 @@ export function commentsAreCertain(text: string, removed: Removed[]): boolean {
 		const last = removed[previous];
 		const between = last ? text.slice(last.end, item.start) : "";
 		if (last && between.trim() && !between.includes("\n")) {
-			if (looksReversed(text.slice(last.start + 2, last.end - 2), between, content)) return false;
+			if (looksReversed(text.slice(0, last.start).slice(-1), text.slice(last.start + 2, last.end - 2), between, content)) return false;
 			if (!isCertain(previous) || !isCertain(index)) return false;
 		}
 		previous = index;

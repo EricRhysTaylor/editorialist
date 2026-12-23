@@ -242,6 +242,9 @@ it.each([
 	["emphasis over two lines", ["Prose **bold", "50%%** %% Note %% **50%%** z"]],
 	["a table without outer marks", ["a | b | c", "---|---|---", "50%% x | y %% Note %% z | 50%%"]],
 	["a percentage", ["100%% sure. %%Note%% and 50%% off."]],
+	["a percentage, with a spaced comment", ["100%% sure. %% Note %% and 50%% off."]],
+	["a percentage, over two lines", ["100%% sure. %% Note %% and", "only 50%% off."]],
+	["a code span with an HTML comment", ["Use \x60<!-- a --> %%b%%\x60 here."]],
 	["a percentage in another paragraph", ["100%% sure.", "", "%%Note%%", "", "And 50%% off."]],
 	["a percentage before a comment of several lines", ["100%% sure.", "", "%%", "Note", "%%", "", "And 50%% off."]],
 	["a link title", ["[//]: # (50%%)", "", "%%Note%%", "", "[//]: # (50%%)"]],
@@ -252,7 +255,8 @@ it.each([
 	await expect(buildReviewFile("Novel", [chapter], read, "Note")).rejects.toThrow(UNSURE);
 });
 
-it.each(["She ran. %%note", "She ran. <!-- note", "%%\nnote\n\nShe ran.", "She ran. %%one%% He fell. %%two"])("says so when a comment is never closed (%s)", async raw => {
+it.each(["She ran. %%note", "She ran. <!-- note", "%%\nnote\n\nShe ran.", "She ran. %%one%% He fell. %%two",
+	"[//]: # (note\n\nShe ran (fast).", "[//]: # (note) more\nShe ran (fast).", "Use \x60<!--\x60 here. She ran. <!-- note -->"])("says so when a comment is never closed (%s)", async raw => {
 	await expect(buildReviewFile("Novel", [chapter], async () => raw)).rejects.toThrow("Close the unfinished comment before preparing this scene.");
 });
 
@@ -268,6 +272,8 @@ it.each([
 	["- One %%a%%\n- Two %%b\nc%%\n- Three", "- One \n- Two \n- Three"],
 	["She ran. <!-- 50%% --> He fell. %%note%%", "She ran.  He fell."],
 	["100% sure, 50% off.", "100% sure, 50% off."],
+	["In 1912%%check%% she ran. %%note%% The end.", "In 1912 she ran.  The end."],
+	["Use \x60a <!-- b --> c\x60 and \x60d\x60. She ran. %%note%%", "Use \x60a  c\x60 and \x60d\x60. She ran."],
 	["She ran. %%cut | keep?%% He fell. %%and this%% The end.", "She ran.  He fell.  The end."],
 	["She ran. %%* a [x] b]%% He *fell*. %%and this%% The end.", "She ran.  He *fell*.  The end."],
 ])("still prepares ordinary comments (%s)", (raw, prose) => {
@@ -276,7 +282,8 @@ it.each([
 
 it("leaves out a comment written as a link that goes nowhere", () => {
 	expect(reviewProse("Prose.\n\n[//]: # (Note)\n\n> [comment]: # \"Note\"\n\n[1]: http://a.b\n[2]: #part\n\nEnding.")).toBe("Prose.\n\n>\n\n[1]: http://a.b\n[2]: #part\n\nEnding.");
-	expect(() => reviewProse("Prose.\n\n[//]: # (Note\nNote)\n\nEnding.")).toThrow(UNSURE);
+	expect(reviewProse("Prose.\n\n[//]: # (Note\nNote)\n\nEnding (soon).")).toBe("Prose.\n\nEnding (soon).");
+	expect(reviewProse("Prose.\n\n[//]: # \"She said \"no\" here\"\n\nEnding.")).toBe("Prose.\n\nEnding.");
 });
 
 it.each([
@@ -308,6 +315,9 @@ it.each([
 	["has a divider over its fields", ["## Edit", "---", "Original: Note", "Revised: Note"]],
 	["has more details under its reviewer", ["Reviewer: June", "SceneId: x", "# Memo", "Note"]],
 	["has text over its fields", ["## Edit", "Note", "Original: Note"]],
+	["has text over its question", ["## Query", "Note", "Question: Note", "Answer: Note"]],
+	["has text over its strengths", ["## Memo", "Note", "Strengths: Note"]],
+	["has text under its reviewer", ["Reviewer: June", "Note", "## Memo", "Note"]],
 ])("refuses a scene with an unfenced review that %s, never dropping the prose after it", async (_kind, lines) => {
 	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "", "Ending."].join("\n"))).rejects.toThrow("review block");
 });
