@@ -156,9 +156,14 @@ function linesAgree(text: string, removed: Removed[]): boolean {
 			continue;
 		}
 		if (!block) {
-			for (const found of line.matchAll(/<!--.*?-->|%%(.*?)%%/g)) {
-				const start = at + found.index + 2;
-				if (found[1] !== undefined && !isRemoved(start, start + found[1].length)) return false;
+			const opener = /%%|<!--/g;
+			for (let found = opener.exec(line); found; found = opener.exec(line)) {
+				const start = opener.lastIndex;
+				const mark = found[0] === "%%" ? "%%" : "-->";
+				const end = line.indexOf(mark, start);
+				if (end === -1) continue;
+				if (mark === "%%" && !isRemoved(at + start, at + end)) return false;
+				opener.lastIndex = end + mark.length;
 			}
 		}
 		at = stop + 1;
