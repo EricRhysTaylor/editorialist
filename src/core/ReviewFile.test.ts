@@ -255,6 +255,10 @@ it.each([
 	["a percentage with a space, over two lines", ["100 %% sure. %% Note %% and", "only 50 %% off."]],
 	["a percentage with a space, in another paragraph", ["100 %% sure. %% Note %% She ran.", "", "And 50 %% off."]],
 	["a percentage with a space, and two comments", ["100 %% sure. %% Note %% and %% Note %% then 50 %% off."]],
+	["a percentage with a nonbreaking space", ["100\u00a0%% sure. %% Note %% and 50\u202f%% off."]],
+	["a percentage with a wide space", ["100" + " ".repeat(30) + "%% sure. %% Note %% and 50" + "\u2003".repeat(30) + "%% off."]],
+	["a percentage in brackets", ["(100) %% sure. %% Note %% and (50) %% off."]],
+	["a percentage in a tag", ["<b>100</b> %% sure. %% Note %% and <b>50</b> %% off."]],
 	["a percentage in emphasis", ["**100** %% sure. %% Note %% and **50** %% off."]],
 ])("asks the author to check a comment when the scene also has its marks in %s", async (_place, lines) => {
 	const read = async () => ["Opening.", ...lines, "Ending."].join("\n");
@@ -266,7 +270,8 @@ it.each(["She ran. %%note", "She ran. <!-- note", "%%\nnote\n\nShe ran.", "She r
 	"[//]: # (note\n\nShe ran (fast).", "[//]: # (note) more\nShe ran (fast).", "Use \x60<!--\x60 here. She ran. <!-- note -->",
 	"She ran. <!--> He fell. <!-- note --> The end.", "She ran. <!---> He fell. <!-- note --> The end.", "<!-->\nShe ran.\n<!-- note -->",
 	"She ran.\n[//]: # (He fell.)\nThe end.", "> She ran.\n[//]: # (He fell.)", "- She ran.\n  [//]: # (He fell.)", "She ran.\n[1]: #a\n[//]: # (He fell.)",
-	"She ran.\n[//]: #\n\"He fell.\"", "[//]: #\n(note) more"])("says so when a comment is never closed (%s)", async raw => {
+	"She ran.\n[//]: #\n\"He fell.\"", "She ran.\n2. [//]: # (He fell.)", "She ran.\n1986. He fell.\n1987. [//]: # (The end.)", "- She ran.\n  2. [//]: # (He fell.)",
+	"She ran.\n    - [//]: # (He fell.)", "She ran.\n    # He fell.\n[//]: # (The end.)", "She ran.\n\n===\n[//]: # (He fell.)", "- > She ran.\n  > [//]: # (He fell.)", "She ran.\n*\n[//]: # (He fell.)", "[//]: #\n(note) more"])("says so when a comment is never closed (%s)", async raw => {
 	await expect(buildReviewFile("Novel", [chapter], async () => raw)).rejects.toThrow("Close the unfinished comment before preparing this scene.");
 });
 
@@ -312,6 +317,10 @@ it.each([
 	["She ran.\n\n***\n[//]: # (Note)\nHe fell.", "She ran.\n\n***\n\nHe fell."],
 	["She ran.\n> [//]: # (Note)", "She ran.\n>"],
 	["- She ran.\n- [//]: # (Note)", "- She ran.\n-"],
+	["1. She ran.\n2. [//]: # (Note)\n3. He fell.", "1. She ran.\n2.\n3. He fell."],
+	["She ran.\n\n2. [//]: # (Note)", "She ran.\n\n2."],
+	["She ran.\n1. [//]: # (Note)", "She ran.\n1."],
+	["- She ran.\n\t- [//]: # (Note)", "- She ran.\n\t-"],
 	["She ran.\n\n[1]: http://a.b\n[//]: # (Note)\n[//]: # (Note)\n\nHe fell.", "She ran.\n\n[1]: http://a.b\n\nHe fell."],
 	["%%note%%\n[//]: # (Note)\nShe ran.", "She ran."],
 	["[//]: # (Note\nNote)\n[//]: # (Note)\nShe ran.", "She ran."],
@@ -393,6 +402,14 @@ it.each([
 	["has brackets on its fields", ["## Edit", "[Original]: Note"]],
 	["has a remark after its field", ["## Edit", "**Original** (line 4): Note", "Revised [short]: Note"]],
 	["numbers its fields", ["## Edit", "Original 1: Note"]],
+	["has a line number after its fields", ["## Edit", "Original, line 4: Note", "Revised, line 4: Note"]],
+	["has a remark after a dash", ["## Edit", "Original — draft: Note", "Revised — draft: Note"]],
+	["has two remarks after its field", ["## Edit", "Original (line 4) [short]: Note"]],
+	["has a time after its field", ["## Edit", "Original 4:12: Note"]],
+	["has something before its field", ["## Edit", "Line 4 — Original: Note"]],
+	["has only a reason, with a remark", ["## Cut", "Why, line 4: Note"]],
+	["has a label before its reason", ["## Cut", "Line 4 — Why: Note"]],
+	["has only a place, with a remark", ["## Move", "(a) Before — draft: Note"]],
 	["has its fields in a numbered list", ["## Edit", "1. Original: Note"]],
 	["has its fields in tasks", ["## Edit", "- [x] Original: Note"]],
 	["names two fields at once", ["## Query", "Question/Answer: Note"]],

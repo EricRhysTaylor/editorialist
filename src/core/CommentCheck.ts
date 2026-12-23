@@ -57,13 +57,14 @@ function looksReversed(first: string, between: string, second: string): boolean 
 	return between.trim() === between && ((!first && !second) || (/\s$/.test(first) && /^\s/.test(second)));
 }
 
-/** Whether a comment's marks could be the signs of two percentages: one after a number, one that a number ends at. Emphasis can sit between. */
+/** Whether a comment's marks could be the signs of two percentages: one after a number, one that a number ends at. Other marks can sit between. */
+const NUMBER_BEFORE = /\p{N}(?:[^\S\n]|[*_~=)\]"'”’\p{Cf}]|&nbsp;|<\/?[a-z][^<>\n]*>)*$/iu;
 function afterNumber(text: string, start: number, content: string): boolean {
-	return /^[^\p{L}\p{N}]/u.test(content) && /\d[ \t*_~=]*$/.test(text.slice(Math.max(0, start - 20), start));
+	return /^[^\p{L}\p{N}]/u.test(content) && NUMBER_BEFORE.test(text.slice(Math.max(0, start - 200), start));
 }
 function endsInNumber(content: string): boolean {
 	// "see chapter 12" sits tight in its marks, so they are a comment's own.
-	return /\d[ \t*_~=]*$/.test(content.slice(-20)) && !(/^[\p{L}\p{N}]/u.test(content) && /\d$/.test(content));
+	return NUMBER_BEFORE.test(content.slice(-200)) && !(/^[\p{L}\p{N}]/u.test(content) && /\d$/.test(content));
 }
 /** Whether a comment is a paragraph of its own, which is read right whatever came before it. */
 function isAlone(text: string, item: Removed): boolean {

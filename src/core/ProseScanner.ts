@@ -93,14 +93,14 @@ function commentOpeners(text: string): (from: number) => CommentOpener | null {
  * Removes comments and fenced blocks in one pass, so neither can change how the
  * other is read: a comment inside a fence is code, and a fence inside a comment
  * is part of the comment. Fences are measured from their list item, as Markdown
- * does, and a quote with a fence in it is read as a text of its own. Where the pass cannot tell what a fence belongs to, it stops.
+ * does, and a quote with a fence in it is read as a text of its own. `onComment` gets each comment and where it was in the text that is left. Where the pass cannot tell what a fence belongs to, it stops.
  */
-export function removeCommentsAndFences(text: string, onFence: (block: string, language: string) => void, onComment: (comment: string) => void): string {
+export function removeCommentsAndFences(text: string, onFence: (block: string, language: string) => void, onComment: (comment: string, at: number) => void): string {
 	return scan(text, onFence, onComment, null);
 }
 
 /** `quote` holds each line's place in the quote being read, by where the line starts in `text`. */
-function scan(text: string, onFence: (block: string, language: string) => void, onComment: (comment: string) => void, quote: Map<number, QuotedLine> | null): string {
+function scan(text: string, onFence: (block: string, language: string) => void, onComment: (comment: string, at: number) => void, quote: Map<number, QuotedLine> | null): string {
 	const placeOf = (start: number): QuotedLine => quote?.get(start) ?? UNQUOTED;
 	const lineEnd = (from: number): number => { const end = text.indexOf("\n", from); return end === -1 ? text.length : end; };
 	let out = "";
@@ -175,7 +175,8 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 			}
 			const quoted = lines.join("\n");
 			if (FENCE_IN_COMMENT.test("\n" + quoted)) {
-				out += scan(quoted, onFence, onComment, places);
+				const kept = out.length;
+				out += scan(quoted, onFence, (comment, place) => onComment(comment, kept + place), places);
 				removed.push({ start: at, end: quoteEnd, mark: "block" });
 				items = [];
 				before = "maybe";
@@ -241,7 +242,6 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 			const close = found + closing.length;
 			const comment = text.slice(open.index, close);
 			removed.push({ start: open.index, end: close, mark: open.mark });
-			onComment(comment);
 			if (comment.includes("\n")) {
 				stop = lineEnd(close);
 				const lines = text.slice(lineEnd(open.index) + 1, stop).split("\n");
@@ -277,6 +277,7 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 				}
 			}
 			out += text.slice(from, open.index);
+			onComment(comment, out.length);
 			from = close;
 		}
 		out += text.slice(from, stop) + "\n";

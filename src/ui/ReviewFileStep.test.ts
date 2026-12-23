@@ -145,6 +145,10 @@ it.each([
 	["Quill <!-- x --> prose.\n~~~\ny\n~~~\nEnd.", "Quill  prose.\n\nEnd."],
 	["Quill %%query: Too long?%% prose. %%x%%", "%%query: Too long?%%Quill  prose."],
 	["%%query: Too long?%%", "%%query: Too long?%%"],
+	["Quill\n\n[//]: # (%%query: x?%%)\n\nprose.", "Quill\n\nprose."],
+	["Quill\n\n[//]: # (x) %%query: x?%%\n\nprose.", "Quill\n\nprose."],
+	["%%query: Too long?%%\n\n> [//]: # \"x %%query: x?%%\"\n\nQuill ![[a]] %%query: Too short?%% prose.", "%%query: Too long?%%%%query: Too short?%%>\n\nQuill   prose."],
+	["Quill <!-- %%query: x?%% --> prose.", "Quill  prose."],
 	["Quill %%x", undefined],
 	["y%% Quill", undefined],
 ])("copies the text and the author's questions of a passage (%s)", async (selectedText, copied) => {
@@ -155,11 +159,11 @@ it.each([
 	expect((await step.instructions()).passage).toBe(copied);
 });
 
-it("copies no question that the note holds in something else", async () => {
+it.each(["Opening.\n~~~\nTEXT\n~~~\nEnding.", "Opening.\n\n[//]: # (TEXT)\n\nEnding.", "Opening. <!-- TEXT --> Ending."])("copies no question that the note holds in something else (%s)", async note => {
 	const selectedText = "%%query: Too long?%%";
 	const step = new ReviewFileStep({
 		sources: [{ title: "A", path: "A.md", note: "A" }], currentPath: "A.md", selectedText,
-		scope: "book", read: async () => "Opening.\n~~~\n" + selectedText + "\n~~~\nEnding.",
+		scope: "book", read: async () => note.replace("TEXT", selectedText),
 	}, "Novel", "scene");
 	expect((await step.instructions()).passage).toBeUndefined();
 });

@@ -39,30 +39,98 @@ const MARKS = String.raw`(?:[ \t]*(?:>|[-+*](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)))
 const LINK_COMMENT = new RegExp(String.raw`^(${MARKS})[ \t]*${LINK_START}(?:[ \t]+(?:${LINK_TITLES})|${BREAK}(?:${NEXT_TITLES}))[ \t]*$`, "gim");
 const OPEN_LINK_COMMENT = new RegExp(String.raw`${LINK_START}(?:[ \t]+|${BREAK}(?!(?:${NEXT_QUOTE})[ \t]*\S))["'(]`, "i");
 const LINE_MARKS = new RegExp("^" + MARKS);
-// Lines that a paragraph can't go on from: a heading, the line under one, and a scene break.
-const NO_PARAGRAPH = /^[ \t]*(?:#{1,6}(?:[ \t].*)?|=+|-+|([-*_])(?:[ \t]*\1){2,})[ \t]*$/;
-const LINK = /^[ \t]*\[(?!\^)[^[\]\n]+\]:[ \t]*\S/;
-const depthOf = (marks: string): number => marks.split(">").length;
+const LIST_MARK = /^(?:[-+*]|(\d{1,9})[.)])(?:[ \t]+|$)/;
+const HEADING_OR_BREAK = /^(?:#{1,6}(?:[ \t].*)?|([-*_])(?:[ \t]*\1){2,})[ \t]*$/;
+const LINK = /^\[(?!\^)[^[\]\n]+\]:[ \t]*\S/;
+const widthOf = (space: string): number => space.replace(/\t/g, "    ").length;
 
 /**
- * Whether the line that starts at `at`, after `marks`, goes on with a paragraph. A link can't start there, so
- * Obsidian shows the line as text. `linkEnd` is where the last link comment that did start a block ends.
+ * Whether the line that starts at `at` goes on with a paragraph. A link can't start there, so Obsidian shows
+ * the line as text. The lines are read from the last blank line on, or from `linkEnd`, where the last link
+ * comment that did start a block ends.
  */
-function isInParagraph(text: string, at: number, marks: string, linkEnd: number): boolean {
-	if (/[^>\s]/.test(marks)) return false;
-	for (let end = at - 1; end >= 0 && end !== linkEnd;) {
-		const start = text.lastIndexOf("\n", end - 1) + 1;
-		const line = text.slice(start, end);
-		const before = LINE_MARKS.exec(line)![0];
-		const rest = line.slice(before.length);
-		if (!rest.trim() || depthOf(before) < depthOf(marks) || NO_PARAGRAPH.test(rest)) return false;
-		// One link can follow another, so what counts is the line before them.
-		if (!LINK.test(rest)) return true;
-		if (/[^>\s]/.test(before)) return false;
-		end = start - 1;
+function isInParagraph(text: string, at: number, linkEnd: number): boolean {
+	let from = at;
+	while (from > 0 && from - 1 !== linkEnd) {
+		const start = text.lastIndexOf("\n", from - 2) + 1;
+		if (!text.slice(start, from).trim()) break;
+		from = start;
 	}
-	return false;
+	const end = text.indexOf("\n", at);
+	const lines = text.slice(from, end === -1 ? text.length : end).split("\n");
+	let open = false;
+	let depth = 0;
+	// The column that the text of the list item, or of the first line, starts at.
+	let column = 0;
+	let inList = false;
+	for (const [index, line] of lines.entries()) {
+		const marks = LINE_MARKS.exec(line)![0];
+		const quote = /^(?:[ \t]*>)*/.exec(line)![0];
+		const body = line.slice(quote.length).replace(quote ? /^ / : /^/, "");
+		const indent = widthOf(/^[ \t]*/.exec(body)![0]);
+		const content = body.trimStart();
+		const deeper = marks.split(">").length - 1;
+		if (index === 0) column = indent > 3 ? indent : 0;
+		if (deeper > depth && open) {
+			// Four spaces in, a quote mark after a paragraph is text too.
+			if (quote && widthOf(/^[ \t]*/.exec(line)![0]) - column > 3) {
+				if (index === lines.length - 1) return true;
+				continue;
+			}
+			open = false;
+			if (quote) {
+				inList = false;
+				column = indent > 3 ? indent : 0;
+			}
+		}
+		// A line with fewer quote marks can still go on with the quote's paragraph.
+		const lazy: boolean = open && (deeper < depth || indent < column);
+		if (!open || deeper > depth) depth = deeper;
+		// Four spaces in from where a block could start, a line after a paragraph goes on with it.
+		const far = open && indent - (indent < column ? 0 : column) > 3;
+		const mark = HEADING_OR_BREAK.test(content) ? null : LIST_MARK.exec(content);
+		const item = mark && (!open || (!far && content.length > mark[0].length
+			&& (mark[1] === undefined || Number(mark[1]) === 1 || (inList && indent < column))));
+		if (item) {
+			open = false;
+			inList = true;
+			column = indent + widthOf(mark[0]);
+		}
+		if (index === lines.length - 1) return open;
+		const rest = item ? line.slice(marks.length).trim() : content;
+		if (!open && !item && indent < column) {
+			column = 0;
+			inList = false;
+		}
+		if (!rest) open = false;
+		else if (far) continue;
+		else if (HEADING_OR_BREAK.test(rest)) open = false;
+		// A line under a paragraph makes it a heading. On its own, or under a list item, it is text.
+		else if (/^(?:=+|-+)[ \t]*$/.test(rest)) open = !open || lazy;
+		else if (!LINK.test(rest)) open = true;
+	}
+	return open;
 }
+
+/** Takes what `pattern` finds out of `text`, and drops the questions in it. `questions` holds where each one was. */
+function cut(text: string, pattern: RegExp, questions: Question[], keep: (match: string, marks: string, at: number) => string): string {
+	const cuts: { at: number; end: number; length: number }[] = [];
+	const left = text.replace(pattern, (match: string, ...rest: unknown[]) => {
+		const at = rest.find((each) => typeof each === "number")!;
+		const kept = keep(match, typeof rest[0] === "string" ? rest[0] : "", at);
+		cuts.push({ at, end: at + match.length, length: match.length - kept.length });
+		return kept;
+	});
+	for (const question of questions) {
+		const { at } = question;
+		if (cuts.some((each) => each.at < at && at <= each.end)) question.at = -1;
+		else for (const each of cuts) if (each.end <= at) question.at -= each.length;
+	}
+	return left;
+}
+
+/** An author's question to the reviewer, and where it was in the text. */
+interface Question { text: string; at: number }
 
 export function reviewProse(raw: string): string {
 	return extractProse(raw, false).text;
@@ -70,7 +138,7 @@ export function reviewProse(raw: string): string {
 
 function extractProse(raw: string, passage: boolean) {
 	let omittedBlocks = 0;
-	const comments: string[] = [];
+	const questions: Question[] = [];
 	let afterHeader = false;
 	let text = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 	if (!passage && /^---[ \t]*\n/.test(text)) {
@@ -84,12 +152,16 @@ function extractProse(raw: string, passage: boolean) {
 	text = removeCommentsAndFences(text, (block, language) => {
 		// Older reviews can also be wrapped in an unlabelled Markdown fence.
 		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !holdsReviewSection(block)) omittedBlocks++;
-	}, (comment) => comments.push(comment)).replace(/!\[\[[^\]\n]*\]\]/g, "");
+	}, (comment, at) => {
+		if (comment.startsWith("%%") && noteHasAuthorQueryMarker(comment)) questions.push({ text: comment, at });
+	});
+	text = cut(text, /!\[\[[^\]\n]*\]\]/g, questions, () => "");
 	let linkEnd = -1;
-	text = text.replace(LINK_COMMENT, (comment: string, marks: string, at: number) => {
+	const whole = text;
+	text = cut(whole, LINK_COMMENT, questions, (match, marks, at) => {
 		// Obsidian shows this line, but it is written as a comment. Only the author knows which it is.
-		if (isInParagraph(text, at, marks, linkEnd)) throw new Error(UNCLOSED_COMMENT);
-		linkEnd = at + comment.length;
+		if (isInParagraph(whole, at, linkEnd)) throw new Error(UNCLOSED_COMMENT);
+		linkEnd = at + match.length;
 		return marks;
 	});
 	if (OPEN_LINK_COMMENT.test(text)) throw new Error(UNCLOSED_COMMENT);
@@ -98,7 +170,7 @@ function extractProse(raw: string, passage: boolean) {
 	if (holdsReviewSection(text) || holdsMemoHeading(text) || /^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist)/im.test(text)) {
 		throw new Error(UNPAIRED_FENCE);
 	}
-	return { text: text.replace(/\n{3,}/g, "\n\n").trim(), omittedBlocks, comments };
+	return { text: text.replace(/\n{3,}/g, "\n\n").trim(), omittedBlocks, questions: questions.filter(({ at }) => at !== -1).map((question) => question.text) };
 }
 
 /** The text of `selection`, checked against the whole `note` it was selected in. */
@@ -108,15 +180,15 @@ function extractPassage(note: string, selection: string) {
 	const part = extractProse(selection, true);
 	// Reject selections inside private sections that lack their own delimiters.
 	if (!clean.text.includes(part.text)) throw new Error(NOT_IN_TEXT);
-	return { ...part, noteComments: clean.comments };
+	return { ...part, noteQuestions: clean.questions };
 }
 
 /** The selected passage as the copied instructions can hold it: its text as in a prepared file, and the author's questions to the reviewer. */
 export function reviewPassage(title: string, note: string, selection: string): { text: string; omittedBlocks: number } {
 	try {
 		const part = extractPassage(note, selection);
-		const questions = part.comments.filter(comment => comment.startsWith("%%") && noteHasAuthorQueryMarker(comment));
-		if (!questions.every(question => part.noteComments.includes(question))) throw new Error(NOT_IN_TEXT);
+		const { questions } = part;
+		if (!questions.every(question => part.noteQuestions.includes(question))) throw new Error(NOT_IN_TEXT);
 		if (!part.text && !questions.length) throw new Error(NO_TEXT);
 		return { text: questions.join("") + part.text, omittedBlocks: part.omittedBlocks };
 	} catch (error) {
