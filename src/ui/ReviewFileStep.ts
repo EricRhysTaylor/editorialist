@@ -157,10 +157,12 @@ export class ReviewFileStep {
 		this.draw(root);
 		try {
 			const selection = this.mode === "selection" ? this.input.selectedText : undefined;
-			if (selection !== undefined) this.refused = true;
-			const result = await buildReviewFile(this.book, sources, source => this.input.read(source), selection);
-			if (selection !== undefined) this.refused = false;
+			const result = await buildReviewFile(this.book, sources, source => this.input.read(source), selection).catch((error: unknown) => {
+				if (selection !== undefined) this.refused = true;
+				throw error;
+			});
 			if (version !== this.generation || this.input.signal?.aborted) return;
+			if (selection !== undefined) this.refused = false;
 			const file = await createReviewAttachment(result, root.ownerDocument.win);
 			if (version !== this.generation || this.input.signal?.aborted) {
 				await file.dispose();

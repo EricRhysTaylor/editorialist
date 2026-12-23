@@ -239,6 +239,8 @@ it.each([
 	["emphasis", ["Prose **50%%** %%Note%% **50%%** z"]],
 	["a highlight", ["Prose ==50%%== %%Note%% ==50%%== z"]],
 	["a table", ["| a | b | c |", "|---|---|---|", "| 50%% | %%Note%% | 50%% |"]],
+	["emphasis over two lines", ["Prose **bold", "50%%** %% Note %% **50%%** z"]],
+	["a table without outer marks", ["a | b | c", "---|---|---", "50%% x | y %% Note %% z | 50%%"]],
 	["a percentage", ["100%% sure. %%Note%% and 50%% off."]],
 	["a percentage in another paragraph", ["100%% sure.", "", "%%Note%%", "", "And 50%% off."]],
 	["a percentage before a comment of several lines", ["100%% sure.", "", "%%", "Note", "%%", "", "And 50%% off."]],
@@ -262,6 +264,8 @@ it.each([
 	["- One %%a%%\n- Two %%b\nc%%\n- Three", "- One \n- Two \n- Three"],
 	["She ran. <!-- 50%% --> He fell. %%note%%", "She ran.  He fell."],
 	["100% sure, 50% off.", "100% sure, 50% off."],
+	["She ran. %%cut | keep?%% He fell. %%and this%% The end.", "She ran.  He fell.  The end."],
+	["She ran. %%* a [x] b] _c%% He *fell*. %%and this%% The end.", "She ran.  He *fell*.  The end."],
 ])("still prepares ordinary comments (%s)", (raw, prose) => {
 	expect(reviewProse(raw)).toBe(prose);
 });
@@ -278,6 +282,10 @@ it.each([
 	expect(() => reviewProse(raw)).toThrow("note properties");
 });
 
+it("reads unfinished properties below a blank line at once", () => {
+	expect(reviewProse("\n---\nTags:\n" + "  - a\n".repeat(2000) + "Prose.")).toContain("Prose.");
+});
+
 it("keeps a scene break above the first line of prose", () => {
 	expect(reviewProse("\n---\nShe ran: fast.\nHe fell.\n---\nEnding.")).toBe("---\nShe ran: fast.\nHe fell.\n---\nEnding.");
 });
@@ -292,6 +300,10 @@ it.each([
 	["marks its sections", ["=== MEMO ===", "Note"]],
 	["has fields under a plain header", ["## Edit", "", "Original: Note"]],
 	["names its reviewer first", ["Reviewer: June", "", "# Memo", "Note"]],
+	["has a divider under its reviewer", ["Reviewer: June", "---", "## Memo", "Note"]],
+	["has a divider over its fields", ["## Edit", "---", "Original: Note", "Revised: Note"]],
+	["has more details under its reviewer", ["Reviewer: June", "SceneId: x", "# Memo", "Note"]],
+	["has text over its fields", ["## Edit", "Note", "Original: Note"]],
 ])("refuses a scene with an unfenced review that %s, never dropping the prose after it", async (_kind, lines) => {
 	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "", "Ending."].join("\n"))).rejects.toThrow("review block");
 });

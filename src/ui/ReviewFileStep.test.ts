@@ -144,3 +144,29 @@ it("keeps a passage out of the instructions once it could not be prepared", asyn
 	step.clear();
 	expect(step.instructions().passage).toBe("Quill");
 });
+
+it("keeps a refused passage out when an older preparation ends later", async () => {
+	const root = document.body.createDiv();
+	const reads: ((note: string) => void)[] = [];
+	const step = new ReviewFileStep({
+		sources: [{ title: "A", path: "A.md", note: "A" }], currentPath: "A.md", selectedText: "Quill",
+		scope: "book", read: () => new Promise(resolve => { reads.push(resolve); }),
+	}, "Novel", "scene");
+	step.mount(root);
+	const prepare = () => root.querySelector("button")!.click();
+	const choose = (value: string) => {
+		const select = root.querySelector("select")!;
+		select.value = value;
+		select.dispatchEvent(new Event("change"));
+	};
+	prepare();
+	choose("current");
+	choose("selection");
+	expect(step.instructions().passage).toBe("Quill");
+	prepare();
+	reads[1]!("Prose\n~~~\nQuill\n~~~");
+	await vi.waitFor(() => expect(root.textContent).toContain("Prepare for AI"));
+	reads[0]!("Quill prose");
+	await new Promise(resolve => { window.setTimeout(resolve, 0); });
+	expect(step.instructions().passage).toBeUndefined();
+});

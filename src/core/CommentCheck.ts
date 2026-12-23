@@ -14,7 +14,10 @@ const LITERAL = [
 ];
 const ADDRESS = "(?:\\b[a-z][a-z0-9+.-]*:\\/\\/|\\bwww\\.)[^\\s<>]+";
 const BLOCK_COMMENT = /^[ \t]*(?:(?:>|[-+*]|\d{1,9}[.)])[ \t]*)*%%/;
-const EMPHASIS = /\*+|==|~~|__|(?<!\w)_|_(?!\w)/g;
+const EMPHASIS = [/\*+/g, /==/g, /~~/g, /(?<!\w)_+|_+(?!\w)/g];
+// The line under a table's headings.
+const TABLE = /^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+const hasTable = (text: string): boolean => text.split("\n").some((line) => line.includes("|") && TABLE.test(line));
 
 /** Tells whether literal text that starts at or after `from`, read in order, runs over `index`. Call it with rising positions. */
 function literalReader(text: string, kinds: string[]): (from: number, index: number) => boolean {
@@ -37,19 +40,30 @@ function literalReader(text: string, kinds: string[]): (from: number, index: num
 	};
 }
 
-/** Whether a comment's text closes markup it does not open. */
-function crossesMarkup(content: string): boolean {
+/** Whether a comment's text closes markup that `before`, the paragraph's text up to the comment, leaves open. */
+function crossesMarkup(content: string, before: () => string): boolean {
+	const odd = (text: string, mark: RegExp): boolean => (text.match(mark)?.length ?? 0) % 2 === 1;
 	const close = content.indexOf("]");
 	const open = content.indexOf("[");
-	return content.includes("|") || (close !== -1 && (open === -1 || close < open)) || (content.match(EMPHASIS)?.length ?? 0) % 2 === 1;
+	if (close !== -1 && (open === -1 || close < open) && before().lastIndexOf("[") > before().lastIndexOf("]")) return true;
+	return EMPHASIS.some((mark) => odd(content, mark) && odd(before(), mark));
 }
 
-/** Whether two comments on a line are surely the ones the author wrote, going by the text in and between them. */
-function pairIsCertain(first: string, between: string, second: string): boolean {
-	if (!between.trim() || between.includes("\n")) return true;
-	const tight = between.trim() === between;
-	if (tight && ((!first && !second) || (/\s$/.test(first) && /^\s/.test(second)))) return false;
-	return ![first, second].some((content) => !content.includes("\n") && crossesMarkup(content));
+/** Whether what sits between two comments looks like the comment, and they like the text around it. */
+function looksReversed(first: string, between: string, second: string): boolean {
+	return between.trim() === between && ((!first && !second) || (/\s$/.test(first) && /^\s/.test(second)));
+}
+
+/** The text of a paragraph before `removed[index]`, without its comments. */
+function keptBefore(text: string, removed: Removed[], index: number): string {
+	let kept = "";
+	for (let at = index; at >= 0; at--) {
+		const previous = removed[at - 1];
+		const paragraphs = text.slice(previous?.end ?? 0, removed[at]!.start).split(/\n[ \t]*\n/);
+		kept = paragraphs[paragraphs.length - 1]! + kept;
+		if (paragraphs.length > 1 || previous?.mark === "block") break;
+	}
+	return kept;
 }
 
 /**
@@ -66,17 +80,27 @@ export function commentsAreCertain(text: string, removed: Removed[]): boolean {
 	// An address in a comment ends with the comment.
 	const literalInside = literalReader(flat, LITERAL);
 	let from = 0;
-	let previous: Removed | null = null;
-	for (const item of removed) {
+	const table = hasTable(text);
+	const isCertain = (index: number): boolean => {
+		const content = text.slice(removed[index]!.start + 2, removed[index]!.end - 2);
+		return content.includes("\n") || !((table && content.includes("|")) || crossesMarkup(content, () => keptBefore(text, removed, index)));
+	};
+	let previous = -1;
+	for (const [index, item] of removed.entries()) {
 		if (item.mark !== "block" && literalOutside(from, item.start)) return false;
 		from = item.end;
-		if (item.mark === "block") previous = null;
+		if (item.mark === "block") previous = -1;
 		if (item.mark !== "%%") continue;
 		const content = text.slice(item.start + 2, item.end - 2);
 		if (content.lastIndexOf("<!--") > content.lastIndexOf("-->")) return false;
 		if (literalInside(item.start + 2, item.end - 2)) return false;
-		if (previous && !pairIsCertain(text.slice(previous.start + 2, previous.end - 2), text.slice(previous.end, item.start), content)) return false;
-		previous = item;
+		const last = removed[previous];
+		const between = last ? text.slice(last.end, item.start) : "";
+		if (last && between.trim() && !between.includes("\n")) {
+			if (looksReversed(text.slice(last.start + 2, last.end - 2), between, content)) return false;
+			if (!isCertain(previous) || !isCertain(index)) return false;
+		}
+		previous = index;
 	}
 	return linesAgree(text, removed);
 }
