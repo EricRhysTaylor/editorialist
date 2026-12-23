@@ -23,6 +23,7 @@ import {
 	REVIEW_FIELD_PATTERN as FIELD_PATTERN,
 	REVIEW_SECTION_HEADER_PATTERN as SECTION_HEADER_PATTERN,
 	normalizeReviewFieldKey,
+	type ReviewFields,
 } from "./ReviewBlockGrammar";
 import { getLinesWithOffsets, type LineWithOffsets } from "./TextOffsets";
 
@@ -45,7 +46,7 @@ interface BlockMetadata {
 }
 
 type SectionParser = (
-	fields: Map<string, string[]>,
+	fields: ReviewFields,
 	suggestionId: string,
 	source: ReviewSourceRef,
 	metadata: BlockMetadata,
@@ -344,7 +345,7 @@ export class SuggestionParser {
 	}
 
 	private parseEditSuggestion(
-		fields: Map<string, string[]>,
+		fields: ReviewFields,
 		suggestionId: string,
 		source: ReviewSourceRef,
 		metadata: BlockMetadata,
@@ -373,7 +374,7 @@ export class SuggestionParser {
 	}
 
 	private parseMoveSuggestion(
-		fields: Map<string, string[]>,
+		fields: ReviewFields,
 		suggestionId: string,
 		source: ReviewSourceRef,
 		metadata: BlockMetadata,
@@ -410,7 +411,7 @@ export class SuggestionParser {
 	}
 
 	private parseCutSuggestion(
-		fields: Map<string, string[]>,
+		fields: ReviewFields,
 		suggestionId: string,
 		source: ReviewSourceRef,
 		metadata: BlockMetadata,
@@ -437,7 +438,7 @@ export class SuggestionParser {
 	}
 
 	private parseCondenseSuggestion(
-		fields: Map<string, string[]>,
+		fields: ReviewFields,
 		suggestionId: string,
 		source: ReviewSourceRef,
 		metadata: BlockMetadata,
@@ -478,7 +479,7 @@ export class SuggestionParser {
 	// makes it a direct expand the author can apply; its absence keeps it advisory
 	// ("develop this beat"), which is the dominant case.
 	private parseExpandSuggestion(
-		fields: Map<string, string[]>,
+		fields: ReviewFields,
 		suggestionId: string,
 		source: ReviewSourceRef,
 		metadata: BlockMetadata,
@@ -506,7 +507,7 @@ export class SuggestionParser {
 		};
 	}
 
-	private collectFields(lines: LineWithOffsets[]): Map<string, string[]> {
+	private collectFields(lines: LineWithOffsets[]): ReviewFields {
 		const fields = new Map<string, string[]>();
 		let currentField: string | null = null;
 
@@ -586,7 +587,7 @@ export class SuggestionParser {
 	}
 
 
-	private parseRouting(fields: Map<string, string[]>): ReviewSuggestionRouting | undefined {
+	private parseRouting(fields: ReviewFields): ReviewSuggestionRouting | undefined {
 		const routing: ReviewSuggestionRouting = {
 			sceneId: this.cleanField(fields.get("sceneid")),
 			note: this.cleanField(fields.get("note")),

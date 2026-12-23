@@ -53,9 +53,7 @@ function crossesMarkup(content: string, before: () => string): boolean {
 }
 
 /** Whether what sits between two comments looks like the comment, and they like the text around it. */
-function looksReversed(before: string, first: string, between: string, second: string): boolean {
-	// "100%% sure" is a percentage.
-	if (/\d$/.test(before) && /^[^\p{L}\p{N}]/u.test(first)) return true;
+function looksReversed(first: string, between: string, second: string): boolean {
 	return between.trim() === between && ((!first && !second) || (/\s$/.test(first) && /^\s/.test(second)));
 }
 
@@ -104,12 +102,14 @@ function commentsAreCertain(text: string, removed: Removed[]): boolean {
 		if (item.mark === "block") previous = -1;
 		if (item.mark !== "%%") continue;
 		const content = text.slice(item.start + 2, item.end - 2);
+		// "100%% sure" and "and 50%%" are percentages. "ch 12%%" can end a comment.
+		if (/\d/.test(text.charAt(item.start - 1)) || (/\d$/.test(content) && /^[^\p{L}\p{N}]/u.test(content))) return false;
 		if (content.lastIndexOf("<!--") > content.lastIndexOf("-->")) return false;
 		if (literalInside(item.start + 2, item.end - 2)) return false;
 		const last = removed[previous];
 		const between = last ? text.slice(last.end, item.start) : "";
 		if (last && between.trim() && !between.includes("\n")) {
-			if (looksReversed(text.slice(0, last.start).slice(-1), text.slice(last.start + 2, last.end - 2), between, content)) return false;
+			if (looksReversed(text.slice(last.start + 2, last.end - 2), between, content)) return false;
 			if (!isCertain(previous) || !isCertain(index)) return false;
 		}
 		previous = index;
