@@ -28,6 +28,8 @@ export class ReviewFileStep {
 	private ready?: Prepared;
 	private generation = 0;
 	private preparing = false;
+	// Whether the selected passage could not be prepared.
+	private refused = false;
 	private root?: HTMLElement;
 
 	constructor(private input: ReviewSources, private book: string, private unit: string) {
@@ -58,7 +60,7 @@ export class ReviewFileStep {
 	instructions() {
 		return {
 			context: this.ready?.context ?? reviewContext(this.book, this.chosen()),
-			passage: !this.ready && this.mode === "selection" ? this.input.selectedText : undefined,
+			passage: !this.ready && !this.preparing && !this.refused && this.mode === "selection" ? this.input.selectedText : undefined,
 		};
 	}
 
@@ -154,8 +156,10 @@ export class ReviewFileStep {
 		this.preparing = true;
 		this.draw(root);
 		try {
-			const result = await buildReviewFile(this.book, sources, source => this.input.read(source),
-				this.mode === "selection" ? this.input.selectedText : undefined);
+			const selection = this.mode === "selection" ? this.input.selectedText : undefined;
+			if (selection !== undefined) this.refused = true;
+			const result = await buildReviewFile(this.book, sources, source => this.input.read(source), selection);
+			if (selection !== undefined) this.refused = false;
 			if (version !== this.generation || this.input.signal?.aborted) return;
 			const file = await createReviewAttachment(result, root.ownerDocument.win);
 			if (version !== this.generation || this.input.signal?.aborted) {

@@ -219,3 +219,101 @@ it("counts an author's fence once among multiple generated review blocks", async
 	expect(file.content).toContain("Ending.");
 	expect(file.content).not.toMatch(/Letter|Private/);
 });
+
+const UNSURE = "unfinished comment";
+it.each([
+	["a code span, with a fence", ["~~~", "%%", "~~~", "Use \x60%%\x60 to open.", "%%Note%%", "Use \x60%%\x60 to close."]],
+	["a code span on the same line", ["Use \x60%%\x60 to open. %%Note%% Use \x60%%\x60 to close."]],
+	["a code span over two lines", ["Use \x60%%", "a\x60 b %%Note%% c \x60%%\x60 d"]],
+	["a code span in the comment", ["Prose %%see \x60%%\x60 Note \x60%%\x60 x%% after."]],
+	["code by its indent", ["", "    code %%", "", "%%Note%%", "", "    code %%"]],
+	["an escape", ["Prose \\%% x %%Note%% y \\%% z"]],
+	["a formula", ["Prose $x %% y$ then %%Note%% and $x %% y$ z"]],
+	["a formula on lines of its own", ["$$", "50%% x", "$$", "%%Note%%", "$$", "50%%", "$$"]],
+	["a link's address", ["Prose [x](http://a.b/%%20) %%Note%% [x](http://a.b/%%20) z"]],
+	["a bare address", ["Prose http://a.b/c%%20 then %%Note%% http://a.b/c%%20 z"]],
+	["a link to a note", ["Prose [[No%%te]] then %%Note%% and [[No%%te]] z"]],
+	["a link's text", ["Prose [50%%](x) %%Note%% [50%%](y) z"]],
+	["a tag", ["Prose <i title=\"%%\">s</i> %%Note%% <i title=\"%%\">s</i> z"]],
+	["an HTML block", ["<div>", "50%% a", "</div>", "", "%%Note%%", "", "<div>", "50%% a", "</div>"]],
+	["emphasis", ["Prose **50%%** %%Note%% **50%%** z"]],
+	["a highlight", ["Prose ==50%%== %%Note%% ==50%%== z"]],
+	["a table", ["| a | b | c |", "|---|---|---|", "| 50%% | %%Note%% | 50%% |"]],
+	["a percentage", ["100%% sure. %%Note%% and 50%% off."]],
+	["a percentage in another paragraph", ["100%% sure.", "", "%%Note%%", "", "And 50%% off."]],
+	["a percentage before a comment of several lines", ["100%% sure.", "", "%%", "Note", "%%", "", "And 50%% off."]],
+	["a link title", ["[//]: # (50%%)", "", "%%Note%%", "", "[//]: # (50%%)"]],
+	["an HTML comment", ["Prose %% a <!-- %% Note --> c"]],
+])("asks the author to check a comment when the scene also has its marks in %s", async (_place, lines) => {
+	const read = async () => ["Opening.", ...lines, "Ending."].join("\n");
+	await expect(buildReviewFile("Novel", [chapter], read)).rejects.toThrow(UNSURE);
+	await expect(buildReviewFile("Novel", [chapter], read, "Note")).rejects.toThrow(UNSURE);
+});
+
+it.each([
+	["She ran. %%check this%% He fell. %%and this%% The end.", "She ran.  He fell.  The end."],
+	["She ran. %%check https://a.b/c%% He fell.", "She ran.  He fell."],
+	["She ran.%%one\n\ntwo%% He fell.", "She ran. He fell."],
+	["%%\nnotes\n\n- list\n%%\nShe ran.", "She ran."],
+	["The \x60key\x60 %%check \x60this\x60%% turned in the \x60lock\x60.", "The \x60key\x60  turned in the \x60lock\x60."],
+	["It cost $5 %%check%% and $6 then.", "It cost $5  and $6 then."],
+	["**Bold** %%a **note**%% and [a link](http://a.b) %%b%% [[Note]].", "**Bold**  and [a link](http://a.b)  [[Note]]."],
+	["\tShe ran. %%note%%\n\n\tHe fell. %%note%%", "She ran. \n\n\tHe fell."],
+	["- One %%a%%\n- Two %%b\nc%%\n- Three", "- One \n- Two \n- Three"],
+	["She ran. <!-- 50%% --> He fell. %%note%%", "She ran.  He fell."],
+	["100% sure, 50% off.", "100% sure, 50% off."],
+])("still prepares ordinary comments (%s)", (raw, prose) => {
+	expect(reviewProse(raw)).toBe(prose);
+});
+
+it("leaves out a comment written as a link that goes nowhere", () => {
+	expect(reviewProse("Prose.\n\n[//]: # (Note)\n\n> [comment]: # \"Note\"\n\n[1]: http://a.b\n[2]: #part\n\nEnding.")).toBe("Prose.\n\n>\n\n[1]: http://a.b\n[2]: #part\n\nEnding.");
+	expect(() => reviewProse("Prose.\n\n[//]: # (Note\nNote)\n\nEnding.")).toThrow(UNSURE);
+});
+
+it.each([
+	["a line of dots does not end them", "---\nA: 1\n...\nSynopsis: Note\n---\nProse."],
+	["they sit below a blank line", "\n---\nSynopsis: Note\nTags:\n  - a\n---\nProse."],
+])("refuses note properties when %s", (_rule, raw) => {
+	expect(() => reviewProse(raw)).toThrow("note properties");
+});
+
+it("keeps a scene break above the first line of prose", () => {
+	expect(reviewProse("\n---\nShe ran: fast.\nHe fell.\n---\nEnding.")).toBe("---\nShe ran: fast.\nHe fell.\n---\nEnding.");
+});
+
+it.each(["*Move*", "**Cut**", "# Memo", "## Expand", "[Edit]", "--- Query ---"])("keeps the whole scene after a line that reads like a review header (%s)", async line => {
+	const raw = ["Opening.", "", line, "She ran: fast.", "", "The door slammed behind her."].join("\n");
+	const file = await buildReviewFile("Novel", [chapter], async () => raw);
+	expect(file.content).toContain(raw);
+});
+
+it.each([
+	["marks its sections", ["=== MEMO ===", "Note"]],
+	["has fields under a plain header", ["## Edit", "", "Original: Note"]],
+	["names its reviewer first", ["Reviewer: June", "", "# Memo", "Note"]],
+])("refuses a scene with an unfenced review that %s, never dropping the prose after it", async (_kind, lines) => {
+	await expect(buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "", "Ending."].join("\n"))).rejects.toThrow("review block");
+});
+
+it("counts a fence that holds a line like a review header", async () => {
+	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", ticks, "# Memo", "Letter", ticks].join("\n"));
+	expect(file.omittedBlocks).toBe(1);
+});
+
+it.each([
+	["an HTML comment", ["A letter <!-- personal", "not for AI -->", "", " ~~~", "Letter", " ~~~"]],
+	["an Obsidian comment", ["A letter %%personal", "", "not for AI%%", "", "  " + ticks, "Letter".padStart(8), "  " + ticks]],
+	["a comment inside its list item", ["- Item %%personal", "  not for AI%%", "", "  ~~~", "  Letter", "  ~~~"]],
+	["a comment inside an HTML block", ["<div> <!-- a", "", "b -->", "", " ~~~", " Letter", " ~~~"]],
+])("removes an indented fence after %s of several lines", async (_kind, lines) => {
+	const file = await buildReviewFile("Novel", [chapter], async () => ["Opening.", "", ...lines, "Ending."].join("\n"));
+	expect(file.content).toMatch(/Opening\.\n[^]*Ending\.\n/);
+	expect(file.content).not.toMatch(/Letter|personal/);
+	expect(file.omittedBlocks).toBe(1);
+});
+
+it("still asks about a fence that a comment may have moved out of its list item", async () => {
+	const lines = ["- Item %%a", "", "b%%", "", "  ~~~", "    ~~~", "  Letter", "  ~~~"];
+	await expect(buildReviewFile("Novel", [chapter], async () => lines.join("\n"))).rejects.toThrow("code fence");
+});

@@ -113,3 +113,34 @@ it.each([true, false])("keeps folder exports opt-in when selected text is presen
 	expect(step.instructions().passage).toBe(selected ? "Draft text" : undefined);
 	expect(root.querySelector("option[value=all]")).toBeNull();
 });
+
+it("keeps a passage out of the instructions once it could not be prepared", async () => {
+	const root = document.body.createDiv();
+	let note = "Prose\n~~~\nQuill\n~~~";
+	const step = new ReviewFileStep({
+		sources: [{ title: "A", path: "A.md", note: "A" }], currentPath: "A.md", selectedText: "Quill",
+		scope: "book", read: async () => note,
+	}, "Novel", "scene");
+	step.mount(root);
+	const choose = (value: string) => {
+		const select = root.querySelector("select")!;
+		select.value = value;
+		select.dispatchEvent(new Event("change"));
+	};
+	expect(step.instructions().passage).toBe("Quill");
+	root.querySelector("button")!.click();
+	expect(step.instructions().passage).toBeUndefined();
+	await vi.waitFor(() => expect(root.textContent).toContain("Prepare for AI"));
+	expect(step.instructions().passage).toBeUndefined();
+	choose("current");
+	choose("selection");
+	expect(step.instructions().passage).toBeUndefined();
+
+	note = "Quill prose";
+	const file = { drag: vi.fn(() => false), reveal: vi.fn(), dispose: vi.fn().mockResolvedValue(undefined) };
+	vi.mocked(createReviewAttachment).mockResolvedValueOnce(file);
+	root.querySelector("button")!.click();
+	await vi.waitFor(() => expect(root.textContent).toContain("Change"));
+	step.clear();
+	expect(step.instructions().passage).toBe("Quill");
+});

@@ -1,5 +1,6 @@
-import { noteContainsReviewBlock, REVIEW_BLOCK_FENCE, stripAllReviewBlocks } from "./ReviewBlockFormat";
-import { removeCommentsAndFences, UNPAIRED_FENCE } from "./ProseScanner";
+import { REVIEW_BLOCK_FENCE } from "./ReviewBlockFormat";
+import { normalizeReviewFieldKey, REVIEW_FIELD_PATTERN, REVIEW_METADATA_KEYS, REVIEW_SECTION_HEADER_PATTERN } from "./ReviewBlockGrammar";
+import { removeCommentsAndFences, UNPAIRED_FENCE, UNSURE_COMMENT } from "./ProseScanner";
 import type { ReviewTemplateContext } from "./ReviewTemplate";
 
 export interface ReviewSource {
@@ -17,6 +18,28 @@ export interface ReviewFile {
 	context: ReviewTemplateContext;
 }
 
+const UNSURE_PROPERTIES = "Check the closing line of the note properties.";
+// Properties below a blank line: Obsidian shows them as text, but they are not prose.
+const LOW_PROPERTIES = /^(?:[ \t]*\n)+---[ \t]*\n[\w"'][^:\n]*:(?:[ \t][^\n]*)?\n(?:(?:[\w"'][^:\n]*:(?:[ \t][^\n]*)?|[ \t]+[^\n]*|-[ \t][^\n]*|#[^\n]*|)\n)*(?:---|\.\.\.)[ \t]*(?:\n|$)/;
+// A link that goes nowhere, whose title is a comment: [//]: # (a note).
+const LINK_COMMENT = /^((?:[ \t]*>)*)[ \t]*\[[^\]\n]+\]:[ \t]*(?:#|<>)[ \t]+(?=["'(])([^\n]*)$/gm;
+const LINK_TITLE = /^(?:"[^"]*"|'[^']*'|\(.*\))[ \t]*$/;
+// The fields a review writes under its section headers.
+const REVIEW_FIELDS = new Set(["after", "answer", "before", "body", "context", "id", "issues", "note", "notes", "original", "path", "question",
+	"recommendation", "revised", "scene", "sceneid", "strengths", "studioid", "suggestion", "target", "why"]);
+
+/**
+ * Whether `text` holds a review section. A header alone can be prose: a title
+ * such as "# Memo", or a line such as "*Move*". Only `===` marks, or a review
+ * field next to it, make it a review's.
+ */
+function holdsReviewSection(text: string): boolean {
+	const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
+	const fieldAt = (index: number): string => normalizeReviewFieldKey(REVIEW_FIELD_PATTERN.exec(lines[index] ?? "")?.[1] ?? "");
+	return lines.some((line, index) => REVIEW_SECTION_HEADER_PATTERN.test(line)
+		&& (line.startsWith("==") || REVIEW_FIELDS.has(fieldAt(index + 1)) || REVIEW_METADATA_KEYS.has(fieldAt(index - 1))));
+}
+
 export function reviewProse(raw: string): string {
 	return extractProse(raw, false).text;
 }
@@ -25,17 +48,23 @@ function extractProse(raw: string, passage: boolean) {
 	let omittedBlocks = 0;
 	let text = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 	if (!passage && /^---[ \t]*\n/.test(text)) {
-		const header = /^---[ \t]*\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\n|$)/m.exec(text);
-		if (!header) throw new Error("Check the closing line of the note properties.");
+		const header = /^---[ \t]*\n[\s\S]*?^---[ \t]*(?:\n|$)/m.exec(text);
+		// Obsidian does not end the properties at a line of dots, so what follows one may still be properties.
+		if (!header || /^\.\.\.[ \t]*$/m.test(header[0])) throw new Error(UNSURE_PROPERTIES);
 		text = text.slice(header[0].length);
+	} else if (!passage && LOW_PROPERTIES.test(text)) {
+		throw new Error(UNSURE_PROPERTIES);
 	}
 	// Remove private annotations before parsing review syntax. Never expand embeds.
 	text = removeCommentsAndFences(text, (block, language) => {
 		// Older reviews can also be wrapped in an unlabelled Markdown fence.
-		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !noteContainsReviewBlock(block)) omittedBlocks++;
-	}).replace(/!\[\[[^\]\n]*\]\]/g, "");
-	text = stripAllReviewBlocks(text).text;
-	if (/^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist|BatchId:)/im.test(text)) {
+		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !holdsReviewSection(block)) omittedBlocks++;
+	}).replace(/!\[\[[^\]\n]*\]\]/g, "").replace(LINK_COMMENT, (_line, quote: string, title: string) => {
+		if (!LINK_TITLE.test(title)) throw new Error(UNSURE_COMMENT);
+		return quote;
+	});
+	// Nothing marks where a review without a fence ends, so its text can't be told from the scene's.
+	if (holdsReviewSection(text) || /^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist|BatchId:)/im.test(text)) {
 		throw new Error(UNPAIRED_FENCE);
 	}
 	return { text: text.replace(/\n{3,}/g, "\n\n").trim(), omittedBlocks };
