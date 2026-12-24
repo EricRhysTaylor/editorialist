@@ -192,7 +192,23 @@ describe("tentative contributor changes", () => {
 		});
 		first.discard();
 		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+		// The last send relying on June is cancelled too, so June goes.
 		second.discard();
+		expect(directory.getProfiles()).toEqual([]);
+	});
+
+	it("keeps a new profile when an overlapping inspection is kept", async () => {
+		const directory = new ContributorDirectory();
+		const first = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 1;
+		});
+		const second = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 2;
+		});
+		second.keep();
+		first.discard();
 		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
 	});
 

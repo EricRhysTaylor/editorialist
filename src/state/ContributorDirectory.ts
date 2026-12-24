@@ -25,10 +25,12 @@ import type {
 export class ContributorDirectory {
 	private profiles: ContributorProfile[] = [];
 	private didChange = false;
-	// When each profile was last resolved, so a discard leaves alone a profile
-	// that a later import, or another tentative inspection, has since relied on.
-	private uses = 0;
-	private lastUse = new Map<string, number>();
+	// Profiles a tentative inspection added or changed, until every inspection
+	// that relies on them is kept or discarded. `owners` are the inspections
+	// still pending; `used` means a kept inspection or a plain import relied on
+	// the profile, so it stays.
+	private pending = new Map<string, { original: ContributorProfile | undefined; made: ContributorProfile; owners: Set<object>; used: boolean }>();
+	private tentativeOwner: object | null = null;
 
 	setProfiles(profiles: ContributorProfile[]): void {
 		this.didChange = false;
@@ -51,37 +53,57 @@ export class ContributorDirectory {
 	}
 
 	/**
-	 * Run work that may add or update contributors and hand back a `discard`
-	 * that takes those changes out again, for a result the caller later refuses.
+	 * Run work that may add or update contributors, and hand back `discard`,
+	 * which takes those changes out again for a result the caller refuses, and
+	 * `keep`, for one it accepts. Call one of them.
 	 *
 	 * The work's changes are the ones made before its first `await`: an import
 	 * resolves every contributor while it parses, synchronously, before reading
 	 * any note. Discard undoes only those, and only where a profile still looks
 	 * as the work left it, so a contributor edit made meanwhile (in settings, or
-	 * by another import) is kept. If the work itself throws, its changes are
+	 * by another import) is kept. A profile another pending inspection also
+	 * relies on is undone when the last of them is discarded, and stays if any
+	 * is kept or a plain import used it. If the work throws, its changes are
 	 * discarded at once.
 	 */
-	async tentatively<T>(work: () => Promise<T>): Promise<{ value: T; discard: () => void }> {
+	async tentatively<T>(work: () => Promise<T>): Promise<{ value: T; discard: () => void; keep: () => void }> {
+		const owner = {};
 		const before = new Map(this.profiles.map((profile) => [profile.id, structuredClone(profile)]));
-		const pending = work();
-		// The work's own resolves come before this mark; any later one is another's.
-		const after = new Map(this.profiles.map((profile) => [profile.id, structuredClone(profile)]));
-		const mark = this.uses;
-		let discarded = false;
-		const discard = () => {
-			if (discarded) return;
-			discarded = true;
-			const same = (left: ContributorProfile | undefined, right: ContributorProfile | undefined) =>
-				left !== undefined && right !== undefined && JSON.stringify(left) === JSON.stringify(right);
+		const outer = this.tentativeOwner;
+		this.tentativeOwner = owner;
+		let pending: Promise<T>;
+		try {
+			pending = work();
+		} finally {
+			this.tentativeOwner = outer;
+		}
+		const same = (left: ContributorProfile | undefined, right: ContributorProfile | undefined) =>
+			left !== undefined && right !== undefined && JSON.stringify(left) === JSON.stringify(right);
+		for (const profile of this.profiles) {
+			const original = before.get(profile.id);
+			if (same(original, profile)) continue;
+			const entry = this.pending.get(profile.id);
+			if (entry) {
+				entry.owners.add(owner);
+				entry.made = structuredClone(profile);
+			} else {
+				this.pending.set(profile.id, { original, made: structuredClone(profile), owners: new Set([owner]), used: false });
+			}
+		}
+		let settled = false;
+		const release = (undo: boolean) => {
+			if (settled) return;
+			settled = true;
 			let changed = false;
-			for (const [id, made] of after) {
-				const original = before.get(id);
-				if (same(original, made)) continue;
+			for (const [id, entry] of [...this.pending]) {
+				if (!entry.owners.delete(owner)) continue;
+				if (!undo) entry.used = true;
+				if (entry.owners.size > 0) continue;
+				this.pending.delete(id);
+				if (entry.used) continue;
 				const index = this.profiles.findIndex((profile) => profile.id === id);
-				if (index === -1 || !same(this.profiles[index], made)) continue;
-				// Another import resolved this contributor since, and keeps it.
-				if ((this.lastUse.get(id) ?? 0) > mark) continue;
-				if (original) this.profiles[index] = structuredClone(original);
+				if (index === -1 || !same(this.profiles[index], entry.made)) continue;
+				if (entry.original) this.profiles[index] = structuredClone(entry.original);
 				else this.profiles.splice(index, 1);
 				changed = true;
 			}
@@ -89,8 +111,10 @@ export class ContributorDirectory {
 			// save must write the directory again.
 			if (changed) this.didChange = true;
 		};
+		const discard = () => release(true);
+		const keep = () => release(false);
 		try {
-			return { value: await pending, discard };
+			return { value: await pending, discard, keep };
 		} catch (error) {
 			discard();
 			throw error;
@@ -450,8 +474,11 @@ export class ContributorDirectory {
 		raw: ParsedContributorReference,
 		resolutionStatus: ReviewerResolutionStatus,
 	): ReviewContributor {
-		this.uses += 1;
-		this.lastUse.set(profile.id, this.uses);
+		const entry = this.pending.get(profile.id);
+		if (entry) {
+			if (this.tentativeOwner) entry.owners.add(this.tentativeOwner);
+			else entry.used = true;
+		}
 		return buildResolvedContributor(profile, raw, resolutionStatus);
 	}
 

@@ -1460,8 +1460,8 @@ export default class EditorialistPlugin extends Plugin {
 		// tentative contributor, and a restart would otherwise bring it back.
 		inspect: async raw => {
 			try {
-				const { value: batch, discard } = await this.reviewerDirectory.tentatively(() => this.importEngine.inspectBatch(raw));
-				return { batch, discard: async () => { discard(); await this.persistContributorProfilesIfNeeded(); } };
+				const { value: batch, discard, keep } = await this.reviewerDirectory.tentatively(() => this.importEngine.inspectBatch(raw));
+				return { batch, keep, discard: async () => { discard(); await this.persistContributorProfilesIfNeeded(); } };
 			} catch (error) {
 				// tentatively() has already undone the inspection's changes.
 				await this.persistContributorProfilesIfNeeded();

@@ -31,8 +31,8 @@ function fixture(directory = new ContributorDirectory()) {
 		refresh: async () => {}, scope: () => ({ label: "Book", sourceFolder: "Book" }),
 		paths: () => new Set([edit.path]), sceneId: () => edit.sceneId,
 		inspect: async raw => {
-			const { value: batch, discard } = await directory.tentatively(() => engine.inspectBatch(raw));
-			return { batch, discard };
+			const { value: batch, discard, keep } = await directory.tentatively(() => engine.inspectBatch(raw));
+			return { batch, discard, keep };
 		},
 		importBatch: async (batch, onWritten) => { events.push("import"); await engine.importBatch(batch); onWritten(); return true; },
 		save: async agenda => { events.push("save"); files.set("file.md", agenda.content); return { filePath: "file.md" }; },

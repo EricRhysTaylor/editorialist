@@ -11,7 +11,7 @@ export interface StudioHost {
 	paths(): Set<string>;
 	sceneId(path: string): string | undefined;
 	/** Inspect a batch. `discard` takes out the contributors it added, for a send that does not go through. */
-	inspect(raw: string): Promise<{ batch: ReviewImportBatch; discard: () => Promise<void> | void }>;
+	inspect(raw: string): Promise<{ batch: ReviewImportBatch; discard: () => Promise<void> | void; keep: () => void }>;
 	/** Import a batch. `onWritten` runs once its review blocks are in the scenes. */
 	importBatch(batch: ReviewImportBatch, onWritten: () => void): Promise<boolean>;
 	save(agenda: ReturnType<typeof studioAgenda>): Promise<{ filePath: string; cancelled?: boolean }>;
@@ -135,12 +135,14 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 					imported = await host.importBatch(batch, () => { written = true; });
 				} catch (error) {
 					if (!written && !(error instanceof IncompleteRollbackError)) await inspected?.discard();
+					else inspected?.keep();
 					throw error;
 				}
 				if (!imported) {
 					await inspected?.discard();
 					throw new Error("The edits were cancelled. No new comments or questions were sent.");
 				}
+				inspected?.keep();
 			}
 			if (batch) await linked({ type: "batch", key: batch.batchId }, edits.map(item => item.id));
 			if (agenda) {
