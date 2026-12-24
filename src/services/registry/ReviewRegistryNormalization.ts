@@ -18,12 +18,18 @@ import type {
 	ReviewerSignalRecord,
 	SceneReviewRecord,
 } from "../../models/ContributorProfile";
+import type { InsertionRecord } from "../../models/ReviewSuggestion";
 import type { ReviewSweepRegistryEntry } from "../../models/ReviewImport";
 import {
 	normalizeReviewDecisionStatus,
 	normalizeSceneStatus,
 	normalizeSweepStatus,
 } from "../../core/status/ReviewStatusModel";
+
+function isInsertionRecord(value: unknown): value is InsertionRecord {
+	const record = value as Partial<InsertionRecord> | null | undefined;
+	return typeof record?.original === "string" && typeof record.revised === "string" && typeof record.copies === "number";
+}
 
 export function normalizeReviewDecisionIndex(
 	// `status` is widened to include the legacy "later" value this function
@@ -56,6 +62,7 @@ export function normalizeReviewDecisionIndex(
 					updatedAt: record?.updatedAt ?? Date.now(),
 					sessionId: record?.sessionId,
 					sessionStartedAt: record?.sessionStartedAt,
+					...(isInsertionRecord(record?.insertion) ? { insertion: record.insertion } : {}),
 				},
 			];
 		}),

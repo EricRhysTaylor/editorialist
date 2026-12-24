@@ -199,16 +199,20 @@ export class ReviewDecisionIndex {
 		const existing = keys
 			.map((candidate) => index[candidate])
 			.find((record): record is PersistedReviewDecisionRecord => Boolean(record));
+		const insertion = status === "accepted" ? suggestion.insertion : undefined;
 		if (existing?.status === status) {
 			if (existing.key !== key) {
 				delete index[existing.key];
 				index[key] = {
 					...existing,
 					key,
+					...(insertion ? { insertion } : {}),
 				};
 				return true;
 			}
-			return false;
+			if (!insertion || JSON.stringify(existing.insertion) === JSON.stringify(insertion)) return false;
+			existing.insertion = insertion;
+			return true;
 		}
 
 		for (const candidate of keys) {
@@ -223,6 +227,7 @@ export class ReviewDecisionIndex {
 			updatedAt: this.now(),
 			sessionId: resolveSuggestionBatchId(suggestion, options?.sessionId),
 			sessionStartedAt: options?.sessionStartedAt,
+			...(insertion ? { insertion } : {}),
 		};
 		return true;
 	}

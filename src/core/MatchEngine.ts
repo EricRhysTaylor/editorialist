@@ -3,6 +3,7 @@ import type {
 	CutSuggestion,
 	EditSuggestion,
 	ExpandSuggestion,
+	InsertionRecord,
 	MoveSuggestion,
 	RelocationResolution,
 	ReviewStatus,
@@ -42,6 +43,10 @@ function findAppliedRange(noteText: string, target: string, alreadyAccepted: boo
 	return range ? { startOffset: range.startOffset, endOffset: range.endOffset } : null;
 }
 
+function countMatches(noteText: string, text: string): number {
+	return Math.max(findExactMatches(noteText, text).length, findFuzzyMatches(noteText, text).length);
+}
+
 type OperationMatcher = (noteText: string, suggestion: ReviewSuggestion) => ReviewSuggestion;
 
 export class MatchEngine {
@@ -65,11 +70,17 @@ export class MatchEngine {
 	 * Whether the passage a suggestion would change stands in the note as it did
 	 * before the suggestion was applied. `parsed` is the suggestion before matching,
 	 * `matched` after it. A passage found inside the new wording is part of the
-	 * applied change, not the old text.
+	 * applied change, not the old text. An edit that adds text next to a paragraph
+	 * leaves that paragraph as it was, so the added text decides instead;
+	 * `insertion` is where it went in.
 	 */
-	hasOriginalText(noteText: string, parsed: ReviewSuggestion, matched: ReviewSuggestion): boolean {
+	hasOriginalText(noteText: string, parsed: ReviewSuggestion, matched: ReviewSuggestion, insertion?: InsertionRecord): boolean {
 		if (matched.operation === "move") {
 			return Boolean(matched.location.relocation?.canApply);
+		}
+		const body = parsed.operation === "edit" && matched.parsedParts ? anchorEditBody(parsed.payload.original, parsed.payload.revised) : null;
+		if (body) {
+			return !this.isInserted(noteText, body, insertion);
 		}
 		const target = getSuggestionPrimaryTarget(matched);
 		const { startOffset, endOffset } = target ?? {};
@@ -77,12 +88,25 @@ export class MatchEngine {
 			return false;
 		}
 		const replacements = matched.operation === "edit"
-			? [matched.payload.revised, parsed.operation === "edit" ? anchorEditBody(parsed.payload.original, parsed.payload.revised) : null]
+			? [matched.payload.revised]
 			: matched.operation === "cut" ? [] : [matched.payload.suggestion];
 		return !replacements.some((text) => text && [
 			...findExactMatches(noteText, text).map((start) => ({ startOffset: start, endOffset: start + text.length })),
-			...findFuzzyMatches(noteText, text),
+			// The very same words are the old text when only punctuation or italics changed.
+			...findFuzzyMatches(noteText, text).filter((range) => range.endOffset - range.startOffset > endOffset - startOffset),
 		].some((range) => range.startOffset <= startOffset && endOffset <= range.endOffset));
+	}
+
+	/** Whether text added next to a paragraph is still in the note, wherever the author has written since. */
+	private isInserted(noteText: string, body: string, insertion?: InsertionRecord): boolean {
+		const copies = countMatches(noteText, body);
+		if (copies > (insertion?.copies ?? 0)) return true;
+		if (!insertion) return false;
+		if (countMatches(noteText, insertion.revised) > 0) return true;
+		// The author may have changed a few words of it since, where it went in.
+		const similar = findApproximateMatch(noteText, body);
+		return similar !== null
+			&& countMatches(noteText, insertion.revised.replace(body, () => noteText.slice(similar.startOffset, similar.endOffset))) > 0;
 	}
 
 	private resolveEditSuggestion(noteText: string, suggestion: EditSuggestion): EditSuggestion {
@@ -135,14 +159,16 @@ export class MatchEngine {
 		if (!rewrite) {
 			return null;
 		}
+		// Once it is in, the directive could point at a paragraph written since.
+		const saved = suggestion.status === "accepted" ? suggestion.insertion : undefined;
+		const { original, revised } = saved ?? rewrite;
+		const body = anchorEditBody(suggestion.payload.original, suggestion.payload.revised) ?? "";
 
 		return {
 			...suggestion,
 			parsedParts: suggestion.parsedParts ?? getSuggestionSignatureParts(suggestion),
-			payload: {
-				original: rewrite.original,
-				revised: rewrite.revised,
-			},
+			insertion: saved ?? { original, revised, copies: countMatches(noteText, body) },
+			payload: { original, revised },
 			directiveReason: rewrite.reason,
 		};
 	}

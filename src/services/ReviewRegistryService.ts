@@ -143,8 +143,10 @@ export class ReviewRegistryService {
 		// layer.
 		private readonly openNoteTextResolver: (notePath: string) => string | null,
 	) {
-		this.reviewEngine.wasAccepted = (notePath, suggestion) =>
-			this.decisionIndex.getRecord(this.reviewDecisionIndex, notePath, suggestion)?.status === "accepted";
+		this.reviewEngine.savedAcceptance = (notePath, suggestion) => {
+			const record = this.decisionIndex.getRecord(this.reviewDecisionIndex, notePath, suggestion);
+			return record?.status === "accepted" ? record : null;
+		};
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
 			getSceneReviewIndex: () => this.sceneReviewIndex,

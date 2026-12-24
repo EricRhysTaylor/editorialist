@@ -67,6 +67,7 @@ function start(note: { text: string }, saved?: unknown) {
 	return {
 		service,
 		machine: new ReviewStateMachine(host),
+		all: () => store.getSession()!.suggestions,
 		first: () => store.getSession()!.suggestions[0]!,
 		sync: () => service.syncReviewerSignalsForSession(store.getSession()),
 		save: () => JSON.parse(JSON.stringify(service.buildPluginData([]))) as unknown,
@@ -134,6 +135,78 @@ describe("an accepted suggestion after a restart", () => {
 		expect(await run.machine.undoAppliedBatch(batch!)).toBe(true);
 		expect(run.first().status).toBe("pending");
 		expect(start(note, run.save()).first().status).toBe("pending");
+	});
+
+	it.each([
+		["an apostrophe", "The rain fell. I don't know.", "I don't know.", "I don’t know."],
+		["a dash", "The rain fell. Wait -- no.", "Wait -- no.", "Wait — no."],
+		["quotes in a longer passage", "The rain fell. She said \"go\" and left.", "She said \"go\" and left.", "She said “go” and left."],
+		["the author's italics", "The rain fell. It was *late* now.", "It was *late* now.", "It was late now."],
+	])("opens again when a change to only %s is put back without the plugin", async (_name, prose, original, revised) => {
+		const { note, before, run } = await acceptFirst(prose, `=== EDIT ===\nOriginal: ${original}\nRevised: ${revised}`);
+		expect(start(note, run.save()).first().status).toBe("accepted");
+		note.text = before;
+		expect(start(note, run.save()).first().status).toBe("pending");
+	});
+
+	describe("an edit added next to a paragraph", () => {
+		const added = (directive: string, body = "The door closed.") => `=== EDIT ===\nOriginal: (scene)\nRevised: (${directive}) ${body}`;
+		// The scene's own text, which the author goes on writing in without the plugin.
+		const write = (note: { text: string }, change: (prose: string) => string) => {
+			const at = note.text.indexOf("\n\n```");
+			note.text = change(note.text.slice(0, at)) + note.text.slice(at);
+		};
+		const LONG = "The door closed behind them with a long slow groan and nobody spoke.";
+
+		it.each([
+			["a paragraph written after an append", "append", undefined, (prose: string) => `${prose}\n\nHe slept.`],
+			["a paragraph written between the scene and an append", "append", undefined, (prose: string) => prose.replace("\n\nThe door", "\n\nHe slept.\n\nThe door")],
+			["a paragraph written before a prepend", "prepend", undefined, (prose: string) => `He slept.\n\n${prose}`],
+			["a paragraph written after an insert", "insert after rain", undefined, (prose: string) => prose.replace("closed.", "closed.\n\nHe slept.")],
+			["a new paragraph that the insert's own words match first", "insert after rain", undefined, (prose: string) => `More rain.\n\n${prose}`],
+			["the paragraph it went next to rewritten", "append", undefined, (prose: string) => prose.replace("She left.", "She went home at last.")],
+			["quotes and dashes changed in it", "append", "“Go,” he said — twice.", (prose: string) => `${prose.replace("“Go,” he said — twice.", "\"Go,\" he said -- twice.")}\n\nHe slept.`],
+			["a word of it changed", "append", LONG, (prose: string) => prose.replace("slow", "low")],
+		])("stays accepted with %s", async (_name, directive, body, change) => {
+			const { note, run } = await acceptFirst("The rain fell.\n\nShe left.", added(directive, body));
+			write(note, change);
+			const next = start(note, run.save());
+			expect(next.first().status).toBe("accepted");
+			await next.sync();
+			expect(start(note, next.save()).first().status).toBe("accepted");
+		});
+
+		it("stays accepted when the same words also stood elsewhere", async () => {
+			const { note, run } = await acceptFirst("The door closed.\n\nThe rain fell.\n\nShe left.", added("append"));
+			expect(start(note, run.save()).first().status).toBe("accepted");
+			write(note, (prose) => `${prose}\n\nHe slept.`);
+			expect(start(note, run.save()).first().status).toBe("accepted");
+		});
+
+		it("shows where it went in, not the scene's new last paragraph", async () => {
+			const { note, run } = await acceptFirst("The rain fell.\n\nShe left.", added("append"));
+			write(note, (prose) => `${prose}\n\nHe slept.`);
+			const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
+			expect(note.text.slice(target?.startOffset, target?.endOffset)).toBe("She left.\n\nThe door closed.");
+		});
+
+		it.each([["append"], ["prepend"]])("keeps two accepted %s edits in one scene", async (directive) => {
+			const note = { text: `The rain fell.\n\nShe left.\n\n${block(`${added(directive)}\n\n${added(directive, "He slept.")}`)}` };
+			const run = start(note);
+			await run.machine.applySuggestionsAsBatch(run.all().map((item) => item.id));
+			const next = start(note, run.save());
+			expect(next.all().map((item) => item.status)).toEqual(["accepted", "accepted"]);
+		});
+
+		it.each([
+			["is taken out", "The rain fell.\n\nShe left.", (_prose: string, before: string) => before],
+			["is taken out and the scene goes on", "The rain fell.\n\nShe left.", (_prose: string, before: string) => `${before}\n\nHe slept.`],
+			["is taken out and the same words stand elsewhere", "The door closed.\n\nThe rain fell.\n\nShe left.", (_prose: string, before: string) => before],
+		])("opens again when it %s without the plugin", async (_name, prose, change) => {
+			const { note, run } = await acceptFirst(prose, added("append"));
+			write(note, (text) => change(text, prose));
+			expect(start(note, run.save()).first().status).toBe("pending");
+		});
 	});
 
 	it("opens again after Undo for an edit added at the end", async () => {

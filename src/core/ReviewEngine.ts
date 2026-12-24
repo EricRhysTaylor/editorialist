@@ -1,4 +1,4 @@
-import type { ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
+import type { InsertionRecord, ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
 import { getLegacyContributorSignatureKind } from "./ContributorIdentity";
 import { getSuggestionSignatureParts } from "./OperationSupport";
 import type { MatchEngine } from "./MatchEngine";
@@ -6,8 +6,8 @@ import { maskNonProse } from "./TextMatching";
 import type { SuggestionParser } from "./SuggestionParser";
 
 export class ReviewEngine {
-	/** Whether the saved data holds the author's acceptance of a suggestion. The registry, which owns that data, sets it. */
-	wasAccepted: ((notePath: string, suggestion: ReviewSuggestion) => boolean) | null = null;
+	/** The author's acceptance of a suggestion, from the saved data. The registry, which owns that data, sets it. */
+	savedAcceptance: ((notePath: string, suggestion: ReviewSuggestion) => { insertion?: InsertionRecord } | null) | null = null;
 
 	constructor(
 		private readonly parser: SuggestionParser,
@@ -35,14 +35,13 @@ export class ReviewEngine {
 	// after an undo in the editor.
 	private matchWithSavedAcceptance(notePath: string, prose: string, suggestion: ReviewSuggestion): ReviewSuggestion {
 		const matched = this.matchEngine.matchSuggestion(prose, suggestion);
-		if (
-			(matched.status !== "pending" && matched.status !== "unresolved")
-			|| !this.wasAccepted?.(notePath, matched)
-			|| this.matchEngine.hasOriginalText(prose, suggestion, matched)
-		) {
+		const isOpen = matched.status === "pending" || matched.status === "unresolved";
+		if (!isOpen && matched.status !== "accepted") return matched;
+		const saved = this.savedAcceptance?.(notePath, matched);
+		if (!saved || (isOpen ? this.matchEngine.hasOriginalText(prose, suggestion, matched, saved.insertion) : !saved.insertion)) {
 			return matched;
 		}
-		return this.matchEngine.matchSuggestion(prose, { ...suggestion, status: "accepted" });
+		return this.matchEngine.matchSuggestion(prose, { ...suggestion, status: "accepted", insertion: saved.insertion });
 	}
 
 	refreshSuggestions(noteText: string, suggestions: ReviewSuggestion[]): ReviewSuggestion[] {
