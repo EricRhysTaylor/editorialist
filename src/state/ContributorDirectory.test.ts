@@ -118,28 +118,61 @@ describe("merging contributor roles", () => {
 });
 
 describe("tentative contributor changes", () => {
-	it("undoes new and updated profiles when the result is refused", async () => {
+	it("discards new and updated profiles from the work", async () => {
 		const directory = new ContributorDirectory();
 		const existing = directory.resolveContributor({ rawName: "M. Lee", rawType: "copy-editor" });
 		directory.consumeDidChange();
 		const before = directory.getProfiles();
-		await expect(directory.tentatively(async () => {
+		const { value, discard } = await directory.tentatively(async () => {
 			directory.resolveContributor({ rawName: "June", rawType: "author" });
 			directory.addAlias(existing.id, "Morgan");
 			return "batch";
-		}, () => { throw new Error("refused"); })).rejects.toThrow("refused");
+		});
+		expect(value).toBe("batch");
+		expect(directory.getProfiles()).toHaveLength(2);
+		discard();
 		expect(directory.getProfiles()).toEqual(before);
-		expect(directory.consumeDidChange()).toBe(false);
+		// A save may have written the tentative profile, so the next save must run.
+		expect(directory.consumeDidChange()).toBe(true);
 	});
 
-	it("keeps the changes when the result is accepted", async () => {
+	it("keeps a contributor edit made while the work was waiting", async () => {
 		const directory = new ContributorDirectory();
-		const value = await directory.tentatively(async () => {
+		const existing = directory.resolveContributor({ rawName: "M. Lee", rawType: "copy-editor" });
+		let release!: () => void;
+		const waiting = new Promise<void>(resolve => { release = resolve; });
+		const pending = directory.tentatively(async () => {
 			directory.resolveContributor({ rawName: "June", rawType: "author" });
-			return 7;
-		}, () => {});
-		expect(value).toBe(7);
-		expect(directory.getProfiles()).toHaveLength(1);
-		expect(directory.consumeDidChange()).toBe(true);
+			await waiting;
+			return 1;
+		});
+		// The author edits a contributor while the work waits.
+		directory.addAlias(existing.id, "Morgan");
+		release();
+		const { discard } = await pending;
+		discard();
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["M. Lee"]);
+		expect(directory.getProfileById(existing.id)?.aliases).toContain("Morgan");
+	});
+
+	it("does not undo a profile that was edited after the work changed it", async () => {
+		const directory = new ContributorDirectory();
+		const { discard } = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 1;
+		});
+		const june = directory.getProfiles()[0]!;
+		directory.addAlias(june.id, "J.");
+		discard();
+		expect(directory.getProfileById(june.id)?.aliases).toContain("J.");
+	});
+
+	it("discards at once when the work throws", async () => {
+		const directory = new ContributorDirectory();
+		await expect(directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			throw new Error("failed");
+		})).rejects.toThrow("failed");
+		expect(directory.getProfiles()).toEqual([]);
 	});
 });

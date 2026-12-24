@@ -9,8 +9,8 @@ export interface StudioHost {
 	scope(): { label: string | null; sourceFolder: string | null };
 	paths(): Set<string>;
 	sceneId(path: string): string | undefined;
-	/** Inspect a batch and keep its contributors only when `accept` returns; when it throws, nothing is kept. */
-	inspect(raw: string, accept: (batch: ReviewImportBatch) => void): Promise<ReviewImportBatch>;
+	/** Inspect a batch. `discard` takes out the contributors it added, for a send that does not go through. */
+	inspect(raw: string): Promise<{ batch: ReviewImportBatch; discard: () => void }>;
 	importBatch(batch: ReviewImportBatch): Promise<boolean>;
 	save(agenda: ReturnType<typeof studioAgenda>): Promise<{ filePath: string; cancelled?: boolean }>;
 	attribute(author: string): Promise<void>;
@@ -111,16 +111,22 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 				}
 			}
 			const agenda = notes.length ? studioAgenda(pass, scope.label, notes) : null;
-			const batch = edits.length
-				? await host.inspect(studioBatch(pass, edits), inspected => verifyStudioBatch(inspected, edits, pass.author))
-				: null;
-			checkScope();
-			for (const [key, group] of recovered) await linked({ type: group.type, key }, group.ids);
-			if (batch) {
+			const inspected = edits.length ? await host.inspect(studioBatch(pass, edits)) : null;
+			const batch = inspected?.batch ?? null;
+			try {
+				if (batch) verifyStudioBatch(batch, edits, pass.author);
 				checkScope();
-				if (!await host.importBatch(batch)) throw new Error("The edits were cancelled. No new comments or questions were sent.");
-				await linked({ type: "batch", key: batch.batchId }, edits.map(item => item.id));
+				for (const [key, group] of recovered) await linked({ type: group.type, key }, group.ids);
+				if (batch) {
+					checkScope();
+					if (!await host.importBatch(batch)) throw new Error("The edits were cancelled. No new comments or questions were sent.");
+				}
+			} catch (error) {
+				// Until its edits are imported, a send leaves no contributor behind.
+				inspected?.discard();
+				throw error;
 			}
+			if (batch) await linked({ type: "batch", key: batch.batchId }, edits.map(item => item.id));
 			if (agenda) {
 				checkScope();
 				const result = await host.save(agenda);

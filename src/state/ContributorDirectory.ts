@@ -47,20 +47,44 @@ export class ContributorDirectory {
 	}
 
 	/**
-	 * Run work that may add or update contributors, then let `accept` judge its
-	 * result. If either throws, every profile change the work made is undone, so
-	 * a refused import leaves no contributor behind, in memory or on the next save.
+	 * Run work that may add or update contributors and hand back a `discard`
+	 * that takes those changes out again, for a result the caller later refuses.
+	 *
+	 * The work's changes are the ones made before its first `await`: an import
+	 * resolves every contributor while it parses, synchronously, before reading
+	 * any note. Discard undoes only those, and only where a profile still looks
+	 * as the work left it, so a contributor edit made meanwhile (in settings, or
+	 * by another import) is kept. If the work itself throws, its changes are
+	 * discarded at once.
 	 */
-	async tentatively<T>(work: () => Promise<T>, accept: (value: T) => void): Promise<T> {
-		const profiles = structuredClone(this.profiles);
-		const didChange = this.didChange;
+	async tentatively<T>(work: () => Promise<T>): Promise<{ value: T; discard: () => void }> {
+		const before = new Map(this.profiles.map((profile) => [profile.id, structuredClone(profile)]));
+		const pending = work();
+		const after = new Map(this.profiles.map((profile) => [profile.id, structuredClone(profile)]));
+		let discarded = false;
+		const discard = () => {
+			if (discarded) return;
+			discarded = true;
+			const same = (left: ContributorProfile | undefined, right: ContributorProfile | undefined) =>
+				left !== undefined && right !== undefined && JSON.stringify(left) === JSON.stringify(right);
+			let changed = false;
+			for (const [id, made] of after) {
+				const original = before.get(id);
+				if (same(original, made)) continue;
+				const index = this.profiles.findIndex((profile) => profile.id === id);
+				if (index === -1 || !same(this.profiles[index], made)) continue;
+				if (original) this.profiles[index] = structuredClone(original);
+				else this.profiles.splice(index, 1);
+				changed = true;
+			}
+			// A save may already have written the tentative profile, so the next
+			// save must write the directory again.
+			if (changed) this.didChange = true;
+		};
 		try {
-			const value = await work();
-			accept(value);
-			return value;
+			return { value: await pending, discard };
 		} catch (error) {
-			this.profiles = profiles;
-			this.didChange = didChange;
+			discard();
 			throw error;
 		}
 	}

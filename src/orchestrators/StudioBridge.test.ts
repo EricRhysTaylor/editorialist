@@ -30,7 +30,10 @@ function fixture(directory = new ContributorDirectory()) {
 		previewWord: async () => { events.push("preview"); },
 		refresh: async () => {}, scope: () => ({ label: "Book", sourceFolder: "Book" }),
 		paths: () => new Set([edit.path]), sceneId: () => edit.sceneId,
-		inspect: (raw, accept) => directory.tentatively(() => engine.inspectBatch(raw), accept),
+		inspect: async raw => {
+			const { value: batch, discard } = await directory.tentatively(() => engine.inspectBatch(raw));
+			return { batch, discard };
+		},
 		importBatch: async batch => { events.push("import"); await engine.importBatch(batch); return true; },
 		save: async agenda => { events.push("save"); files.set("file.md", agenda.content); return { filePath: "file.md" }; },
 		attribute: async () => {}, redraw: () => {},
@@ -73,13 +76,28 @@ describe("Writing Studio bridge", () => {
 			const directory = new ContributorDirectory();
 			const { host, bridge, linked, events } = fixture(directory);
 			const inspect = host.inspect;
-			host.inspect = (raw, accept) => inspect(raw.replace(field.startsWith("Reviewer:") ? "Reviewer: June" : "ReviewerType: author", field), accept);
+			host.inspect = raw => inspect(raw.replace(field.startsWith("Reviewer:") ? "Reviewer: June" : "ReviewerType: author", field));
 			await expect(bridge.send(pass, linked)).rejects.toThrow("matched exactly");
 			expect(events).toEqual([]);
 			// A refused send leaves no contributor behind.
 			expect(directory.getProfiles()).toEqual([]);
-			expect(directory.consumeDidChange()).toBe(false);
 		}
+	});
+
+	it("leaves no contributor behind when the author cancels the import", async () => {
+		const directory = new ContributorDirectory();
+		const { host, bridge, linked, events } = fixture(directory);
+		host.importBatch = async () => { events.push("cancel"); return false; };
+		await expect(bridge.send(pass, linked)).rejects.toThrow("cancelled");
+		expect(events).toEqual(["cancel"]);
+		expect(directory.getProfiles()).toEqual([]);
+	});
+
+	it("keeps the author once the edits are imported", async () => {
+		const directory = new ContributorDirectory();
+		const { bridge, linked } = fixture(directory);
+		await bridge.send(pass, linked);
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
 	});
 
 	it("checks the active book before previewing a returned file without importing it", async () => {
