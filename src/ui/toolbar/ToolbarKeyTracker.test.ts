@@ -199,4 +199,29 @@ describe("ToolbarKeyTracker", () => {
 			expect(second.getModifierState()).toEqual({ modPressed: false, shiftPressed: true });
 		});
 	});
+
+	it("tracks a pop-out window it is told about, and stops at dispose", () => {
+		const tracker = new ToolbarKeyTracker();
+		const popout = new EventTarget();
+		const press = (target: EventTarget, type: string, shiftKey: boolean) => {
+			target.dispatchEvent(Object.assign(new Event(type), { metaKey: false, ctrlKey: false, shiftKey }));
+		};
+		tracker.subscribe(() => {});
+		tracker.listenTo(popout as unknown as Window);
+		// Listening twice must not double the listeners.
+		tracker.listenTo(popout as unknown as Window);
+
+		press(popout, "keydown", true);
+		expect(tracker.getModifierState().shiftPressed).toBe(true);
+		press(popout, "keyup", false);
+		expect(tracker.getModifierState().shiftPressed).toBe(false);
+		press(popout, "keydown", true);
+		popout.dispatchEvent(new Event("blur"));
+		expect(tracker.getModifierState().shiftPressed).toBe(false);
+
+		tracker.dispose();
+		press(popout, "keydown", true);
+		expect(tracker.getModifierState().shiftPressed).toBe(false);
+		tracker.listenTo(new EventTarget() as unknown as Window);
+	});
 });

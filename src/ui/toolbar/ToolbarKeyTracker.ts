@@ -24,6 +24,9 @@ export class ToolbarKeyTracker {
 	private shiftPressed = false;
 	private modPressed = false;
 	private abort: AbortController | null = null;
+	// Windows whose keys are already tracked. A pop-out editor has its own
+	// window, and the toolbar there must see Shift and Cmd pressed in it.
+	private readonly windows = new WeakSet<Window>();
 	private readonly subscribers = new Set<ToolbarModifierSubscriber>();
 	private disposed = false;
 
@@ -61,32 +64,26 @@ export class ToolbarKeyTracker {
 	}
 
 	private ensureTracking(): void {
-		if (this.abort) {
+		this.listenTo(window);
+	}
+
+	/** Track modifier keys in another window too, such as a pop-out editor. */
+	listenTo(win: Window): void {
+		if (this.disposed || this.windows.has(win)) {
 			return;
 		}
-		this.abort = new AbortController();
+		this.abort ??= new AbortController();
+		this.windows.add(win);
 		const { signal } = this.abort;
-		window.addEventListener(
-			"keydown",
-			(event) => {
-				this.updateModifierState({
-					modPressed: event.metaKey || event.ctrlKey,
-					shiftPressed: event.shiftKey,
-				});
-			},
-			{ signal },
-		);
-		window.addEventListener(
-			"keyup",
-			(event) => {
-				this.updateModifierState({
-					modPressed: event.metaKey || event.ctrlKey,
-					shiftPressed: event.shiftKey,
-				});
-			},
-			{ signal },
-		);
-		window.addEventListener(
+		const track = (event: KeyboardEvent) => {
+			this.updateModifierState({
+				modPressed: event.metaKey || event.ctrlKey,
+				shiftPressed: event.shiftKey,
+			});
+		};
+		win.addEventListener("keydown", track, { signal });
+		win.addEventListener("keyup", track, { signal });
+		win.addEventListener(
 			"blur",
 			() => {
 				this.updateModifierState({ modPressed: false, shiftPressed: false });
