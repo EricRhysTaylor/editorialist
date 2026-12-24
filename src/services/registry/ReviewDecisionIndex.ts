@@ -44,9 +44,16 @@ export class ReviewDecisionIndex {
 	// Duplicate shapes are collapsed (some suggestions produce identical
 	// canonical+legacy strings); preserves the original `filter(indexOf)` dedupe.
 	// (was ReviewRegistryService.createPersistedReviewDecisionKeys)
+	// A suggestion whose payload matching replaced also has the keys of its own
+	// words (`parsedParts`), where an acceptance is filed.
 	keysFor(notePath: string, suggestion: ReviewSuggestion): string[] {
 		const { studioId, batchId } = suggestion.source;
 		if (studioId && batchId) return this.studioKeys(notePath, batchId, studioId);
+		const keys = this.keysForParts(notePath, suggestion, getSuggestionSignatureParts(suggestion));
+		return suggestion.parsedParts ? [...new Set([...keys, ...this.keysForParts(notePath, suggestion, suggestion.parsedParts)])] : keys;
+	}
+
+	private keysForParts(notePath: string, suggestion: ReviewSuggestion, parts: string[]): string[] {
 		const keys: string[] = [];
 		for (const noteIdentity of this.deps.noteIdentitiesOf(notePath)) {
 			keys.push(
@@ -58,7 +65,7 @@ export class ReviewDecisionIndex {
 					suggestion.contributor.raw.rawType ?? "",
 					suggestion.contributor.raw.rawProvider ?? "",
 					suggestion.contributor.raw.rawModel ?? "",
-					...getSuggestionSignatureParts(suggestion),
+					...parts,
 					suggestion.why ?? "",
 				].join("::"),
 			);
@@ -69,7 +76,7 @@ export class ReviewDecisionIndex {
 					suggestion.executionMode,
 					suggestion.contributor.displayName,
 					getLegacyContributorSignatureKind(suggestion.contributor),
-					...getSuggestionSignatureParts(suggestion),
+					...parts,
 					suggestion.why ?? "",
 				].join("::"),
 			);
@@ -105,7 +112,8 @@ export class ReviewDecisionIndex {
 			...session,
 			suggestions: session.suggestions.map((suggestion) => {
 				const record = this.getRecord(index, session.notePath, suggestion);
-				if (!record) {
+				// The engine has already weighed an acceptance against the note's text.
+				if (!record || record.status === "accepted") {
 					return suggestion;
 				}
 
@@ -181,7 +189,10 @@ export class ReviewDecisionIndex {
 		options?: { sessionId?: string; sessionStartedAt?: number },
 	): boolean {
 		const keys = this.keysFor(notePath, suggestion);
-		const key = keys[0];
+		// An acceptance has to be found again once its passage is gone from the note.
+		const key = status === "accepted" && suggestion.parsedParts && !suggestion.source.studioId
+			? this.keysForParts(notePath, suggestion, suggestion.parsedParts)[0]
+			: keys[0];
 		if (!key) {
 			return false;
 		}

@@ -6,6 +6,9 @@ import { maskNonProse } from "./TextMatching";
 import type { SuggestionParser } from "./SuggestionParser";
 
 export class ReviewEngine {
+	/** Whether the saved data holds the author's acceptance of a suggestion. The registry, which owns that data, sets it. */
+	wasAccepted: ((notePath: string, suggestion: ReviewSuggestion) => boolean) | null = null;
+
 	constructor(
 		private readonly parser: SuggestionParser,
 		private readonly matchEngine: MatchEngine,
@@ -14,10 +17,8 @@ export class ReviewEngine {
 	buildSession(notePath: string, noteText: string, previousSession?: ReviewSession | null): ReviewSession {
 		const parsedDocument = this.parser.parse(noteText);
 		const reconciledSuggestions = this.reconcileSuggestions(parsedDocument.suggestions, previousSession);
-		const resolvedSuggestions = this.matchEngine.matchSuggestions(
-			this.maskReviewBlocks(noteText, parsedDocument.blocks),
-			reconciledSuggestions,
-		);
+		const prose = this.maskReviewBlocks(noteText, parsedDocument.blocks);
+		const resolvedSuggestions = reconciledSuggestions.map((suggestion) => this.matchWithSavedAcceptance(notePath, prose, suggestion));
 
 		return {
 			notePath,
@@ -26,6 +27,22 @@ export class ReviewEngine {
 			suggestions: this.finalizeStatuses(resolvedSuggestions),
 			memos: parsedDocument.memos,
 		};
+	}
+
+	// Once an accepted change is in the note, matching alone often cannot tell it
+	// was made: the new wording can stand elsewhere too, and a cut leaves nothing
+	// to find. So the saved acceptance decides, unless the old text is back, as
+	// after an undo in the editor.
+	private matchWithSavedAcceptance(notePath: string, prose: string, suggestion: ReviewSuggestion): ReviewSuggestion {
+		const matched = this.matchEngine.matchSuggestion(prose, suggestion);
+		if (
+			(matched.status !== "pending" && matched.status !== "unresolved")
+			|| !this.wasAccepted?.(notePath, matched)
+			|| this.matchEngine.hasOriginalText(prose, suggestion, matched)
+		) {
+			return matched;
+		}
+		return this.matchEngine.matchSuggestion(prose, { ...suggestion, status: "accepted" });
 	}
 
 	refreshSuggestions(noteText: string, suggestions: ReviewSuggestion[]): ReviewSuggestion[] {

@@ -15,6 +15,11 @@ export function isAnchorMarker(original: string): boolean {
 	return ANCHOR_MARKER.test(original);
 }
 
+/** The text an anchor directive adds, without the directive itself. */
+export function anchorEditBody(original: string, revised: string): string | null {
+	return isAnchorMarker(original) ? revised.match(REVISED_DIRECTIVE)?.[2]?.trim() || null : null;
+}
+
 export function rewriteAnchorEdit(
 	noteText: string,
 	original: string,

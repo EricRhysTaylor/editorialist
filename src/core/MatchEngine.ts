@@ -9,9 +9,9 @@ import type {
 	ReviewSuggestion,
 	ReviewTargetRef,
 } from "../models/ReviewSuggestion";
-import { rewriteAnchorEdit } from "./AnchorDirective";
+import { anchorEditBody, rewriteAnchorEdit } from "./AnchorDirective";
 import { FORMATTING_CONFLICT_REASON, FORMATTING_KEPT_REASON, planEmphasisReplacement } from "./EmphasisCarry";
-import { createSuggestionApplyPlan } from "./OperationSupport";
+import { createSuggestionApplyPlan, getSuggestionPrimaryTarget, getSuggestionSignatureParts } from "./OperationSupport";
 import { findApproximateMatch, findExactMatches, findFuzzyMatches, normalizeMatchText } from "./TextMatching";
 
 interface TextResolution {
@@ -59,6 +59,30 @@ export class MatchEngine {
 
 	matchSuggestion(noteText: string, suggestion: ReviewSuggestion): ReviewSuggestion {
 		return this.operationMatchers[suggestion.operation](noteText, suggestion);
+	}
+
+	/**
+	 * Whether the passage a suggestion would change stands in the note as it did
+	 * before the suggestion was applied. `parsed` is the suggestion before matching,
+	 * `matched` after it. A passage found inside the new wording is part of the
+	 * applied change, not the old text.
+	 */
+	hasOriginalText(noteText: string, parsed: ReviewSuggestion, matched: ReviewSuggestion): boolean {
+		if (matched.operation === "move") {
+			return Boolean(matched.location.relocation?.canApply);
+		}
+		const target = getSuggestionPrimaryTarget(matched);
+		const { startOffset, endOffset } = target ?? {};
+		if ((target?.matchType !== "exact" && target?.matchType !== "formatting") || startOffset === undefined || endOffset === undefined) {
+			return false;
+		}
+		const replacements = matched.operation === "edit"
+			? [matched.payload.revised, parsed.operation === "edit" ? anchorEditBody(parsed.payload.original, parsed.payload.revised) : null]
+			: matched.operation === "cut" ? [] : [matched.payload.suggestion];
+		return !replacements.some((text) => text && [
+			...findExactMatches(noteText, text).map((start) => ({ startOffset: start, endOffset: start + text.length })),
+			...findFuzzyMatches(noteText, text),
+		].some((range) => range.startOffset <= startOffset && endOffset <= range.endOffset));
 	}
 
 	private resolveEditSuggestion(noteText: string, suggestion: EditSuggestion): EditSuggestion {
@@ -114,6 +138,7 @@ export class MatchEngine {
 
 		return {
 			...suggestion,
+			parsedParts: suggestion.parsedParts ?? getSuggestionSignatureParts(suggestion),
 			payload: {
 				original: rewrite.original,
 				revised: rewrite.revised,
@@ -257,6 +282,7 @@ export class MatchEngine {
 		return {
 			...suggestion,
 			status: this.preserveTerminalStatus(suggestion.status, "pending"),
+			parsedParts: suggestion.parsedParts ?? getSuggestionSignatureParts(suggestion),
 			payload: {
 				...suggestion.payload,
 				target: resolvedText,

@@ -43,7 +43,7 @@ export interface ReviewStateMachineHost {
 		persistReviewDecision(
 			notePath: string,
 			suggestion: ReviewSuggestion,
-			status: "rejected" | "rewritten" | "deferred",
+			status: "accepted" | "rejected" | "rewritten" | "deferred",
 			options: { persist: false; sessionId?: string; sessionStartedAt?: number },
 		): Promise<void>;
 		clearPersistedReviewDecision(

@@ -118,6 +118,10 @@ export interface ReviewSuggestionBase<T extends SupportedReviewOperationType, P>
 	// grammar. Shown beside the suggestion; never applied.
 	context?: SceneContextRef[];
 	executionMode: ReviewExecutionMode;
+	// What the entry said, when matching replaced the payload with the passage it
+	// found in the note. A saved acceptance is filed under these words: once the
+	// edit is in, the same entry no longer finds that passage.
+	parsedParts?: string[];
 	payload: P;
 }
 

@@ -427,11 +427,11 @@ describe("invariant: every persisted decision key resolves to a session suggesti
 		const b = suggestion("r1", "pending");
 		const s = session("n.md", [a, b]);
 
-		await service.persistReviewDecision("n.md", a, "accepted", { persist: false });
+		await service.persistReviewDecision("n.md", a, "rewritten", { persist: false });
 		await service.persistReviewDecision("n.md", b, "rejected", { persist: false });
 
 		const applied = service.applyPersistedReviewState(s);
-		expect(applied.suggestions.find((x) => x.id === a.id)?.status).toBe("accepted");
+		expect(applied.suggestions.find((x) => x.id === a.id)?.status).toBe("rewritten");
 		expect(applied.suggestions.find((x) => x.id === b.id)?.status).toBe("rejected");
 
 		// One key per decided suggestion — no duplicate/orphan keys.

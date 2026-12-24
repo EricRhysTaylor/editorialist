@@ -143,6 +143,8 @@ export class ReviewRegistryService {
 		// layer.
 		private readonly openNoteTextResolver: (notePath: string) => string | null,
 	) {
+		this.reviewEngine.wasAccepted = (notePath, suggestion) =>
+			this.decisionIndex.getRecord(this.reviewDecisionIndex, notePath, suggestion)?.status === "accepted";
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
 			getSceneReviewIndex: () => this.sceneReviewIndex,
@@ -799,8 +801,16 @@ export class ReviewRegistryService {
 			{ sessionId: options?.sessionId, sessionStartedAt: options?.sessionStartedAt },
 		);
 
-		// Unlike reject/defer/rewrite, applying a change intentionally clears its
-		// override. Mirror the live result without forcing acceptance on undo.
+		// An accepted suggestion that is open again had its old text put back in
+		// the note. Its acceptance ends there, so a later rewrite by hand does not
+		// bring it back.
+		let acceptanceEnded = false;
+		for (const suggestion of session.suggestions) {
+			if (suggestion.status === "pending" && this.decisionIndex.getRecord(this.reviewDecisionIndex, session.notePath, suggestion)?.status === "accepted") {
+				acceptanceEnded = this.decisionIndex.clear(this.reviewDecisionIndex, session.notePath, suggestion) || acceptanceEnded;
+			}
+		}
+
 		let studioChanged = false;
 		for (const suggestion of session.suggestions) {
 			const { batchId, studioId } = suggestion.source;
@@ -813,7 +823,7 @@ export class ReviewRegistryService {
 			entry.studioAcceptedIds = accepted ? [...ids, studioId] : ids.filter(id => id !== studioId);
 			studioChanged = true;
 		}
-		if (didChange || studioChanged) {
+		if (didChange || studioChanged || acceptanceEnded) {
 			this.reviewerSignalIndex = nextIndex;
 			if (options?.persist !== false) {
 				await this.persistData();

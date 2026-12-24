@@ -360,11 +360,13 @@ export class ReviewStateMachine {
 		// (undoable) and the registry projections cannot silently diverge
 		// from the applied document state.
 		try {
-			await this.host.registry.clearPersistedReviewDecision(context.filePath, suggestion, {
+			const { sessionId, sessionStartedAt } = this.host.getCurrentSessionTrackingContext();
+			await this.host.registry.persistReviewDecision(context.filePath, suggestion, "accepted", {
 				persist: false,
+				sessionId,
+				sessionStartedAt,
 			});
 			await this.host.refreshSessionAfterAcceptedEdit(session, suggestion.id);
-			const { sessionId, sessionStartedAt } = this.host.getCurrentSessionTrackingContext();
 			await this.host.registry.syncReviewerSignalsForSession(this.host.store.getSession(), {
 				persist: false,
 				sessionId,
@@ -597,11 +599,16 @@ export class ReviewStateMachine {
 			});
 		}
 		try {
-			await this.host.registry.clearPersistedReviewDecision(notePath, suggestion, {
-				persist: false,
-			});
 			await this.host.registry.syncReviewerSignalsForSession(this.host.store.getSession(), {
 				persist: false,
+			});
+			// The edit is in the note, so the record says so, after the sync above:
+			// the session may still hold the suggestion as open.
+			const { sessionId, sessionStartedAt } = this.host.getCurrentSessionTrackingContext();
+			await this.host.registry.persistReviewDecision(notePath, suggestion, "accepted", {
+				persist: false,
+				sessionId,
+				sessionStartedAt,
 			});
 			await this.host.registry.syncSceneInventoryForSession(this.host.store.getSession());
 		} catch {
