@@ -850,10 +850,12 @@ export default class EditorialistPlugin extends Plugin {
 		}).open();
 	}
 
-	// The Ed panel is a single leaf that holds EITHER the review or the
-	// editorialism view. Open/reveal reuses any existing Ed leaf (either type)
-	// and detaches stray duplicates, so opening or toggling never spawns a
-	// second tab. Returns the leaf, or null when no sidebar slot is available.
+	// The Ed panel is a single sidebar leaf that holds one Editorialist view at
+	// a time. Open/reveal reuses an existing Ed leaf in either sidebar and
+	// detaches extra copies in the sidebars, so opening or toggling never spawns
+	// a second sidebar tab. A tab the author placed in the main area or a pop-out
+	// window is theirs and is left alone (Eric, 2026-12-24). Returns the leaf, or
+	// null when no sidebar slot is available.
 	private async openEditorialistPanel(viewType: string): Promise<WorkspaceLeaf | null> {
 		const existing = [
 			...this.app.workspace.getLeavesOfType(TODAY_VIEW_TYPE),
@@ -865,9 +867,9 @@ export default class EditorialistPlugin extends Plugin {
 		];
 		// Prefer the existing dock even when an older workspace restored a tab.
 		const { leftSplit, rightSplit } = this.app.workspace;
-		const primary = existing.find((leaf) => leaf.getRoot() === rightSplit)
-			?? existing.find((leaf) => leaf.getRoot() === leftSplit);
-		const duplicates = existing.filter((leaf) => leaf !== primary);
+		const docked = existing.filter((leaf) => leaf.getRoot() === rightSplit || leaf.getRoot() === leftSplit);
+		const primary = docked.find((leaf) => leaf.getRoot() === rightSplit) ?? docked[0];
+		const duplicates = docked.filter((leaf) => leaf !== primary);
 		const leaf = primary ?? this.app.workspace.getRightLeaf(false);
 		if (!leaf) {
 			return null;

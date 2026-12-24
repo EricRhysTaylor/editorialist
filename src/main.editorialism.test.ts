@@ -46,7 +46,7 @@ describe("Standalone Editorialism imports", () => {
 });
 
 describe("Editorialist sidebar placement", () => {
-	it.each(["left", "right", "main"])("reopens from the %s area", async side => {
+	it.each(["left", "right", "main", "popout"])("reopens from the %s area", async side => {
 		const leaf = (root: string) => ({
 			getRoot: () => root, view: { getViewType: () => "previous" }, setViewState: vi.fn(), detach: vi.fn(),
 		});
@@ -58,8 +58,28 @@ describe("Editorialist sidebar placement", () => {
 		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
 		Object.assign(plugin, { app: { workspace } });
 		await plugin.openAuthorPlanner();
-		expect(workspace.revealLeaf).toHaveBeenCalledWith(side === "main" ? fallback : previous);
-		expect(previous.detach).toHaveBeenCalledTimes(side === "main" ? 1 : 0);
+		const docked = side === "left" || side === "right";
+		expect(workspace.revealLeaf).toHaveBeenCalledWith(docked ? previous : fallback);
+		// A tab in the main area or a pop-out window is the author's; it stays open.
+		expect(previous.detach).not.toHaveBeenCalled();
+	});
+
+	it("closes an extra sidebar copy but not a main-area tab", async () => {
+		const leaf = (root: string) => ({
+			getRoot: () => root, view: { getViewType: () => "previous" }, setViewState: vi.fn(), detach: vi.fn(),
+		});
+		const right = leaf("right"), left = leaf("left"), main = leaf("main");
+		const workspace = {
+			leftSplit: "left", rightSplit: "right", getLeavesOfType: vi.fn().mockReturnValueOnce([main, left, right]).mockReturnValue([]),
+			getRightLeaf: vi.fn(), revealLeaf: vi.fn(),
+		};
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		Object.assign(plugin, { app: { workspace } });
+		await plugin.openAuthorPlanner();
+		expect(workspace.revealLeaf).toHaveBeenCalledWith(right);
+		expect(left.detach).toHaveBeenCalledTimes(1);
+		expect(main.detach).not.toHaveBeenCalled();
+		expect(right.detach).not.toHaveBeenCalled();
 	});
 });
 
