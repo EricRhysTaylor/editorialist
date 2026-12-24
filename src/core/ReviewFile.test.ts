@@ -257,6 +257,8 @@ it.each([
 	["a percentage with a space, and two comments", ["100 %% sure. %% Note %% and %% Note %% then 50 %% off."]],
 	["a percentage with a nonbreaking space", ["100\u00a0%% sure. %% Note %% and 50\u202f%% off."]],
 	["a percentage with a wide space", ["100" + " ".repeat(30) + "%% sure. %% Note %% and 50" + "\u2003".repeat(30) + "%% off."]],
+	["a percentage with a space written as a code", ["100&#160;%% sure. %% Note %% and 50&#xA0;%% off."]],
+	["a percentage with a space written as a name", ["100&thinsp;%% sure. %% Note %% and 50&ensp;%% off."]],
 	["a percentage in brackets", ["(100) %% sure. %% Note %% and (50) %% off."]],
 	["a percentage in a tag", ["<b>100</b> %% sure. %% Note %% and <b>50</b> %% off."]],
 	["a percentage in emphasis", ["**100** %% sure. %% Note %% and **50** %% off."]],

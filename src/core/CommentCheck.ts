@@ -58,7 +58,7 @@ function looksReversed(first: string, between: string, second: string): boolean 
 }
 
 /** Whether a comment's marks could be the signs of two percentages: one after a number, one that a number ends at. Other marks can sit between. */
-const NUMBER_BEFORE = /\p{N}(?:[^\S\n]|[*_~=)\]"'”’\p{Cf}]|&nbsp;|<\/?[a-z][^<>\n]*>)*$/iu;
+const NUMBER_BEFORE = /\p{N}(?:[^\S\n]|[*_~=)\]"'”’\p{Cf}]|&(?:[a-z]\w*|#\d+|#x[\da-f]+);|<\/?[a-z][^<>\n]*>)*$/iu;
 function afterNumber(text: string, start: number, content: string): boolean {
 	return /^[^\p{L}\p{N}]/u.test(content) && NUMBER_BEFORE.test(text.slice(Math.max(0, start - 200), start));
 }
