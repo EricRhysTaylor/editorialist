@@ -64,6 +64,8 @@ export interface ReviewBatchProcessorHost {
 	// Confirmation and duplicate-import prompts, reached through the host so
 	// this module holds no runtime UI import.
 	openChoiceModal<T extends string>(options: EditorialistChoiceModalOptions<T>): Promise<T | null>;
+	// Warns before a finished pass from a person is cleared; false means keep it.
+	confirmClearingAnsweredPass(batchIds: readonly string[]): Promise<boolean>;
 	// registry
 	findDuplicateSweep(batch: ReviewImportBatch): ReviewSweepRegistryEntry | null;
 	recordImportedBatch(
@@ -465,7 +467,7 @@ export class ReviewBatchProcessor {
 				{ label: "Cancel", value: "cancel" },
 			],
 		});
-		if (choice !== "confirm") {
+		if (choice !== "confirm" || !(await this.host.confirmClearingAnsweredPass([completedSweep.batchId]))) {
 			return;
 		}
 

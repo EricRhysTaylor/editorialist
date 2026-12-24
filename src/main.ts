@@ -392,6 +392,7 @@ export default class EditorialistPlugin extends Plugin {
 		formatRelativeTime: (timestamp: number) => formatRelativeTime(timestamp),
 		getBatchDecisionStats: (batchId) => this.registry.getBatchDecisionStats(batchId),
 		openChoiceModal: (options) => openEditorialistChoiceModal(this.app, options),
+		confirmClearingAnsweredPass: (batchIds) => this.confirmClearingAnsweredPass(batchIds),
 		resetBatchHistoryInRegistry: (batchId) => this.registry.resetBatchHistory(batchId),
 		openExistingSweep: (entry) => this.workflow.openExistingSweep(entry),
 		startGuidedSweep: (batchId, importedAt, notePaths) =>
@@ -2230,7 +2231,7 @@ export default class EditorialistPlugin extends Plugin {
 					{ label: "Cancel", value: "cancel" },
 				],
 			});
-			if (choice !== "end" || !(await this.confirmClearingAnsweredPass(selected))) return;
+			if (choice !== "end" || !(await this.confirmClearingAnsweredPass(selected.map((entry) => entry.batchId)))) return;
 			if (selected.some((entry) => JSON.stringify(entry.importedNotePaths) !== JSON.stringify(this.getSweepRegistryEntry(entry.batchId)?.importedNotePaths))) {
 				throw new Error("The selected scenes changed. Choose Clear feedback from scenes again.");
 			}
@@ -2263,12 +2264,13 @@ export default class EditorialistPlugin extends Plugin {
 	// The response to an editor is composed from the review blocks alone, and the
 	// author's replies are saved under the pass's own ID, so importing the
 	// feedback again would not bring them back. Asked only for a finished pass
-	// from a person (Eric, 2026-12-24).
-	private async confirmClearingAnsweredPass(entries: readonly ReviewSweepRegistryEntry[]): Promise<boolean> {
-		for (const entry of entries) {
-			if (entry.status !== "completed") continue;
-			const scenes = (await this.collectBatchScenes(entry.batchId))?.scenes ?? [];
-			if (!batchResponder(scenes.flatMap((scene) => [...scene.suggestions, ...scene.memos]), entry.batchId)) continue;
+	// from a person (Eric, 2026-12-24). Clear feedback from scenes, Clean review
+	// blocks and Clean resolved passes all ask here.
+	private async confirmClearingAnsweredPass(batchIds: readonly string[]): Promise<boolean> {
+		for (const batchId of batchIds) {
+			if (this.getSweepRegistryEntry(batchId)?.status !== "completed") continue;
+			const scenes = (await this.collectBatchScenes(batchId))?.scenes ?? [];
+			if (!batchResponder(scenes.flatMap((scene) => [...scene.suggestions, ...scene.memos]), batchId)) continue;
 			return await openEditorialistChoiceModal(this.app, {
 				title: "Clear feedback from scenes?",
 				description: "Your response to your editor is built from this feedback. Once it's cleared, you can't build that response from these scenes.",
@@ -2307,7 +2309,8 @@ export default class EditorialistPlugin extends Plugin {
 		if (
 			!(await this.confirmReviewBlockRemoval(
 				`This removes the imported review blocks of ${batchIds.length} resolved ${batchIds.length === 1 ? "pass" : "passes"} from their scenes.`,
-			))
+			)) ||
+			!(await this.confirmClearingAnsweredPass(batchIds))
 		) {
 			return 0;
 		}

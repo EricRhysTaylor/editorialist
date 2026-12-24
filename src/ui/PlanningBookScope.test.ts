@@ -204,7 +204,7 @@ it("clears the previous engagement if the manuscript switches during a read", as
 
 it("does not report a blocked batch as cleaned after the target changes", async () => {
 	const host = {
-		getCleanableBatchIds: () => ["batch"], confirmReviewBlockRemoval: async () => true,
+		getCleanableBatchIds: () => ["batch"], confirmReviewBlockRemoval: async () => true, confirmClearingAnsweredPass: async () => true,
 		batchProcessor: { cleanupReviewBatch: async () => ({ removedCount: 0, skippedUnfencedCount: 0, skipped: true }) },
 		refreshReviewPanel: vi.fn(),
 	};

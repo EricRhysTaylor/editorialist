@@ -35,6 +35,7 @@ function makeHost(overrides: Partial<ReviewBatchProcessorHost> = {}) {
 		syncSceneInventory: async () => { calls.push("syncSceneInventory"); },
 		getBatchDecisionStats: () => ({ accepted: 0, rejected: 0, rewritten: 0, deferred: 0 }),
 		openChoiceModal: async () => null,
+		confirmClearingAnsweredPass: async () => true,
 		resetBatchHistoryInRegistry: async () => ({
 			removedDecisions: 3,
 			removedSignals: 2,
