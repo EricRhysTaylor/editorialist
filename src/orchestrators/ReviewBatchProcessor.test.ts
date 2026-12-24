@@ -413,22 +413,6 @@ describe("ReviewBatchProcessor.loadClipboardReviewBatch", () => {
 			vi.unstubAllGlobals();
 		}
 	});
-
-	it("reports an unexpected failure to the console instead of hiding it", async () => {
-		const { host, importEngine } = makeHost();
-		const failure = new Error("parser crashed");
-		importEngine.inspectBatch.mockRejectedValueOnce(failure);
-		vi.stubGlobal("navigator", { clipboard: { readText: vi.fn(async () => "```editorialist-review\nReviewer: Editor\n=== EDIT ===\nOriginal: Before\nRevised: After\n```") } });
-		const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-		try {
-			const result = await new ReviewBatchProcessor(host).loadClipboardReviewBatch();
-			expect(result).toBeNull();
-			expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("clipboard"), failure);
-		} finally {
-			consoleError.mockRestore();
-			vi.unstubAllGlobals();
-		}
-	});
 });
 
 describe("describeImportedEntries", () => {

@@ -235,8 +235,7 @@ export async function readRadialTimelineActiveBookScope(app: App): Promise<Activ
 			// Only a real RT book folder is a structured (scene-class) scope.
 			structured: normalizedSourceFolder !== null,
 		};
-	} catch (error) {
-		console.warn("Editorialist: could not read Radial Timeline's active book", error);
+	} catch {
 		return {
 			label: null,
 			sourceFolder: null,
