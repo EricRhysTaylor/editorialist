@@ -2230,7 +2230,7 @@ export default class EditorialistPlugin extends Plugin {
 					{ label: "Cancel", value: "cancel" },
 				],
 			});
-			if (choice !== "end") return;
+			if (choice !== "end" || !(await this.confirmClearingAnsweredPass(selected))) return;
 			if (selected.some((entry) => JSON.stringify(entry.importedNotePaths) !== JSON.stringify(this.getSweepRegistryEntry(entry.batchId)?.importedNotePaths))) {
 				throw new Error("The selected scenes changed. Choose Clear feedback from scenes again.");
 			}
@@ -2258,6 +2258,27 @@ export default class EditorialistPlugin extends Plugin {
 		} finally {
 			this.endingReviewRound = false;
 		}
+	}
+
+	// The response to an editor is composed from the review blocks alone, and the
+	// author's replies are saved under the pass's own ID, so importing the
+	// feedback again would not bring them back. Asked only for a finished pass
+	// from a person (Eric, 2026-12-24).
+	private async confirmClearingAnsweredPass(entries: readonly ReviewSweepRegistryEntry[]): Promise<boolean> {
+		for (const entry of entries) {
+			if (entry.status !== "completed") continue;
+			const scenes = (await this.collectBatchScenes(entry.batchId))?.scenes ?? [];
+			if (!batchResponder(scenes.flatMap((scene) => [...scene.suggestions, ...scene.memos]), entry.batchId)) continue;
+			return await openEditorialistChoiceModal(this.app, {
+				title: "Clear feedback from scenes?",
+				description: "Your response to your editor is built from this feedback. Once it's cleared, you can't build that response from these scenes.",
+				choices: [
+					{ label: "Cancel", value: "cancel" },
+					{ label: "Clear anyway", value: "clear" },
+				],
+			}) === "clear";
+		}
+		return true;
 	}
 
 	// Sweep batches in the active book that are fully decided and still carry a
