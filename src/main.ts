@@ -2275,7 +2275,7 @@ export default class EditorialistPlugin extends Plugin {
 		}
 		if (
 			!(await this.confirmReviewBlockRemoval(
-				`This removes the imported review blocks of ${batchIds.length} resolved batch${batchIds.length === 1 ? "" : "es"} from their scenes.`,
+				`This removes the imported review blocks of ${batchIds.length} resolved ${batchIds.length === 1 ? "pass" : "passes"} from their scenes.`,
 			))
 		) {
 			return 0;
@@ -2292,7 +2292,7 @@ export default class EditorialistPlugin extends Plugin {
 		this.refreshReviewPanel();
 		new Notice(
 			`Cleaned ${cleaned} ${cleaned === 1 ? "pass" : "passes"} (${blocksRemoved} review block${blocksRemoved === 1 ? "" : "s"}) from their scenes.` +
-				(cleaned < batchIds.length ? ` ${batchIds.length - cleaned} batch${batchIds.length - cleaned === 1 ? " was" : "es were"} left uncleaned because the manuscript target or saved registry changed.` : "") +
+				(cleaned < batchIds.length ? ` ${batchIds.length - cleaned} ${batchIds.length - cleaned === 1 ? "pass was" : "passes were"} left uncleaned because the manuscript target or saved registry changed.` : "") +
 				describeUnremovedBlocksSuffix(skippedUnfencedCount),
 		);
 		return cleaned;
@@ -4169,7 +4169,7 @@ export default class EditorialistPlugin extends Plugin {
 		const prompt =
 			batchIds.length === 1
 				? "This removes this pass's imported review blocks from their scenes."
-				: `This removes ${batchIds.length} batches' imported review blocks from their scenes.`;
+				: `This removes the imported review blocks of ${batchIds.length} passes from their scenes.`;
 		if (!(await this.confirmReviewBlockRemoval(prompt))) {
 			return;
 		}

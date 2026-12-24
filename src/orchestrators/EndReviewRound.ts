@@ -116,7 +116,7 @@ export async function endReviewRound(
 		const restored = await mutation.rollback();
 		let reconciled = true;
 		try { await host.sync(); } catch { reconciled = false; }
-		throw new Error(`${error instanceof Error ? error.message : "Could not end the round."} ${restored && reconciled ? "Changes were rolled back." : "Recovery is incomplete; inspect the affected scenes before continuing."}`);
+		throw new Error(`${error instanceof Error ? error.message : "Could not clear the feedback."} ${restored && reconciled ? "Changes were rolled back." : "Recovery is incomplete; inspect the affected scenes before continuing."}`);
 	}
 	host.clearNavigation(ids);
 }
