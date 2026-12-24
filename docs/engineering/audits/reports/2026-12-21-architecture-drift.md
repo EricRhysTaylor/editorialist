@@ -141,7 +141,11 @@ Next step: Needs Eric
 
 ### AD-2026-12-21-#6 — Opening any Editorialist panel closes Editorialist tabs outside the side docks
 
-Next step: Needs Eric
+Next step: for Code fixes
+
+- **Decision (Eric, 2026-12-24):** yes, leave Editorialist tabs in the main
+  area or a pop-out window alone. Only extra copies in the side docks are
+  closed when a panel opens.
 
 - **Status:** Confirmed (code read end to end; intentional per 9c205e2)
 - **Concerns:** ownership | orchestration
