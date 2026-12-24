@@ -93,6 +93,15 @@ describe("Writing Studio bridge", () => {
 		expect(directory.getProfiles()).toEqual([]);
 	});
 
+	it("keeps the author when the import fails after writing to the scenes", async () => {
+		const directory = new ContributorDirectory();
+		const { host, bridge, linked } = fixture(directory);
+		const write = host.importBatch;
+		host.importBatch = async batch => { await write(batch); throw new Error("record failed"); };
+		await expect(bridge.send(pass, linked)).rejects.toThrow("record failed");
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+	});
+
 	it("keeps the author once the edits are imported", async () => {
 		const directory = new ContributorDirectory();
 		const { bridge, linked } = fixture(directory);

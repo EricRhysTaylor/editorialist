@@ -1456,7 +1456,9 @@ export default class EditorialistPlugin extends Plugin {
 		// the contributors this inspection added.
 		inspect: async raw => {
 			const { value: batch, discard } = await this.reviewerDirectory.tentatively(() => this.importEngine.inspectBatch(raw));
-			return { batch, discard };
+			// Save the undo at once: an earlier save may have written the
+			// tentative contributor, and a restart would otherwise bring it back.
+			return { batch, discard: () => { discard(); void this.persistContributorProfilesIfNeeded(); } };
 		},
 		importBatch: batch => this.batchProcessor.importReviewBatch(batch, false),
 		save: agenda => this.editorialismService.saveEditorialismFile(agenda, async () => false),

@@ -167,6 +167,18 @@ describe("tentative contributor changes", () => {
 		expect(directory.getProfileById(june.id)?.aliases).toContain("J.");
 	});
 
+	it("keeps a new profile that another import relied on before the discard", async () => {
+		const directory = new ContributorDirectory();
+		const { discard } = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 1;
+		});
+		// A second import of June's notes succeeds while the first send waits.
+		directory.resolveContributor({ rawName: "June", rawType: "author" });
+		discard();
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+	});
+
 	it("discards at once when the work throws", async () => {
 		const directory = new ContributorDirectory();
 		await expect(directory.tentatively(async () => {

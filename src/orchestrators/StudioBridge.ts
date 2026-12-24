@@ -117,14 +117,18 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 				if (batch) verifyStudioBatch(batch, edits, pass.author);
 				checkScope();
 				for (const [key, group] of recovered) await linked({ type: group.type, key }, group.ids);
-				if (batch) {
-					checkScope();
-					if (!await host.importBatch(batch)) throw new Error("The edits were cancelled. No new comments or questions were sent.");
-				}
+				if (batch) checkScope();
 			} catch (error) {
 				// Until its edits are imported, a send leaves no contributor behind.
 				inspected?.discard();
 				throw error;
+			}
+			// An import that throws may already have written review blocks into
+			// the scenes, and they keep their contributor. One that returns false
+			// wrote nothing: it was cancelled, or found nothing to import.
+			if (batch && !await host.importBatch(batch)) {
+				inspected?.discard();
+				throw new Error("The edits were cancelled. No new comments or questions were sent.");
 			}
 			if (batch) await linked({ type: "batch", key: batch.batchId }, edits.map(item => item.id));
 			if (agenda) {

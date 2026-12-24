@@ -25,6 +25,11 @@ import type {
 export class ContributorDirectory {
 	private profiles: ContributorProfile[] = [];
 	private didChange = false;
+	// When each profile was last resolved outside a tentative inspection, so a
+	// discard leaves alone a profile that a later import has since relied on.
+	private uses = 0;
+	private lastUse = new Map<string, number>();
+	private inTentative = 0;
 
 	setProfiles(profiles: ContributorProfile[]): void {
 		this.didChange = false;
@@ -59,8 +64,15 @@ export class ContributorDirectory {
 	 */
 	async tentatively<T>(work: () => Promise<T>): Promise<{ value: T; discard: () => void }> {
 		const before = new Map(this.profiles.map((profile) => [profile.id, structuredClone(profile)]));
-		const pending = work();
+		let pending: Promise<T>;
+		this.inTentative += 1;
+		try {
+			pending = work();
+		} finally {
+			this.inTentative -= 1;
+		}
 		const after = new Map(this.profiles.map((profile) => [profile.id, structuredClone(profile)]));
+		const mark = this.uses;
 		let discarded = false;
 		const discard = () => {
 			if (discarded) return;
@@ -73,6 +85,8 @@ export class ContributorDirectory {
 				if (same(original, made)) continue;
 				const index = this.profiles.findIndex((profile) => profile.id === id);
 				if (index === -1 || !same(this.profiles[index], made)) continue;
+				// Another import resolved this contributor since, and keeps it.
+				if ((this.lastUse.get(id) ?? 0) > mark) continue;
 				if (original) this.profiles[index] = structuredClone(original);
 				else this.profiles.splice(index, 1);
 				changed = true;
@@ -442,6 +456,10 @@ export class ContributorDirectory {
 		raw: ParsedContributorReference,
 		resolutionStatus: ReviewerResolutionStatus,
 	): ReviewContributor {
+		if (this.inTentative === 0) {
+			this.uses += 1;
+			this.lastUse.set(profile.id, this.uses);
+		}
 		return buildResolvedContributor(profile, raw, resolutionStatus);
 	}
 
