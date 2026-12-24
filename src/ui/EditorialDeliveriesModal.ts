@@ -39,7 +39,7 @@ export class EditorialDeliveriesModal extends Modal {
 				for (const id of delivery.batchIds) {
 					const batch = batches.find((item) => item.batchId === id);
 					const stats = this.plugin.getBatchDecisionStats(id);
-					card.createEl("p", { text: batch ? `Batch ${new Date(batch.importedAt).toLocaleDateString()} · ${stats.accepted + stats.rejected + stats.rewritten}/${batch.totalSuggestions} ${batch.totalSuggestions === 1 ? "decision" : "decisions"} · ${batch.status.replace(/_/g, " ")}` : `Batch ${id} · Unavailable for this book` });
+					card.createEl("p", { text: batch ? `Pass ${new Date(batch.importedAt).toLocaleDateString()} · ${stats.accepted + stats.rejected + stats.rewritten}/${batch.totalSuggestions} ${batch.totalSuggestions === 1 ? "decision" : "decisions"} · ${batch.status.replace(/_/g, " ")}` : `Pass ${id} · Unavailable for this book` });
 				}
 				if (!delivery.files.length && !delivery.batchIds.length) card.createEl("p", { text: "No feedback linked yet." });
 				const actions = card.createDiv({ cls: "editorialist-deliveries__actions" });
@@ -78,7 +78,7 @@ export class EditorialDeliveriesModal extends Modal {
 			input.addEventListener("change", () => { draft[kind] = input.checked ? [...new Set([...draft[kind], value])] : draft[kind].filter((item) => item !== value); });
 		};
 		form.createEl("h3", { text: "Line edits" });
-		form.createEl("p", { cls: "editorialist-deliveries__intro", text: "Batch progress counts suggestion decisions. Memos do not have completion decisions." });
+		form.createEl("p", { cls: "editorialist-deliveries__intro", text: "Pass progress counts suggestion decisions. Memos do not have completion decisions." });
 		for (const batch of batches) link(form, `${new Date(batch.importedAt).toLocaleString()} · ${batch.totalSuggestions} ${batch.totalSuggestions === 1 ? "suggestion" : "suggestions"} · ${batch.importedNotePaths.map((path) => path.split("/").pop()?.replace(/\.md$/i, "")).slice(0, 2).join(", ")}${batch.importedNotePaths.length > 2 ? "…" : ""}`, batch.batchId, "batchIds");
 		for (const id of draft.batchIds.filter((id) => !batches.some((batch) => batch.batchId === id))) link(form, `${id} · Unavailable`, id, "batchIds");
 		if (files.length || draft.files.length) {

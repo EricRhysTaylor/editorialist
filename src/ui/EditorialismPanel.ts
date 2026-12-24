@@ -429,7 +429,7 @@ export class EditorialismPanel extends ItemView {
 		text.createDiv({
 			cls: "editorialist-editorialism-panel__handoff-meta",
 			text: items.length
-				? [decisions ? `${decisions} ${decisions === 1 ? "decision" : "decisions"}` : "", questions ? `${questions} ${questions === 1 ? "question" : "questions"}` : ""].filter(Boolean).join(" · ") + " ready — edits and answers come back as a review batch."
+				? [decisions ? `${decisions} ${decisions === 1 ? "decision" : "decisions"}` : "", questions ? `${questions} ${questions === 1 ? "question" : "questions"}` : ""].filter(Boolean).join(" · ") + " ready — edits and answers come back as a pass."
 				: "Record decisions or ask questions on directives; the hand-off sends those together.",
 		});
 		const button = card.createEl("button", {

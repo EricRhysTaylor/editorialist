@@ -118,7 +118,7 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 			for (const [key, group] of recovered) await linked({ type: group.type, key }, group.ids);
 			if (batch) {
 				checkScope();
-				if (!await host.importBatch(batch)) throw new Error("Edit batch cancelled. No new comments or questions were sent.");
+				if (!await host.importBatch(batch)) throw new Error("The edits were cancelled. No new comments or questions were sent.");
 				await linked({ type: "batch", key: batch.batchId }, edits.map(item => item.id));
 			}
 			if (agenda) {
@@ -159,7 +159,7 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 				const matches = (await sceneReader(host)(item)).filter(s => s.source.batchId === receipt.key && sameEdit(s, item));
 				if (matches.length === 1) return host.openEdit(item.path, matches[0]!.id);
 			}
-			throw new Error("The linked review is unavailable. Check its file or batch in Editorialist.");
+			throw new Error("The linked review is unavailable. Check its file or pass in Editorialist.");
 		},
 	};
 }

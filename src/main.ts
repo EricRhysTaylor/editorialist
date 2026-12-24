@@ -906,7 +906,7 @@ export default class EditorialistPlugin extends Plugin {
 		const count = this.getCleanableBatchIds().length;
 		new Notice(
 			count > 0
-				? `Rescanned review blocks — ${count} batch${count === 1 ? "" : "es"} ready to clean.`
+				? `Rescanned review blocks — ${count} ${count === 1 ? "pass" : "passes"} ready to clean.`
 				: "Rescanned review blocks — nothing ready to clean.",
 		);
 	}
@@ -2186,7 +2186,7 @@ export default class EditorialistPlugin extends Plugin {
 			const scope = this.getActiveBookScopeInfo();
 			const entries = this.getEndableRoundBatches().map((entry) => structuredClone(entry));
 			if (entries.length === 0) {
-				new Notice("No removable review batches in the current book. Open a scene with feedback or select your manuscript folder.");
+				new Notice("No feedback to clear in the current book. Open a scene with feedback or select your manuscript folder.");
 				return;
 			}
 			let selected = entries;
@@ -2194,12 +2194,12 @@ export default class EditorialistPlugin extends Plugin {
 				const currentId = (this.getGuidedSweep()?.batchId ?? this.getCurrentBatchId());
 				const current = entries.find((entry) => entry.batchId === currentId);
 				const choice = await openEditorialistChoiceModal(this.app, {
-					title: "End current round",
+					title: "Clear feedback from scenes",
 					description: `Choose the feedback to remove from ${scope.label ?? "the current scene"}. Your manuscript edits will be kept.`,
 					details: entries.map((entry) => `${entry.batchId} · ${entry.importedNotePaths.length} ${entry.importedNotePaths.length === 1 ? "scene" : "scenes"}`),
 					choices: [
-						...(current ? [{ label: "Current batch only", value: "current" }] : []),
-						{ label: "All remaining batches in this book", value: "all" },
+						...(current ? [{ label: "Current pass only", value: "current" }] : []),
+						{ label: "All remaining passes in this book", value: "all" },
 						{ label: "Cancel", value: "cancel" },
 					],
 				});
@@ -2208,19 +2208,19 @@ export default class EditorialistPlugin extends Plugin {
 			}
 			const paths = [...new Set(selected.flatMap((entry) => entry.importedNotePaths))];
 			const choice = await openEditorialistChoiceModal(this.app, {
-				title: "End this round?",
-				description: `Remove ${selected.length} review batch${selected.length === 1 ? "" : "es"} from ${paths.length} scene${paths.length === 1 ? "" : "s"}? Your manuscript edits and decision counts will be retained. Unfinished suggestions will be removed without counting as rejected.`,
-				details: [...selected.map((entry) => `Batch: ${entry.batchId}`), ...paths],
+				title: "Clear this feedback?",
+				description: `Remove ${selected.length} ${selected.length === 1 ? "pass" : "passes"} from ${paths.length} scene${paths.length === 1 ? "" : "s"}? Your manuscript edits and decision counts will be retained. Unfinished suggestions will be removed without counting as rejected.`,
+				details: [...selected.map((entry) => `Pass: ${entry.batchId}`), ...paths],
 				choices: [
-					{ label: "End round and clear feedback", value: "end" },
+					{ label: "Clear feedback", value: "end" },
 					{ label: "Cancel", value: "cancel" },
 				],
 			});
 			if (choice !== "end") return;
 			if (selected.some((entry) => JSON.stringify(entry.importedNotePaths) !== JSON.stringify(this.getSweepRegistryEntry(entry.batchId)?.importedNotePaths))) {
-				throw new Error("The selected scenes changed. Open End current round again.");
+				throw new Error("The selected scenes changed. Choose Clear feedback from scenes again.");
 			}
-			if (manuscriptScopeKey(scope) !== manuscriptScopeKey(this.getActiveBookScopeInfo())) throw new Error("The manuscript target changed. Open End current round again.");
+			if (manuscriptScopeKey(scope) !== manuscriptScopeKey(this.getActiveBookScopeInfo())) throw new Error("The manuscript target changed. Choose Clear feedback from scenes again.");
 			await endReviewRound({
 				app: this.app,
 				getNoteContextByPath: (path) => this.getNoteContextByPath(path),
@@ -2266,7 +2266,7 @@ export default class EditorialistPlugin extends Plugin {
 	async cleanReadyBatches(): Promise<number> {
 		const batchIds = this.getCleanableBatchIds();
 		if (batchIds.length === 0) {
-			new Notice("No resolved batches are ready to clean.");
+			new Notice("No resolved passes are ready to clean.");
 			return 0;
 		}
 		if (
@@ -2287,7 +2287,7 @@ export default class EditorialistPlugin extends Plugin {
 		}
 		this.refreshReviewPanel();
 		new Notice(
-			`Cleaned ${cleaned} batch${cleaned === 1 ? "" : "es"} (${blocksRemoved} review block${blocksRemoved === 1 ? "" : "s"}) from their scenes.` +
+			`Cleaned ${cleaned} ${cleaned === 1 ? "pass" : "passes"} (${blocksRemoved} review block${blocksRemoved === 1 ? "" : "s"}) from their scenes.` +
 				(cleaned < batchIds.length ? ` ${batchIds.length - cleaned} batch${batchIds.length - cleaned === 1 ? " was" : "es were"} left uncleaned because the manuscript target or saved registry changed.` : "") +
 				describeUnremovedBlocksSuffix(skippedUnfencedCount),
 		);
@@ -2605,8 +2605,8 @@ export default class EditorialistPlugin extends Plugin {
 				otherPendingNotePaths,
 				editsReviewedLabel: `${completedSweep.totalSuggestions} edit${completedSweep.totalSuggestions === 1 ? "" : "s"} reviewed`,
 				description: unfinishedScenes > 0
-					? `${unfinishedScenes} more ${unfinishedScenes === 1 ? "scene" : "scenes"} in this batch still ${unfinishedScenes === 1 ? "has" : "have"} suggestions to review.`
-					: "Other scenes in this batch still have suggestions to review.",
+					? `${unfinishedScenes} more ${unfinishedScenes === 1 ? "scene" : "scenes"} in this pass still ${unfinishedScenes === 1 ? "has" : "have"} suggestions to review.`
+					: "Other scenes in this pass still have suggestions to review.",
 				nextSteps,
 			};
 		}
@@ -2648,7 +2648,7 @@ export default class EditorialistPlugin extends Plugin {
 		const title = !batchFinished
 			? `${this.toTitleCase(unitLabel)} complete`
 			: otherPendingNotePaths.length > 0
-				? "Batch complete"
+				? "Pass complete"
 				: "All revisions complete";
 		return { entry, unitLabel, isCleaned, batchFinished, pending, otherPendingNotePaths, title };
 	}
@@ -4066,7 +4066,7 @@ export default class EditorialistPlugin extends Plugin {
 		const prompt = buildDirectiveFixPrompt(directives, this.gatherReviewTemplateContext());
 		await this.copyTextToClipboard(
 			prompt,
-			"Prompt copied. Paste it to your AI, then import its reply as a review batch.",
+			"Prompt copied. Paste it to your AI, then import its reply as feedback.",
 			"Could not copy the prompt.",
 		);
 	}
@@ -4164,7 +4164,7 @@ export default class EditorialistPlugin extends Plugin {
 		}
 		const prompt =
 			batchIds.length === 1
-				? "This removes this batch's imported review blocks from their scenes."
+				? "This removes this pass's imported review blocks from their scenes."
 				: `This removes ${batchIds.length} batches' imported review blocks from their scenes.`;
 		if (!(await this.confirmReviewBlockRemoval(prompt))) {
 			return;

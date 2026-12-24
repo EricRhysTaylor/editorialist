@@ -1413,12 +1413,12 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		});
 		historyFooter.createDiv({
 			cls: "editorialist-settings__maintenance-note",
-			text: "Resetting history clears Editorialist’s saved decisions and batch tracking, not the review blocks currently written into notes.",
+			text: "Resetting history clears Editorialist’s saved decisions and pass tracking, not the review blocks currently written into notes.",
 		});
 		const historyActions = historyFooter.createDiv({
 			cls: "editorialist-settings__maintenance-actions editorialist-settings__maintenance-actions--reset-footer",
 		});
-		this.createActionButton(historyActions, "history", "Reset one batch", async () => {
+		this.createActionButton(historyActions, "history", "Reset one pass", async () => {
 			await this.handleResetSingleBatch();
 		});
 		this.createActionButton(historyActions, "rotate-ccw", "Reset all history", async () => {
@@ -1429,12 +1429,12 @@ export class EditorialistSettingTab extends PluginSettingTab {
 	private async handleResetSingleBatch(): Promise<void> {
 		const entries = this.plugin.getSweepRegistryEntries();
 		if (entries.length === 0) {
-			new Notice("No saved revision batches were found.");
+			new Notice("No saved passes were found.");
 			return;
 		}
 
 		const batchId = await openEditorialistChoiceModal(this.app, {
-			title: "Reset one batch",
+			title: "Reset one pass",
 			description: "Choose which imported revision pass to remove from saved Editorialist history.",
 			choices: entries.map((entry) => ({
 				label: this.formatSweepChoiceLabel(entry),
@@ -1447,9 +1447,9 @@ export class EditorialistSettingTab extends PluginSettingTab {
 
 		const confirm = await openEditorialistChoiceModal(this.app, {
 			title: "Confirm reset",
-			description: "This removes the saved decisions and stats for that batch. Review blocks still present in notes will be discovered again.",
+			description: "This removes the saved decisions and stats for that pass. Review blocks still present in notes will be discovered again.",
 			choices: [
-				{ label: "Reset batch", value: "reset" },
+				{ label: "Reset pass", value: "reset" },
 				{ label: "Cancel", value: "cancel" },
 			],
 		});
@@ -1461,15 +1461,15 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		void this.displayAsync(false);
 		new Notice(
 			result.removedDecisions > 0 || result.removedSignals > 0 || result.removedSweep
-				? "Reset saved history for that batch."
-				: "No saved history was found for that batch.",
+				? "Reset saved history for that pass."
+				: "No saved history was found for that pass.",
 		);
 	}
 
 	private async handleResetAllHistory(): Promise<void> {
 		const confirm = await openEditorialistChoiceModal(this.app, {
 			title: "Reset all revision history",
-			description: "This clears Editorialist’s saved batch history and decision stats. Review blocks still present in notes will be discovered again.",
+			description: "This clears Editorialist’s saved pass history and decision stats. Review blocks still present in notes will be discovered again.",
 			choices: [
 				{ label: "Reset all history", value: "reset" },
 				{ label: "Cancel", value: "cancel" },

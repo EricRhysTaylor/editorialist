@@ -400,7 +400,7 @@ export function renderWorkflowsDisclosure(
 	const workflows: Array<{ icon: string; title: string; body: string }> = [
 		{
 			icon: "download-cloud",
-			title: "Imported review batch",
+			title: "Imported pass",
 			body: "Pull in contributor notes from a human reader or AI editor. Each scene gets a review block appended to the end of the note; accept, reject, or rewrite each suggestion in turn, then clean the block away when you're done.",
 		},
 		{
@@ -623,7 +623,7 @@ export function renderRecentActivityBlock(
 				attr: { type: "button" },
 			});
 			setHoverLabel(cleanButton, cleanablePasses.length === 1
-				? "Clean this batch's review block from the scene"
+				? "Clean this pass's review block from the scene"
 				: `Clean ${cleanablePasses.length} review blocks from this scene`);
 			const cleanIcon = cleanButton.createSpan({ cls: "editorialist-panel__review-state-row-clean-icon" });
 			setIcon(cleanIcon, "eraser");

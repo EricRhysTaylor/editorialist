@@ -16,7 +16,7 @@
 
 ## What it does
 
-Editorialist turns outside feedback into a controlled revision workflow inside Obsidian. An editor's Word file with tracked changes and comments comes in directly, with no AI. Other feedback arrives as review batches in Editorialist's format, packaged by an AI: either the AI's own review, or a human editor's or beta reader's notes that an AI has converted. Editorialist imports each batch into the scene notes you are already editing, matches suggestions conservatively against note content, and lets you accept, reject, rewrite, defer, or archive each change. Long-form editorial agendas become Editorialisms, checklists pinned to the passages they concern, and **Editor engagement** schedules all of it, along with your own pending edits, against your deadline while tracking progress across the whole book.
+Editorialist turns outside feedback into a controlled revision workflow inside Obsidian. An editor's Word file with tracked changes and comments comes in directly, with no AI. Other feedback arrives as passes in Editorialist's format, packaged by an AI: either the AI's own review, or a human editor's or beta reader's notes that an AI has converted. Editorialist imports each pass into the scene notes you are already editing, matches suggestions conservatively against note content, and lets you accept, reject, rewrite, defer, or archive each change. Long-form editorial agendas become Editorialisms, checklists pinned to the passages they concern, and **Editor engagement** schedules all of it, along with your own pending edits, against your deadline while tracking progress across the whole book.
 
 Version **3.4.0** puts every round of edits on one grid of dots, scene by scene: copy edits, editorial-pass edits, Editorialism directives and pending edits, on **Today** under **Edits in** *(book)* and in each panel. The grid keeps each edit after you clean its scene; when a round is finished, the **…** rounds menu offers **Start a new round** or **Archive this round and start a new one**, with the totals kept under **Earlier rounds**. Hover a dot for a card with the edit, and hold Shift over it to light its scene on Radial Timeline's timeline, Timetable and canvases. Today also keeps your editor engagement and its bar in view until your question window closes.
 
@@ -39,15 +39,16 @@ An editor's round from start to finish: the notes come in, the AI you choose for
 ## How it works
 
 - In the review launcher, choose your editor's Word file with tracked changes, or copy the instructions for AI, send them with the prose or notes you want reviewed, then paste the formatted response back into Editorialist.
-- A **review batch** is the set of changes to review: line edits, cuts, moves, condenses, expands, and memos, from the Word file's tracked changes and comments or from the AI's formatted response.
-- Importing a batch appends **review blocks** to the bottom of the targeted scene notes. Nothing is applied to the prose until you act on a suggestion.
+- A **pass** is one person's or one AI's go-through of your manuscript: the set of changes to review (line edits, cuts, moves, condenses, expands, and memos), from the Word file's tracked changes and comments or from the AI's formatted response.
+- A **round** is one stretch of revision, from when you start until you archive it and start fresh. A round can hold several passes.
+- Importing a pass appends **review blocks** to the bottom of the targeted scene notes. Nothing is applied to the prose until you act on a suggestion.
 - The Line edits view walks those suggestions scene by scene and records contributor stats, revision history, and per-scene progress as you finish. A scene's small copy edits show as one ticked list to accept together, with **Undo all**.
 - For a pass from a person, **Reply** answers their comments and **Say why you kept it** explains a change you kept. **Write your response** saves those answers into a copy of the editor's Word file, as replies to their comments, or as a separate letter.
 - When a suggestion bears on other scenes, the selected suggestion card shows them under **Across scenes**; **Open beside** opens that scene in a side pane without losing your place.
 - **Manuscript targeting** works independently: choose a folder, pin one note, select the whole vault, or follow Radial Timeline, which lists your books and switches both plugins to the one you choose. Folder targets support exclusions and optional subfolders; the current target stays visible beneath the panel header. Known folder renames carry saved work with them; use **Reconnect…** in the target selector to review a missing folder’s replacement or update a standalone manuscript name. Existing destination records are retained and never silently combined.
 - **Editorialisms** are separate structural checklist files under `Editorialist/<Book>/`; use them for broader guidance that spans scenes or the whole manuscript. A directive can carry **anchors** — verbatim fragments pinning it to the passages it is actually about, so a manuscript-wide note becomes a short route through the prose instead of a hunt. Anchors are jump targets only; nothing is ever applied for you.
 - A directive that asks for a choice shows **Decision needed**: record the answer once with **Decide**, or write your own question with **Ask a question…**. Each Editorialism's **Hand off to AI** card copies one prompt covering every unfinished directive you have decided or questioned; the edits and answers come back through Import as a review batch.
-- An **editorial delivery** groups one editor's handoff (its batches and Editorialism files, received date, and return deadline) so you can track and plan it as a unit.
+- An **editorial delivery** groups one editor's handoff (its passes and Editorialism files, received date, and return deadline) so you can track and plan it as a unit.
 - **Editor engagement** records the editor’s start and return dates, questions window, the documents you send and when you sent them, tasks, shared milestones, and sent/received activity, and shows the whole engagement on one bar, from your preparation to your questions. File exchange stays in your collaboration; records describe what you record locally. Its schedule puts batches, directives, and pending edits in one queue against your deadline and daily capacity, and plans work due to your editor to be ready a set number of days early. **Auto-plan** spreads every open item in the book across your working days, and the progress card counts finished work across the whole book, planned or not.
 - Maintenance actions can clean review blocks or reset history, and bulk actions ask for confirmation.
 
@@ -70,15 +71,15 @@ From there, Editorialist runs the workflow: it matches each suggestion to its pa
 ## Commands
 
 - `Open today` — opens Today: the scheduled session to work on now, the rest of today, what is coming up, and your goals under way, across all your books. Each session names its book, and **Start** switches to it. The Ed ribbon icon opens it too, and the panel shows it the first time Obsidian starts each day.
-- `Open review launcher` — opens the launcher modal to import a review batch or start pending-edits review.
-- `Open line edits` — opens the line edits panel (the scene batches under review) for the active note.
-- `Open editorialism panel` — opens the Editorialisms panel for structural guidance documents.
+- `Open review launcher` — opens the launcher modal to import feedback or start pending-edits review.
+- `Open line edits` — opens the line edits panel (the passes under review in each scene) for the active note.
+- `Open editorialisms` — opens the Editorialisms panel for structural guidance documents.
 - `Open editor engagement` — orders mixed revision work and plans author estimates against daily capacity and a deadline.
 - `Open author planner` — vault-wide writing goals on one page, with your days drawn as squares. **Fill my days** plans your goals and what is due to your editor together, against one set of weekly hours.
 - `Open editorial project in workspace` — opens the planner in a full workspace tab. Use **Create engagement** to record agreed dates, the documents you send, tasks, shared milestones, and editorial activity history.
-- `Open pending edits panel` — opens the Pending edits panel for author notes and Inquiry follow-ups.
+- `Open pending edits` — opens the Pending edits panel for author notes and Inquiry follow-ups.
 - `Review pending edits in active book` — starts the pending-edits review flow across the active book.
-- `End current round` — removes the current batch or all remaining batches in the book, keeping manuscript edits and decision counts. Unfinished feedback is marked ended early; no archive is created.
+- `Clear feedback from scenes` — removes the review blocks of the current pass, or of all remaining passes in the book, from their scenes, keeping your manuscript edits and decisions. Unfinished feedback is marked ended early; the round itself carries on, and no archive is created.
 - `Rescan review blocks for cleanup` — re-scans scene notes for review blocks ready to be cleaned.
 - `Backup selection to cut file` — copies the selected text into the scene's cut file without changing the manuscript. Also available from the editor right-click menu when text is selected.
 - `Write your response to the editor` — opens the response window for a pass from a person: reply to their comments, say why you kept changes, then save it into a copy of their Word file or as a letter.

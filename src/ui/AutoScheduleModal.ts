@@ -52,7 +52,7 @@ export class AutoScheduleModal extends Modal {
 	private render(): void {
 		const { body: root, footer } = buildDialog(this, this.adjusting ? "Adjust remaining schedule" : this.delivery ? "Plan this delivery" : "Plan all open work", "large", this.delivery?.bookFolder ?? this.plugin.getActiveBookScopeInfo().label ?? "");
 		this.button(footer, "Cancel", () => this.close());
-		root.createEl("p", { cls: "editorialist-deliveries__intro", text: this.delivery?.title ?? "Open engagement tasks, review batches, editorialism directives and pending edits in this book, spread across your working days before their deadlines and milestones. Work already in your plan keeps its place, and so does the time your goals and other books hold." });
+		root.createEl("p", { cls: "editorialist-deliveries__intro", text: this.delivery?.title ?? "Open engagement tasks, passes, editorialism directives and pending edits in this book, spread across your working days before their deadlines and milestones. Work already in your plan keeps its place, and so does the time your goals and other books hold." });
 		const grid = root.createDiv({ cls: "editorialist-deliveries__fields" });
 		const input = (parent: HTMLElement, label: string, type: string, value: string, change: (value: string) => void): HTMLInputElement => {
 			const wrap = parent.createEl("label", { text: label }); const field = wrap.createEl("input", { type, value });

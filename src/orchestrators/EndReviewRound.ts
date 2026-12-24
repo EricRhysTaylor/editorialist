@@ -39,17 +39,17 @@ export async function endReviewRound(
 	expectedScope: string | null,
 ): Promise<void> {
 	const ids = [...new Set(batchIds)];
-	if (ids.length === 0) throw new Error("No batches were selected.");
+	if (ids.length === 0) throw new Error("No passes were selected.");
 	const scopeKey = host.getScopeKey?.();
 	const assertScope = () => {
-		if (host.getScopeKey?.() !== scopeKey) throw new Error("The manuscript target changed. Open End current round again.");
-		if (host.getScopeFolder() !== expectedScope) throw new Error("The active book changed. Open End current round again.");
+		if (host.getScopeKey?.() !== scopeKey) throw new Error("The manuscript target changed. Choose Clear feedback from scenes again.");
+		if (host.getScopeFolder() !== expectedScope) throw new Error("The active book changed. Choose Clear feedback from scenes again.");
 	};
 	assertScope();
 	const entries = ids.map((id) => {
 		const entry = host.getEntry(id);
 		if (!entry || !getEndableRoundBatches([entry], expectedScope, id).length) {
-			throw new Error("The selected batches changed. Open End current round again.");
+			throw new Error("The selected passes changed. Choose Clear feedback from scenes again.");
 		}
 		const stats = host.getDecisionStats(id);
 		return { ...structuredClone(entry), acceptedCount: stats.accepted, rejectedCount: stats.rejected, rewrittenCount: stats.rewritten, deferredCount: stats.deferred };
