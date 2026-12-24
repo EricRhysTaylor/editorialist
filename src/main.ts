@@ -2242,9 +2242,9 @@ export default class EditorialistPlugin extends Plugin {
 					this.refreshReviewPanel();
 				},
 			}, selected.map((entry) => entry.batchId), scope.sourceFolder);
-			new Notice("Round ended. Your edits and decision counts were kept. You can import the revised feedback now.");
+			new Notice("Feedback cleared from your scenes. Your edits and decision counts were kept. You can import the revised feedback now.");
 		} catch (error) {
-			new Notice(error instanceof Error ? error.message : "Could not end the review round.", 10000);
+			new Notice(error instanceof Error ? error.message : "Could not clear the feedback.", 10000);
 		} finally {
 			this.endingReviewRound = false;
 		}

@@ -63,7 +63,7 @@ export function buildDuplicateImportPrompt(input: DuplicateImportPromptInput): D
 	if (input.status === "ended_early") {
 		return {
 			title: "You ended this pass early",
-			description: "This feedback was removed from your scenes when you ended the round. Importing it again starts a new copy, including suggestions you left unfinished.",
+			description: "This feedback was cleared from your scenes before you finished it. Importing it again starts a new copy, including suggestions you left unfinished.",
 			details,
 			choices: [
 				{ label: "Cancel", value: "cancel", cta: true },
