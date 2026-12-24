@@ -113,4 +113,32 @@ describe("planning an imported pass", () => {
 		expect(work.warnings).toEqual([]);
 		expect(work.candidates.map(item => item.kind)).toEqual(external ? ["batch", "response"] : ["batch"]);
 	});
+
+	it("switches only the sidebar panel to Today on a new day", () => {
+		const leaf = (root: string, type: string) => ({ getRoot: () => root, view: { getViewType: () => type }, setViewState: vi.fn() });
+		// The main-area tab is a type the switch checks first, so the old code took it.
+		const main = leaf("main", "editorialist-review-panel"), docked = leaf("right", "editorialist-author-plan");
+		const workspace = {
+			leftSplit: "left", rightSplit: "right",
+			getLeavesOfType: vi.fn((type: string) => [main, docked].filter(candidate => candidate.view.getViewType() === type)),
+		};
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		Object.assign(plugin, { app: { workspace, loadLocalStorage: () => null } });
+		// SAFE: reaching a private method to test it on its own.
+		(plugin as unknown as { showTodayOnNewDay(): void }).showTodayOnNewDay();
+		expect(main.setViewState).not.toHaveBeenCalled();
+		expect(docked.setViewState).toHaveBeenCalledWith({ type: "editorialist-today", active: false });
+	});
+
+	it("reveals the sidebar panel, not a main-area tab, when making sure it is open", async () => {
+		const main = { getRoot: () => "main" }, docked = { getRoot: () => "right" };
+		const workspace = {
+			leftSplit: "left", rightSplit: "right", revealLeaf: vi.fn(),
+			getLeavesOfType: vi.fn().mockReturnValueOnce([main]).mockReturnValueOnce([docked]).mockReturnValue([]),
+		};
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		Object.assign(plugin, { app: { workspace } });
+		await plugin.ensureEditorialistPanelOpen();
+		expect(workspace.revealLeaf).toHaveBeenCalledWith(docked);
+	});
 });

@@ -863,8 +863,8 @@ export default class EditorialistPlugin extends Plugin {
 			...this.app.workspace.getLeavesOfType(AUTHOR_PLAN_VIEW_TYPE),
 		];
 		// Prefer the existing dock even when an older workspace restored a tab.
-		const { leftSplit, rightSplit } = this.app.workspace;
-		const docked = existing.filter((leaf) => leaf.getRoot() === rightSplit || leaf.getRoot() === leftSplit);
+		const { rightSplit } = this.app.workspace;
+		const docked = existing.filter((leaf) => this.isDockedLeaf(leaf));
 		const primary = docked.find((leaf) => leaf.getRoot() === rightSplit) ?? docked[0];
 		const duplicates = docked.filter((leaf) => leaf !== primary);
 		const leaf = primary ?? this.app.workspace.getRightLeaf(false);
@@ -877,6 +877,13 @@ export default class EditorialistPlugin extends Plugin {
 		await this.app.workspace.revealLeaf(leaf);
 		for (const duplicate of duplicates) duplicate.detach();
 		return leaf;
+	}
+
+	// In the left or right sidebar, where the Ed panel lives; not a tab in the
+	// main area or a pop-out window, which belongs to the author.
+	private isDockedLeaf(leaf: WorkspaceLeaf): boolean {
+		const root = leaf.getRoot();
+		return root === this.app.workspace.rightSplit || root === this.app.workspace.leftSplit;
 	}
 
 	async openReviewPanel(): Promise<void> {
@@ -1009,8 +1016,11 @@ export default class EditorialistPlugin extends Plugin {
 	// view stays. Today records the day when it opens; see TodayPanel.
 	private showTodayOnNewDay(): void {
 		if (this.app.loadLocalStorage(TODAY_SHOWN_KEY) === localDate(new Date())) return;
+		// Only the sidebar Ed panel switches; a tab the author placed in the main
+		// area or a pop-out keeps its view.
 		const leaf = [REVIEW_PANEL_VIEW_TYPE, EDITORIALISM_PANEL_VIEW_TYPE, PENDING_EDITS_PANEL_VIEW_TYPE, REVISION_PLAN_VIEW_TYPE, AUTHOR_PLAN_VIEW_TYPE]
-			.flatMap((type) => this.app.workspace.getLeavesOfType(type))[0];
+			.flatMap((type) => this.app.workspace.getLeavesOfType(type))
+			.find((candidate) => this.isDockedLeaf(candidate));
 		if (leaf) void leaf.setViewState({ type: TODAY_VIEW_TYPE, active: false });
 	}
 	async openTodayPanel(): Promise<void> {
@@ -1384,12 +1394,9 @@ export default class EditorialistPlugin extends Plugin {
 	// Editorialism) panel back to Review — the toolbar drives the sweep, so the
 	// side-panel mode is the author's to keep.
 	async ensureEditorialistPanelOpen(): Promise<void> {
-		const existing =
-			this.app.workspace.getLeavesOfType(REVIEW_PANEL_VIEW_TYPE)[0] ??
-			this.app.workspace.getLeavesOfType(PENDING_EDITS_PANEL_VIEW_TYPE)[0] ??
-			this.app.workspace.getLeavesOfType(EDITORIALISM_PANEL_VIEW_TYPE)[0] ??
-			this.app.workspace.getLeavesOfType(REVISION_PLAN_VIEW_TYPE)[0] ??
-			this.app.workspace.getLeavesOfType(AUTHOR_PLAN_VIEW_TYPE)[0];
+		const existing = [REVIEW_PANEL_VIEW_TYPE, PENDING_EDITS_PANEL_VIEW_TYPE, EDITORIALISM_PANEL_VIEW_TYPE, REVISION_PLAN_VIEW_TYPE, AUTHOR_PLAN_VIEW_TYPE]
+			.flatMap((type) => this.app.workspace.getLeavesOfType(type))
+			.find((leaf) => this.isDockedLeaf(leaf));
 		if (existing) {
 			await this.app.workspace.revealLeaf(existing);
 			return;
