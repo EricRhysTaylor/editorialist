@@ -593,10 +593,7 @@ export default class EditorialistPlugin extends Plugin {
 		this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => this.handleActiveLeafChange(leaf)));
 		// A panel moved to its own window keeps its controls, so no label is
 		// written again there; start hover help in the new window here.
-		this.registerEvent(this.app.workspace.on("window-open", (win) => {
-			listenForHoverHelp(win.doc);
-			this.toolbarKeyTracker.listenTo(win.win);
-		}));
+		this.registerEvent(this.app.workspace.on("window-open", (win) => listenForHoverHelp(win.doc)));
 
 		this.registerEvent(
 			this.app.workspace.on("file-open", () => {
