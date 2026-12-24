@@ -157,7 +157,10 @@ export class ReviewBatchProcessor {
 				rawText: normalizedText,
 				batch,
 			};
-		} catch {
+		} catch (error) {
+			// The launcher still treats this as "nothing to import", but the
+			// reason must not vanish: a review on the clipboard failed to read.
+			console.error("Editorialist: could not read the review on the clipboard", error);
 			return null;
 		}
 	}
