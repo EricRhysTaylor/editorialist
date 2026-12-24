@@ -507,7 +507,9 @@ export default class EditorialistPlugin extends Plugin {
 		getSelectedSuggestionId: () => this.store.getState().selectedSuggestionId,
 		getSuggestionById: (id) => this.getSuggestionById(id),
 		getNoteContextByPath: (filePath) => this.getNoteContextByPath(filePath),
-		getReviewPanelLeaf: () => this.app.workspace.getLeavesOfType(REVIEW_PANEL_VIEW_TYPE)[0],
+		// The sidebar panel only: a Line edits tab the author put in the main
+		// area or a pop-out is theirs, and a cut file must not split it.
+		getReviewPanelLeaf: () => this.app.workspace.getLeavesOfType(REVIEW_PANEL_VIEW_TYPE).find((leaf) => this.isDockedLeaf(leaf)),
 		refreshReviewPanel: () => this.refreshReviewPanel(),
 	});
 	private settingTab: EditorialistSettingTab | null = null;

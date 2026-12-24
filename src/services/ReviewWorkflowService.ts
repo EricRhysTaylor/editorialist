@@ -173,7 +173,7 @@ export class ReviewWorkflowService {
 
 	private checkTarget(paths: readonly string[]): boolean {
 		if (this.host.isReviewTargetPath && paths.some((path) => !this.host.isReviewTargetPath!(path))) {
-			this.host.notify("This review round includes notes outside the manuscript target. Choose its manuscript before continuing.");
+			this.host.notify("This pass includes notes outside the manuscript target. Choose its manuscript before continuing.");
 			return false;
 		}
 		return true;

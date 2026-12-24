@@ -18,7 +18,7 @@ These rules apply to public documentation in this repository, especially `README
 - Say when a feature is optional, local-only, destructive, or requires confirmation.
 - Keep examples short and directly useful.
 - Prefer "does", "uses", "opens", and "writes" over dramatic or promotional wording.
-- Keep review object vocabulary consistent: a **review batch** is the AI output copied back into Editorialist, a **review block** is the imported per-scene block appended to a scene note, and an **Editorialism** is a separate structural checklist file under `Editorialist/<Book>/`.
+- Keep review object vocabulary consistent: a **pass** is one person's or one AI's go-through of the manuscript, imported into Editorialist (the AI output copied back is a pass); a **round** is one stretch of revision until it is archived, and can hold several passes; a **review block** is the imported per-scene block appended to a scene note, and an **Editorialism** is a separate structural checklist file under `Editorialist/<Book>/`.
 
 ## Do not
 

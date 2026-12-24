@@ -542,7 +542,7 @@ export function renderRecentActivityBlock(
 	const allEntries = plugin.getSweepRegistryEntries().filter((entry) => entry.importedNotePaths.some((path) => eligible.has(path)));
 	const scopeFolder = plugin.getActiveBookScopeInfo().sourceFolder;
 	const allGroups = groupRecentReviews(allEntries, scopeFolder);
-	renderLibraryHeading(parent, "Recent review rounds", "history", allGroups.length);
+	renderLibraryHeading(parent, "Recent passes", "history", allGroups.length);
 	if (!allGroups.length) {
 		parent.createEl("p", { cls: "editorialist-panel__section-meta", text: "No reviews for this book yet." });
 		return;

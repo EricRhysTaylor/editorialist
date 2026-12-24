@@ -374,7 +374,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 				this.renderReviewedScenesCard(overview.reviewed);
 			}
 
-			// 3. Recent review rounds — import history by batch. (Pending edits
+			// 3. Recent passes — import history by batch. (Pending edits
 			// are deliberately absent from the review view — the workflow lives
 			// entirely in the panel's Pending edits mode.)
 			const history = this.contentEl.createEl("details", { cls: "editorialist-panel__disclosure" });

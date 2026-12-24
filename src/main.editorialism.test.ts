@@ -83,6 +83,20 @@ describe("Editorialist sidebar placement", () => {
 	});
 });
 
+describe("the cut file pane", () => {
+	it("splits beneath the sidebar Line edits panel, not a main-area tab", () => {
+		const main = { getRoot: () => "main" }, docked = { getRoot: () => "right" };
+		const workspace = { leftSplit: "left", rightSplit: "right", getLeavesOfType: vi.fn(() => [main, docked]) };
+		const plugin = new EditorialistPlugin({} as never, {} as never);
+		Object.assign(plugin, { app: { workspace } });
+		// SAFE: reads the controller's host, which the plugin builds and keeps private.
+		const host = (plugin.cutFiles as unknown as { host: { getReviewPanelLeaf(): unknown } }).host;
+		expect(host.getReviewPanelLeaf()).toBe(docked);
+		workspace.getLeavesOfType.mockReturnValue([main]);
+		expect(host.getReviewPanelLeaf()).toBeUndefined();
+	});
+});
+
 describe("planning an imported pass", () => {
 	it.each([
 		["author", undefined, false],

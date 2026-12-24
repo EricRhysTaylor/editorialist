@@ -67,7 +67,7 @@ export async function endReviewRound(
 		const blocks = findImportedReviewBlocks(before).filter((block) => block.batchId && ids.includes(block.batchId));
 		for (const id of ids) {
 			const removed = removeImportedReviewBlocks(after, id);
-			if (removed.skippedUnfencedCount > 0) throw new Error(`Unfenced feedback in ${path}. Repair its review fences before ending this round.`);
+			if (removed.skippedUnfencedCount > 0) throw new Error(`Unfenced feedback in ${path}. Repair its review fences, then choose Clear feedback from scenes again.`);
 			after = removed.text;
 		}
 		for (const block of blocks) if (block.batchId) found.add(block.batchId);
