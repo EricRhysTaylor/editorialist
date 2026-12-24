@@ -131,7 +131,7 @@ Much of what directives ask for is bookkeeping — an age, a date, a count that 
 - **Draft fixes with AI…** — in a directive's status menu, here or in the Line edits view's **Editorialisms** card. The prompt covers that one directive: its text, your recorded decision marked as settled, and the verbatim paragraph around each open passage with its SceneId (or note name, for a note without an ID), so the AI can quote the manuscript exactly. It asks for one review block that implements the directive. If the directive needs a decision you have not recorded, the AI is asked to choose, say which, and apply that choice consistently.
 - **Hand off to AI** — a card near the top of each agenda. **Copy prompt** sends every unfinished directive you have said something about in one go: decisions to carry out as line edits, and questions to answer in memos on the relevant scene, with edits where the answer calls for them. Directives you have not touched stay with you, and the button is disabled until at least one directive has a decision or a question.
 
-Paste the prompt into your AI, then bring the reply back through the [review launcher](Importing-Reviews#importing-a-review-batch). It arrives as an ordinary review batch, and you work through its suggestions like any other pass. The agenda file itself is not rewritten.
+Paste the prompt into your AI, then bring the reply back through the [review launcher](Importing-Reviews#importing-feedback). It arrives as an ordinary pass, and you work through its suggestions like any other. The agenda file itself is not rewritten.
 
 ### Directives during a review pass
 
@@ -143,12 +143,12 @@ Directives do not only wait here. When you work through a pass on a scene these 
 
 | Situation | Use |
 |---|---|
-| Concrete prose change to a specific passage | [Review batch](Importing-Reviews#format-a--the-review-batch) → imported review blocks → Line edits |
-| Commentary on a scene or the batch | `=== MEMO ===` in a review block |
+| Concrete prose change to a specific passage | [Pass](Importing-Reviews#format-a--the-pass) → imported review blocks → Line edits |
+| Commentary on a scene or the pass | `=== MEMO ===` in a review block |
 | Directive spanning scenes, subplots, or the whole book | Editorialism file → this panel |
 | Broad note that keeps sending you hunting for the passages | Add anchors to the directive |
 | Directive that asks you to choose | **Decide** once; each passage becomes a check against the answer |
-| Tedious bookkeeping directive — an age, a date, a count to harmonize | **Draft fixes with AI…** → review batch → Line edits |
+| Tedious bookkeeping directive — an age, a date, a count to harmonize | **Draft fixes with AI…** → pass → Line edits |
 | Author note or Radial Timeline Inquiry follow-up | [Pending Edits](Pending-Edits) |
 | A reviewer sends both line edits and structural notes | Both formats in one reply — each goes to its own surface |
 
@@ -166,7 +166,7 @@ The revision plan's **Editorialisms** filter refers to the individual checklist 
 
 Editorialisms stay standalone when you import or update them, even if the reviewer is the editor on an engagement. To link a file, open **… → Editorial deliveries**, choose **Edit delivery** for the returned manuscript, select the file under **Related Editorialisms (optional)** and choose **Save delivery**. If needed, select that delivery under **Returned manuscript** in the engagement details. Clear the checkbox and save to unlink a file.
 
-A source can belong to one delivery. To move it, unlink it from its current delivery first. Deliveries show checklist progress per file and suggestion decisions per batch; batch memos do not have completion decisions. Missing linked sources remain visible as unavailable.
+A source can belong to one delivery. To move it, unlink it from its current delivery first. Deliveries show checklist progress per file and suggestion decisions per pass; a pass's memos do not have completion decisions. Missing linked sources remain visible as unavailable.
 
 The reviewer filter uses the reviewer named in the file. If the file has no reviewer, it appears under **Unattributed**. A different reviewer on a linked delivery appears separately under **Delivery reviewer**.
 
@@ -178,4 +178,4 @@ Updating an Editorialism preserves existing links and leaves engagement dates un
 
 ## Plan the work
 
-See [Revision Plan](Revision-Plan#automatically-plan-a-delivery) to plan one delivery, and [Auto-plan](Revision-Plan#auto-plan-the-whole-book) for presets, effort ranges, working capacity, and draft schedules. One delivery can contain both batches and Editorialism files.
+See [Revision Plan](Revision-Plan#automatically-plan-a-delivery) to plan one delivery, and [Auto-plan](Revision-Plan#auto-plan-the-whole-book) for presets, effort ranges, working capacity, and draft schedules. One delivery can contain both passes and Editorialism files.
