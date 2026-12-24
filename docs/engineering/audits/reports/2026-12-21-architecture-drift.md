@@ -66,6 +66,8 @@ Next step: for Code cleanup
 
 Next step: for Code cleanup
 
+- **Already fixed in open PR #45** (approved by Eric on 2026-12-20, not yet merged). This audit missed that PR on 2026-12-21. Code fixes: skip it.
+
 - **Status:** Confirmed
 - **Concerns:** boundary
 - **Category:** cleanup
@@ -104,7 +106,7 @@ Next step: for Code cleanup
 
 Next step: for Code fixes
 
-- **In progress (2026-12-24):** Eric asked for this to be fixed now; it is being fixed on branch `claude/2026-12-24-audit-fixes`. Code fixes: skip it.
+- **Already fixed in open PR #45** (approved by Eric on 2026-12-20, not yet merged). This audit missed that PR on 2026-12-21. Code fixes: skip it.
 
 - **Status:** Hypothesis (code read; not tested in a pop-out)
 - **Concerns:** cleanup | boundary
