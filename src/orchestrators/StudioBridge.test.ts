@@ -30,7 +30,7 @@ function fixture(directory = new ContributorDirectory()) {
 		previewWord: async () => { events.push("preview"); },
 		refresh: async () => {}, scope: () => ({ label: "Book", sourceFolder: "Book" }),
 		paths: () => new Set([edit.path]), sceneId: () => edit.sceneId,
-		inspect: raw => engine.inspectBatch(raw),
+		inspect: (raw, accept) => directory.tentatively(() => engine.inspectBatch(raw), accept),
 		importBatch: async batch => { events.push("import"); await engine.importBatch(batch); return true; },
 		save: async agenda => { events.push("save"); files.set("file.md", agenda.content); return { filePath: "file.md" }; },
 		attribute: async () => {}, redraw: () => {},
@@ -70,11 +70,15 @@ describe("Writing Studio bridge", () => {
 
 	it("retains the author and role checks on the incoming block", async () => {
 		for (const field of ["Reviewer: Someone else", "ReviewerType: copy-editor"]) {
-			const { host, bridge, linked, events } = fixture();
+			const directory = new ContributorDirectory();
+			const { host, bridge, linked, events } = fixture(directory);
 			const inspect = host.inspect;
-			host.inspect = raw => inspect(raw.replace(field.startsWith("Reviewer:") ? "Reviewer: June" : "ReviewerType: author", field));
+			host.inspect = (raw, accept) => inspect(raw.replace(field.startsWith("Reviewer:") ? "Reviewer: June" : "ReviewerType: author", field), accept);
 			await expect(bridge.send(pass, linked)).rejects.toThrow("matched exactly");
 			expect(events).toEqual([]);
+			// A refused send leaves no contributor behind.
+			expect(directory.getProfiles()).toEqual([]);
+			expect(directory.consumeDidChange()).toBe(false);
 		}
 	});
 

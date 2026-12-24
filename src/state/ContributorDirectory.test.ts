@@ -116,3 +116,30 @@ describe("merging contributor roles", () => {
 		expect(merged?.reviewerType).toBe("copy-editor");
 	});
 });
+
+describe("tentative contributor changes", () => {
+	it("undoes new and updated profiles when the result is refused", async () => {
+		const directory = new ContributorDirectory();
+		const existing = directory.resolveContributor({ rawName: "M. Lee", rawType: "copy-editor" });
+		directory.consumeDidChange();
+		const before = directory.getProfiles();
+		await expect(directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			directory.addAlias(existing.id, "Morgan");
+			return "batch";
+		}, () => { throw new Error("refused"); })).rejects.toThrow("refused");
+		expect(directory.getProfiles()).toEqual(before);
+		expect(directory.consumeDidChange()).toBe(false);
+	});
+
+	it("keeps the changes when the result is accepted", async () => {
+		const directory = new ContributorDirectory();
+		const value = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 7;
+		}, () => {});
+		expect(value).toBe(7);
+		expect(directory.getProfiles()).toHaveLength(1);
+		expect(directory.consumeDidChange()).toBe(true);
+	});
+});

@@ -9,7 +9,8 @@ export interface StudioHost {
 	scope(): { label: string | null; sourceFolder: string | null };
 	paths(): Set<string>;
 	sceneId(path: string): string | undefined;
-	inspect(raw: string): Promise<ReviewImportBatch>;
+	/** Inspect a batch and keep its contributors only when `accept` returns; when it throws, nothing is kept. */
+	inspect(raw: string, accept: (batch: ReviewImportBatch) => void): Promise<ReviewImportBatch>;
 	importBatch(batch: ReviewImportBatch): Promise<boolean>;
 	save(agenda: ReturnType<typeof studioAgenda>): Promise<{ filePath: string; cancelled?: boolean }>;
 	attribute(author: string): Promise<void>;
@@ -110,8 +111,9 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 				}
 			}
 			const agenda = notes.length ? studioAgenda(pass, scope.label, notes) : null;
-			const batch = edits.length ? await host.inspect(studioBatch(pass, edits)) : null;
-			if (batch) verifyStudioBatch(batch, edits, pass.author);
+			const batch = edits.length
+				? await host.inspect(studioBatch(pass, edits), inspected => verifyStudioBatch(inspected, edits, pass.author))
+				: null;
 			checkScope();
 			for (const [key, group] of recovered) await linked({ type: group.type, key }, group.ids);
 			if (batch) {

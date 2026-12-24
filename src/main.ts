@@ -1443,7 +1443,12 @@ export default class EditorialistPlugin extends Plugin {
 		scope: () => this.getActiveBookScopeInfo(),
 		paths: () => new Set(this.getManuscriptFiles().map(file => file.path)),
 		sceneId: path => this.registry.getSceneIdForNotePath(path),
-		inspect: raw => this.batchProcessor.inspectReviewBatch(raw),
+		inspect: async (raw, accept) => {
+			// A send that fails verification must not leave its author in the directory.
+			const batch = await this.reviewerDirectory.tentatively(() => this.importEngine.inspectBatch(raw), accept);
+			await this.persistContributorProfilesIfNeeded();
+			return batch;
+		},
 		importBatch: batch => this.batchProcessor.importReviewBatch(batch, false),
 		save: agenda => this.editorialismService.saveEditorialismFile(agenda, async () => false),
 		attribute: async author => {

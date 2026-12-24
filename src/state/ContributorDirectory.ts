@@ -46,6 +46,25 @@ export class ContributorDirectory {
 		return didChange;
 	}
 
+	/**
+	 * Run work that may add or update contributors, then let `accept` judge its
+	 * result. If either throws, every profile change the work made is undone, so
+	 * a refused import leaves no contributor behind, in memory or on the next save.
+	 */
+	async tentatively<T>(work: () => Promise<T>, accept: (value: T) => void): Promise<T> {
+		const profiles = structuredClone(this.profiles);
+		const didChange = this.didChange;
+		try {
+			const value = await work();
+			accept(value);
+			return value;
+		} catch (error) {
+			this.profiles = profiles;
+			this.didChange = didChange;
+			throw error;
+		}
+	}
+
 	getProfileById(id: string): ContributorProfile | null {
 		return this.profiles.find((profile) => profile.id === id) ?? null;
 	}
