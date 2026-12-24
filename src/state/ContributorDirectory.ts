@@ -25,11 +25,10 @@ import type {
 export class ContributorDirectory {
 	private profiles: ContributorProfile[] = [];
 	private didChange = false;
-	// When each profile was last resolved outside a tentative inspection, so a
-	// discard leaves alone a profile that a later import has since relied on.
+	// When each profile was last resolved, so a discard leaves alone a profile
+	// that a later import, or another tentative inspection, has since relied on.
 	private uses = 0;
 	private lastUse = new Map<string, number>();
-	private inTentative = 0;
 
 	setProfiles(profiles: ContributorProfile[]): void {
 		this.didChange = false;
@@ -64,13 +63,8 @@ export class ContributorDirectory {
 	 */
 	async tentatively<T>(work: () => Promise<T>): Promise<{ value: T; discard: () => void }> {
 		const before = new Map(this.profiles.map((profile) => [profile.id, structuredClone(profile)]));
-		let pending: Promise<T>;
-		this.inTentative += 1;
-		try {
-			pending = work();
-		} finally {
-			this.inTentative -= 1;
-		}
+		const pending = work();
+		// The work's own resolves come before this mark; any later one is another's.
 		const after = new Map(this.profiles.map((profile) => [profile.id, structuredClone(profile)]));
 		const mark = this.uses;
 		let discarded = false;
@@ -456,10 +450,8 @@ export class ContributorDirectory {
 		raw: ParsedContributorReference,
 		resolutionStatus: ReviewerResolutionStatus,
 	): ReviewContributor {
-		if (this.inTentative === 0) {
-			this.uses += 1;
-			this.lastUse.set(profile.id, this.uses);
-		}
+		this.uses += 1;
+		this.lastUse.set(profile.id, this.uses);
 		return buildResolvedContributor(profile, raw, resolutionStatus);
 	}
 

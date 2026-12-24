@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
 import { createMockApp } from "../../tests/mocks/vault";
 import { passReviewerType } from "../core/ContributorIdentity";
-import { ImportEngine } from "../core/ImportEngine";
+import { ImportEngine, IncompleteRollbackError } from "../core/ImportEngine";
 import { MatchEngine } from "../core/MatchEngine";
 import { SuggestionParser } from "../core/SuggestionParser";
 import { ContributorDirectory } from "../state/ContributorDirectory";
@@ -34,7 +34,7 @@ function fixture(directory = new ContributorDirectory()) {
 			const { value: batch, discard } = await directory.tentatively(() => engine.inspectBatch(raw));
 			return { batch, discard };
 		},
-		importBatch: async batch => { events.push("import"); await engine.importBatch(batch); return true; },
+		importBatch: async (batch, onWritten) => { events.push("import"); await engine.importBatch(batch); onWritten(); return true; },
 		save: async agenda => { events.push("save"); files.set("file.md", agenda.content); return { filePath: "file.md" }; },
 		attribute: async () => {}, redraw: () => {},
 		load: async path => files.has(path) ? parseEditorialism(path, files.get(path)!) : null,
@@ -97,8 +97,24 @@ describe("Writing Studio bridge", () => {
 		const directory = new ContributorDirectory();
 		const { host, bridge, linked } = fixture(directory);
 		const write = host.importBatch;
-		host.importBatch = async batch => { await write(batch); throw new Error("record failed"); };
+		host.importBatch = async (batch, onWritten) => { await write(batch, onWritten); throw new Error("record failed"); };
 		await expect(bridge.send(pass, linked)).rejects.toThrow("record failed");
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+	});
+
+	it("leaves no contributor behind when the import fails before writing", async () => {
+		const directory = new ContributorDirectory();
+		const { host, bridge, linked } = fixture(directory);
+		host.importBatch = async () => { throw new Error("The manuscript target changed."); };
+		await expect(bridge.send(pass, linked)).rejects.toThrow("target changed");
+		expect(directory.getProfiles()).toEqual([]);
+	});
+
+	it("keeps the author when blocks could not be rolled back", async () => {
+		const directory = new ContributorDirectory();
+		const { host, bridge, linked } = fixture(directory);
+		host.importBatch = async () => { throw new IncompleteRollbackError("some review blocks could not be rolled back"); };
+		await expect(bridge.send(pass, linked)).rejects.toThrow("rolled back");
 		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
 	});
 

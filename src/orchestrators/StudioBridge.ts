@@ -1,4 +1,5 @@
 import { findDirective, isDirective, sameEdit, studioAgenda, studioBatch, verifyStudioBatch, type StudioBridge, type StudioItem } from "../core/StudioReview";
+import { IncompleteRollbackError } from "../core/ImportEngine";
 import type { Editorialism } from "../models/Editorialism";
 import type { ReviewImportBatch } from "../models/ReviewImport";
 import type { ReviewSuggestion } from "../models/ReviewSuggestion";
@@ -10,8 +11,9 @@ export interface StudioHost {
 	paths(): Set<string>;
 	sceneId(path: string): string | undefined;
 	/** Inspect a batch. `discard` takes out the contributors it added, for a send that does not go through. */
-	inspect(raw: string): Promise<{ batch: ReviewImportBatch; discard: () => void }>;
-	importBatch(batch: ReviewImportBatch): Promise<boolean>;
+	inspect(raw: string): Promise<{ batch: ReviewImportBatch; discard: () => Promise<void> | void }>;
+	/** Import a batch. `onWritten` runs once its review blocks are in the scenes. */
+	importBatch(batch: ReviewImportBatch, onWritten: () => void): Promise<boolean>;
 	save(agenda: ReturnType<typeof studioAgenda>): Promise<{ filePath: string; cancelled?: boolean }>;
 	attribute(author: string): Promise<void>;
 	redraw(): void;
@@ -120,15 +122,25 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 				if (batch) checkScope();
 			} catch (error) {
 				// Until its edits are imported, a send leaves no contributor behind.
-				inspected?.discard();
+				await inspected?.discard();
 				throw error;
 			}
-			// An import that throws may already have written review blocks into
-			// the scenes, and they keep their contributor. One that returns false
-			// wrote nothing: it was cancelled, or found nothing to import.
-			if (batch && !await host.importBatch(batch)) {
-				inspected?.discard();
-				throw new Error("The edits were cancelled. No new comments or questions were sent.");
+			if (batch) {
+				// Review blocks left in the scenes keep their contributor: blocks
+				// written before the import failed, or ones its rollback could not
+				// take out. Any other failure, or a cancel, left the scenes as they were.
+				let written = false;
+				let imported: boolean;
+				try {
+					imported = await host.importBatch(batch, () => { written = true; });
+				} catch (error) {
+					if (!written && !(error instanceof IncompleteRollbackError)) await inspected?.discard();
+					throw error;
+				}
+				if (!imported) {
+					await inspected?.discard();
+					throw new Error("The edits were cancelled. No new comments or questions were sent.");
+				}
 			}
 			if (batch) await linked({ type: "batch", key: batch.batchId }, edits.map(item => item.id));
 			if (agenda) {

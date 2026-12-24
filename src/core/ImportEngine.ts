@@ -76,6 +76,10 @@ interface TextMatchCounts {
 const FILE_CACHE_SETTLE_MS = 2000;
 const FILE_CACHE_POLL_MS = 10;
 
+
+// An import that stopped after writing and could not take every block out again.
+export class IncompleteRollbackError extends Error {}
+
 export class ImportEngine {
 	constructor(
 		private readonly app: App,
@@ -146,6 +150,10 @@ export class ImportEngine {
 		};
 	}
 
+	/**
+	 * Writes the batch's review blocks. A throw leaves the scenes as they were,
+	 * except an IncompleteRollbackError, which means some blocks stayed.
+	 */
 	async importBatch(batch: ReviewImportBatch): Promise<ReviewImportNoteGroup[]> {
 		await this.validateImportTarget(batch);
 		const importedGroups: ReviewImportNoteGroup[] = [];
@@ -175,7 +183,7 @@ export class ImportEngine {
 			}
 			await this.validateImportTarget(batch);
 		} catch (error) {
-			if (!await transaction.rollback()) throw new Error("Import stopped and some review blocks could not be rolled back because their notes changed. Inspect the import destinations before retrying.");
+			if (!await transaction.rollback()) throw new IncompleteRollbackError("Import stopped and some review blocks could not be rolled back because their notes changed. Inspect the import destinations before retrying.");
 			throw error;
 		}
 		return importedGroups;

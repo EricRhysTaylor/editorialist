@@ -162,7 +162,9 @@ export class ReviewBatchProcessor {
 		}
 	}
 
-	async importReviewBatch(batch: ReviewImportBatch, startReview: boolean, afterImport?: () => Promise<void>): Promise<boolean> {
+	// `onWritten` runs once the review blocks are in the scenes, before the
+	// import is recorded, so a caller can tell a failure that left them there.
+	async importReviewBatch(batch: ReviewImportBatch, startReview: boolean, afterImport?: () => Promise<void>, onWritten?: () => void): Promise<boolean> {
 		if (!(await this.confirmDuplicateImport(batch))) {
 			return false;
 		}
@@ -172,6 +174,7 @@ export class ReviewBatchProcessor {
 			new Notice("No review blocks were imported.");
 			return false;
 		}
+		onWritten?.();
 
 		await this.host.recordImportedBatch(batch, importedGroups, "in_progress");
 		await afterImport?.();

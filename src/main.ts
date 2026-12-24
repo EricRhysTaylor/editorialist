@@ -1454,13 +1454,19 @@ export default class EditorialistPlugin extends Plugin {
 		sceneId: path => this.registry.getSceneIdForNotePath(path),
 		// The import saves the directory; a send that stops before it discards
 		// the contributors this inspection added.
+		// Each undo is saved at once: an earlier save may have written the
+		// tentative contributor, and a restart would otherwise bring it back.
 		inspect: async raw => {
-			const { value: batch, discard } = await this.reviewerDirectory.tentatively(() => this.importEngine.inspectBatch(raw));
-			// Save the undo at once: an earlier save may have written the
-			// tentative contributor, and a restart would otherwise bring it back.
-			return { batch, discard: () => { discard(); void this.persistContributorProfilesIfNeeded(); } };
+			try {
+				const { value: batch, discard } = await this.reviewerDirectory.tentatively(() => this.importEngine.inspectBatch(raw));
+				return { batch, discard: async () => { discard(); await this.persistContributorProfilesIfNeeded(); } };
+			} catch (error) {
+				// tentatively() has already undone the inspection's changes.
+				await this.persistContributorProfilesIfNeeded();
+				throw error;
+			}
 		},
-		importBatch: batch => this.batchProcessor.importReviewBatch(batch, false),
+		importBatch: (batch, onWritten) => this.batchProcessor.importReviewBatch(batch, false, undefined, onWritten),
 		save: agenda => this.editorialismService.saveEditorialismFile(agenda, async () => false),
 		attribute: async author => {
 			this.reviewerDirectory.resolveContributor({ rawName: author, rawType: "author" });

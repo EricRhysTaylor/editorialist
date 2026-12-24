@@ -179,6 +179,23 @@ describe("tentative contributor changes", () => {
 		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
 	});
 
+	it("keeps a new profile that an overlapping inspection also resolved", async () => {
+		const directory = new ContributorDirectory();
+		const first = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 1;
+		});
+		// A second Studio send for June is inspected while the first one waits.
+		const second = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 2;
+		});
+		first.discard();
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+		second.discard();
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+	});
+
 	it("discards at once when the work throws", async () => {
 		const directory = new ContributorDirectory();
 		await expect(directory.tentatively(async () => {
