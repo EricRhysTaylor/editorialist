@@ -66,6 +66,8 @@ Next step: for Code cleanup
 
 Next step: for Code cleanup
 
+- **Already fixed in open PR #45** (approved by Eric on 2026-12-20, not yet merged). This audit missed that PR on 2026-12-21. Code fixes: skip it.
+
 - **Status:** Confirmed
 - **Concerns:** boundary
 - **Category:** cleanup
@@ -104,6 +106,8 @@ Next step: for Code cleanup
 
 Next step: for Code fixes
 
+- **Already fixed in open PR #45** (approved by Eric on 2026-12-20, not yet merged). This audit missed that PR on 2026-12-21. Code fixes: skip it.
+
 - **Status:** Hypothesis (code read; not tested in a pop-out)
 - **Concerns:** cleanup | boundary
 - **Category:** stabilization
@@ -121,7 +125,16 @@ Next step: for Code fixes
 
 ### AD-2026-12-21-#5 — Round, batch and pass name the same thing; panel names disagree
 
-Next step: Needs Eric
+Next step: for Code fixes
+
+- **Decision (Eric, 2026-12-24):** "pass" is one person's (or one AI's) go-through
+  and what the author replies to; "round" is one stretch of revision until it is
+  archived, and can hold several passes; "batch" is retired from author-facing
+  text ("feedback" where no person is involved). "End current round" is
+  described by what it does (clears the current feedback from the scenes and
+  keeps the decisions). Command names drop "panel". Command ids stay the same.
+  Wiki pages change too and need Eric's yes before publishing.
+- **In progress (2026-12-24):** being done on branch `claude/2026-12-24-audit-fixes`. Code fixes: skip it.
 
 - **Status:** Confirmed
 - **Concerns:** terminology | command
@@ -141,7 +154,13 @@ Next step: Needs Eric
 
 ### AD-2026-12-21-#6 — Opening any Editorialist panel closes Editorialist tabs outside the side docks
 
-Next step: Needs Eric
+Next step: for Code fixes
+
+- **In progress (2026-12-24):** Eric asked for this to be fixed now; it is being fixed on branch `claude/2026-12-24-audit-fixes`. Code fixes: skip it.
+
+- **Decision (Eric, 2026-12-24):** yes, leave Editorialist tabs in the main
+  area or a pop-out window alone. Only extra copies in the side docks are
+  closed when a panel opens.
 
 - **Status:** Confirmed (code read end to end; intentional per 9c205e2)
 - **Concerns:** ownership | orchestration

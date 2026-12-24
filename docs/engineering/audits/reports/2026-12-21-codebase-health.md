@@ -86,6 +86,8 @@ gaps found.
 
 Next step: for Code fixes
 
+- **Already fixed in open PR #45** (approved by Eric on 2026-12-20, not yet merged). This audit missed that PR on 2026-12-21. Code fixes: skip it.
+
 - **Status:** Confirmed
 - **Category:** stabilization
 - **Severity:** YELLOW
@@ -107,6 +109,8 @@ Next step: for Code fixes
 ### CH-2026-12-21-#2 — "Not found" still decided by reading English message text
 
 Next step: for Code cleanup
+
+- **Already fixed in open PR #45** (approved by Eric on 2026-12-20, not yet merged). This audit missed that PR on 2026-12-21. Code fixes: skip it.
 
 - **Status:** Confirmed
 - **Category:** stabilization
@@ -146,6 +150,8 @@ Next step: for Code fixes
 ### CH-2026-12-21-#4 — A rejected Writing Studio send still saves the sender's contributor profile
 
 Next step: for Code fixes
+
+- **In progress (2026-12-24):** Eric asked for this to be fixed now; it is being fixed on branch `claude/2026-12-24-audit-fixes`. Code fixes: skip it.
 
 - **Status:** Confirmed (code path read end to end)
 - **Category:** stabilization
