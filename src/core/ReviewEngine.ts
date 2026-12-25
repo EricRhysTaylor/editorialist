@@ -1,5 +1,5 @@
 import type { ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
-import { findAppliedChange, type AppliedChange } from "./AppliedChange";
+import { findAppliedChange, sameStart, type AppliedChange } from "./AppliedChange";
 import { getLegacyContributorSignatureKind } from "./ContributorIdentity";
 import { getSuggestionSignatureParts } from "./OperationSupport";
 import type { MatchEngine } from "./MatchEngine";
@@ -60,10 +60,13 @@ export class ReviewEngine {
 			const at = findAppliedChange(noteText, acceptedChange);
 			if (at === -1) return suggestion;
 			const wording = prose.slice(found.startOffset, found.endOffset);
-			const startOffset = prose.indexOf(wording, Math.max(0, at - wording.length + 1));
+			// The new wording opens like the old text up to the change, at least. So it
+			// starts that far before the change, or earlier, and the nearest such place
+			// is the one. The same wording any nearer the change is another place.
+			const startOffset = prose.lastIndexOf(wording, at - sameStart(found.text, wording));
 			if (startOffset === -1) return suggestion;
 			const target = { ...found, startOffset, endOffset: startOffset + wording.length };
-			return { ...suggestion, location: location.primary ? { ...location, primary: target } : { ...location, target } } as ReviewSuggestion;
+			return { ...suggestion, location: location.primary ? { ...location, primary: target } : { ...location, target } };
 		});
 	}
 

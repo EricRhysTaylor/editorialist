@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { TFile } from "obsidian";
 import { createReviewBlock } from "../core/ReviewBlockFormat";
 import { endReviewRound, getEndableRoundBatches, type EndReviewRoundHost } from "./EndReviewRound";
@@ -19,9 +20,10 @@ function fixture(open = false) {
 	const entries: Record<string, ReviewSweepRegistryEntry> = { old: entry(), new: entry("new", ["Book/A.md"]) };
 	const files = new Map([...notes.keys()].map(path => { const file = new TFile(); file.path = path; return [path, file]; }));
 	const process = vi.fn(async (file: TFile, transform: (text: string) => string) => { notes.set(file.path, transform(notes.get(file.path)!)); });
+	const editors = new Map<string, ReturnType<typeof openEditor>>();
 	const host: EndReviewRoundHost = {
 		app: { workspace: { getLeavesOfType: () => [] }, vault: { getAbstractFileByPath: (path: string) => files.get(path), read: async (file: TFile) => notes.get(file.path)!, process } } as never,
-		getNoteContextByPath: path => open ? { filePath: path, text: notes.get(path)!, view: { editor: { getValue: () => notes.get(path)!, setValue: (text: string) => notes.set(path, text) } } } as never : null,
+		getNoteContextByPath: path => open ? { filePath: path, text: notes.get(path)!, view: { editor: editors.get(path) ?? editors.set(path, openEditor(notes, path)).get(path) } } as never : null,
 		getScopeFolder: () => "Book",
 		getEntry: id => entries[id] ?? null,
 		getDecisionStats: () => ({ accepted: 4, rejected: 1, rewritten: 1, deferred: 2 }),
@@ -29,7 +31,26 @@ function fixture(open = false) {
 		sync: vi.fn(async () => {}),
 		clearNavigation: vi.fn(),
 	};
-	return { host, entries, notes, originals, process, files };
+	return { host, entries, notes, originals, process, files, editors };
+}
+
+// An open note in Obsidian's editor, which is CodeMirror. It keeps `notes` in step,
+// and `select` and `selection` are the author's selection, as offsets in the note.
+function openEditor(notes: Map<string, string>, path: string) {
+	let state = EditorState.create({ doc: notes.get(path)! });
+	const change = (from: number, to: number, insert: string) => {
+		state = state.update({ changes: { from, to, insert } }).state;
+		notes.set(path, state.doc.toString());
+	};
+	return {
+		getValue: () => state.doc.toString(),
+		// As Obsidian does it: the whole text in one change.
+		setValue: (text: string) => change(0, state.doc.length, text),
+		offsetToPos: (offset: number) => offset,
+		replaceRange: (text: string, from: number, to: number) => change(from, to, text),
+		select: (anchor: number, head: number) => { state = state.update({ selection: EditorSelection.range(anchor, head) }).state; },
+		selection: () => [state.selection.main.anchor, state.selection.main.head],
+	};
 }
 
 describe("endReviewRound", () => {
@@ -42,6 +63,32 @@ describe("endReviewRound", () => {
 		expect(entries.old).toMatchObject({ status: "ended_early", acceptedCount: 4, rejectedCount: 1, rewrittenCount: 1, deferredCount: 2, totalSuggestions: 17 });
 		expect(entries.new!.status).toBe("in_progress");
 		expect(host.clearNavigation).toHaveBeenCalledWith(["old"]);
+	});
+	// A card that was shown or accepted leaves its words selected in the open scene.
+	it.each([
+		["a selected word", 8, 14],
+		["a word selected backwards", 14, 8],
+		["the cursor in the text", 8, 8],
+		["the cursor at the end of the prose", 21, 21],
+	])("leaves %s as it was in an open scene, never the whole scene selected", async (_name, anchor, head) => {
+		const { host, notes, editors } = fixture(true);
+		host.getNoteContextByPath("Book/A.md");
+		const editor = editors.get("Book/A.md")!;
+		editor.select(anchor, head);
+		await endReviewRound(host, ["old", "new"], "Book");
+		expect(notes.get("Book/A.md")!.trim()).toBe("Already edited prose.");
+		expect(editor.getValue()).toBe(notes.get("Book/A.md"));
+		expect(editor.selection()).toEqual([anchor, head]);
+	});
+	it("leaves the selection as it was when the feedback is put back after a failed save", async () => {
+		const { host, notes, originals, editors } = fixture(true);
+		host.getNoteContextByPath("Book/A.md");
+		const editor = editors.get("Book/A.md")!;
+		editor.select(8, 14);
+		vi.mocked(host.sync).mockRejectedValueOnce(new Error("Save failed"));
+		await expect(endReviewRound(host, ["old"], "Book")).rejects.toThrow("Changes were rolled back");
+		expect(notes).toEqual(originals);
+		expect(editor.selection()).toEqual([8, 14]);
 	});
 	it("ends all selected batches sharing a scene without removing prose", async () => {
 		const { host, notes, entries } = fixture();
@@ -96,6 +143,18 @@ describe("endReviewRound", () => {
 		await expect(endReviewRound(host, ["old"], "Book")).rejects.toThrow("Scene changed");
 		expect(notes.get("Book/A.md")).toBe(originals.get("Book/A.md"));
 		expect(notes.get("Book/B.md")).toBe("Concurrent edit");
+	});
+	// A closing fence the author nudged in still ends the block in Markdown. The
+	// scene's own paragraphs and fenced letter after it are not feedback.
+	it.each([[" "], ["   "], ["\t"], ["    "]])("keeps the manuscript after a block whose closing fence is indented by %j", async indent => {
+		for (const open of [false, true]) {
+			const { host, notes } = fixture(open);
+			const feedback = createReviewBlock("BatchId: old\nImportedBy: Editorialist\n\n=== EDIT ===\nOriginal: Before\nRevised: After\nWhy: Tighter.").replace(/```$/, `${indent}\`\`\``);
+			const rest = "Another paragraph of the scene.\n\n```\nDear June,\nCome home.\n```\n\nThe last sentence.\n";
+			notes.set("Book/B.md", `The accepted sentence.\n\n${feedback}\n\n${rest}`);
+			await endReviewRound(host, ["old"], "Book");
+			expect(notes.get("Book/B.md")).toBe(`The accepted sentence.\n\n${rest}`);
+		}
 	});
 	it("refuses a changed active book", async () => {
 		const { host, process } = fixture(); host.getScopeFolder = () => "Other";

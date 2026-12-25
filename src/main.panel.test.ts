@@ -87,6 +87,7 @@ describe("confirming a clean-up", () => {
 		Object.assign(plugin, {
 			confirmReviewBlockRemoval: confirm,
 			confirmClearingAnsweredPass: async () => true,
+			collectEditMatrix: async () => ({ scenes: [], startedAt: 0, rounds: [] }),
 			registry: { syncSceneInventory: read, rereadSceneInventory: read, getSweepRegistryEntries: () => passes },
 			getBatchDecisionStats: () => ({ accepted: 1, rejected: 0, rewritten: 0, deferred: 0 }),
 			manuscriptPathSet: () => new Set(["1.md", "2.md", "3.md", "4.md"]),

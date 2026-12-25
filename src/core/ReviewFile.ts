@@ -26,7 +26,8 @@ const UNSURE_PROPERTIES = "Check the closing line of the note properties.";
 // A link that goes nowhere, whose title is a comment: [//]: # (a note). The title ends its line, and
 // can run on to the end of the paragraph.
 const BREAK = String.raw`[ \t]*\n[ \t>]*`;
-const LINK_START = String.raw`(?:\[[^[\]\n]+\]:(?:${BREAK}|[ \t]*)(?:#|<#?>)|\[(?://|comment)\]:(?:${BREAK}|[ \t]*)[^\s"'(]\S*)`;
+// Between angle brackets the address can hold spaces, as DEFINITION below reads it.
+const LINK_START = String.raw`(?:\[[^[\]\n]+\]:(?:${BREAK}|[ \t]*)(?:#|<#?>)|\[(?://|comment)\]:(?:${BREAK}|[ \t]*)(?:<(?:\\.|[^<>\\\n])*>|[^\s"'(]\S*))`;
 const linkTitle = (open: string, close: string): string =>
 	String.raw`${open}(?:.*|[^${open}${close}\n]*(?:\n(?![ \t]*\n)[^${open}${close}\n]*)+)${close}`;
 const LINK_TITLES = [linkTitle('"', '"'), linkTitle("'", "'"), linkTitle("\\(", "\\)")].join("|");

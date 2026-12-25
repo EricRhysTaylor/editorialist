@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAnchorMarker, rewriteAnchorEdit } from "./AnchorDirective";
+import { anchorEditBody, isAnchorMarker, rewriteAnchorEdit } from "./AnchorDirective";
 
 describe("isAnchorMarker", () => {
 	it("matches a parens-wrapped marker", () => {
@@ -11,6 +11,25 @@ describe("isAnchorMarker", () => {
 		expect(isAnchorMarker("She has imagined this moment for years.")).toBe(false);
 		expect(isAnchorMarker("(start) followed by more text")).toBe(false);
 		expect(isAnchorMarker("text ending with (note)")).toBe(false);
+	});
+});
+
+describe("anchorEditBody", () => {
+	it.each([
+		["(append) The door closed.", "The door closed."],
+		["(Prepend)  The door closed. ", "The door closed."],
+		["(insert after Cameras swarm) The door closed.", "The door closed."],
+		["(insert before Cameras swarm) The door closed.", "The door closed."],
+	])("gives the added text of %s", (revised, body) => {
+		expect(anchorEditBody("(scene end)", revised)).toBe(body);
+	});
+
+	it.each([
+		["other words in brackets", "(A pause.)", "(She sighs.) He sits."],
+		["a directive with nothing to add", "(scene end)", "(append)"],
+		["an original that is prose", "She sat.", "(append) The door closed."],
+	])("gives nothing for %s", (_name, original, revised) => {
+		expect(anchorEditBody(original, revised)).toBeNull();
 	});
 });
 

@@ -1,4 +1,4 @@
-import { findAppliedChange, isChangeUndone, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
+import { findAppliedChange, isChangeUndone, keepCuts, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
 import { knownManuscriptFolders, moveFolderPath } from "../core/ManuscriptReassociation";
 import { resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
 import { saveOpenEditors } from "./SaveOpenEditors";
@@ -145,12 +145,16 @@ export class ReviewRegistryService {
 	// What was accepted in raw review blocks since the plugin started, by
 	// `rawKeyOf`. It is only saved once the block is formalized and so belongs to a pass.
 	private rawAcceptances = new Map<string, RawAcceptance>();
+	// True from a write that failed until one succeeds. What the failed write
+	// carried is already here in memory, so reading the notes again finds
+	// nothing changed, and nothing else would write it.
+	private writeOwed = false;
 
 	constructor(
 		private readonly app: App,
 		private readonly reviewEngine: ReviewEngine,
 		private readonly reviewerDirectory: ContributorDirectory,
-		private readonly persistData: () => Promise<void>,
+		private readonly writeData: () => Promise<void>,
 		// Returns the live editor buffer for `notePath` when that note is open
 		// in a markdown leaf, or null when no such leaf exists. Injected so the
 		// service does not reach `app.workspace` directly — main.ts owns the
@@ -190,6 +194,17 @@ export class ReviewRegistryService {
 			},
 			preserveMissingRecord: (notePath) => this.disconnectedManuscriptFolders.some((folder) => notePath.startsWith(`${folder}/`)),
 		});
+	}
+
+	// Every save goes through here, so a failed one is remembered.
+	private async persistData(): Promise<void> {
+		try {
+			await this.writeData();
+			this.writeOwed = false;
+		} catch (error) {
+			this.writeOwed = true;
+			throw error;
+		}
 	}
 
 	// The scene index and sweep registry are keyed by note path, so a vault
@@ -795,7 +810,7 @@ export class ReviewRegistryService {
 		options?: { persist?: boolean; sessionId?: string; sessionStartedAt?: number; change?: NoteChange },
 	): Promise<void> {
 		const { change } = options ?? {};
-		const applied = change && recordAppliedChange(change.before, change.after);
+		const applied = change && recordAppliedChange(change.before, change.after, this.acceptedChangesIn(notePath));
 		const noteText = change?.before ?? this.openNoteTextResolver(notePath);
 		this.rawAcceptances.delete(this.findRawKey(notePath, noteText, suggestion));
 		const rawKey = this.rawKeyOf(notePath, noteText, suggestion);
@@ -808,6 +823,15 @@ export class ReviewRegistryService {
 		if (changed && options?.persist !== false) {
 			await this.persistData();
 		}
+	}
+
+	// What is saved of every accepted change in the note. A change accepted beside
+	// one of them cuts back what that one says of the text around it.
+	private acceptedChangesIn(notePath: string): AppliedChange[] {
+		const heads = this.getNoteIdentityKeys(notePath).map((identity) => `${identity}::`);
+		const saved = Object.values(this.reviewDecisionIndex).filter(({ key, status }) => status === "accepted" && heads.some((head) => key.startsWith(head)));
+		const raw = [...this.rawAcceptances].filter(([key]) => (JSON.parse(key) as [string])[0] === notePath).map(([, accepted]) => accepted);
+		return [...saved, ...raw].flatMap(({ applied }) => applied ? [applied] : []);
 	}
 
 	// Names an entry of a raw block by its note, the block's text and its place
@@ -850,21 +874,34 @@ export class ReviewRegistryService {
 	saveRawAcceptances(notePath: string, rawBlock: string, stampedBlock: string, noteText: string, batchId: string): { saved: Promise<void>; undo: () => void } {
 		const stamp = (text: string, block: string): string => text.replace(block, () => stampedBlock);
 		const entries = this.reviewEngine.buildSession(notePath, noteText, null).suggestions;
-		const { suggestions } = this.reviewEngine.buildSession(notePath, stamp(noteText, rawBlock), null);
+		const noteNow = stamp(noteText, rawBlock);
+		const { suggestions } = this.reviewEngine.buildSession(notePath, noteNow, null);
 		const moved: Array<{ rawKey: string; accepted: RawAcceptance; key: string }> = [];
+		const accepting = [...this.rawAcceptances.keys()];
+		const found: Array<{ suggestion: ReviewSuggestion; rawKey: string; accepted: RawAcceptance }> = [];
 		for (const suggestion of suggestions.filter(({ source }) => source.batchId === batchId)) {
 			const { blockIndex, entryIndex } = suggestion.source;
 			const entry = entries.find(({ source }) => source.blockIndex === blockIndex && source.entryIndex === entryIndex);
 			const rawKey = entry ? this.findRawKey(notePath, noteText, entry, JSON.stringify([notePath, rawBlock, entryIndex])) : "";
 			const accepted = this.rawAcceptances.get(rawKey);
 			if (!accepted) continue;
+			// Taken here, so the next entry with the same words finds its own.
+			this.rawAcceptances.delete(rawKey);
+			// Undone in the note since, before anything read the note again: the acceptance ends here.
+			if (accepted.applied && isChangeUndone(noteText, accepted.applied)) continue;
+			found.push({ suggestion, rawKey, accepted });
+		}
+		// Saved in the order they were accepted: each is recorded beside the earlier ones, as the note read then.
+		for (const { suggestion, rawKey, accepted } of found.sort((one, other) => accepting.indexOf(one.rawKey) - accepting.indexOf(other.rawKey))) {
 			const { before, after } = accepted.change;
 			// The note as it read then has the block as it read then.
 			const [, block] = JSON.parse(rawKey) as [string, string, number];
-			const key = this.decisionIndex.saveAcceptance(this.reviewDecisionIndex, notePath, suggestion, batchId, recordAppliedChange(stamp(before, block), stamp(after, block)));
-			if (!key) continue;
-			this.rawAcceptances.delete(rawKey);
-			moved.push({ rawKey, accepted, key });
+			const applied = recordAppliedChange(stamp(before, block), stamp(after, block), this.acceptedChangesIn(notePath));
+			// An edit of another pass, accepted beside this one since, is not in the note as it read then.
+			if (applied && accepted.applied) keepCuts(applied, accepted.applied, noteNow);
+			const key = this.decisionIndex.saveAcceptance(this.reviewDecisionIndex, notePath, suggestion, batchId, applied);
+			if (key) moved.push({ rawKey, accepted, key });
+			else this.rawAcceptances.set(rawKey, accepted);
 		}
 		return {
 			saved: moved.length > 0 ? this.persistData() : Promise.resolve(),
@@ -1202,6 +1239,9 @@ export class ReviewRegistryService {
 		}
 
 		if (this.sameJsonValue(this.sceneReviewIndex[session.notePath], nextRecord)) {
+			// An accepted edit is in the note by now. When the write that carried
+			// it failed, this is where it is written again.
+			if (this.writeOwed && options?.persist !== false) await this.persistData();
 			return;
 		}
 

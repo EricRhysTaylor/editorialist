@@ -6,9 +6,11 @@ import { describe, expect, it } from "vitest";
 import { getSuggestionPrimaryTarget } from "../../core/OperationSupport";
 import { MatchEngine } from "../../core/MatchEngine";
 import { ReviewStateMachine } from "../../core/review/ReviewStateMachine";
+import { computeNoteTextFingerprint } from "../../core/review/SessionAxis";
 import type { ReviewStateMachineHost } from "../../core/review/ReviewStateMachineHost";
 import { createReviewBlock } from "../../core/ReviewBlockFormat";
 import { ReviewEngine } from "../../core/ReviewEngine";
+import { sameEdit } from "../../core/StudioReview";
 import { SuggestionParser } from "../../core/SuggestionParser";
 import type { ReviewSession } from "../../models/ReviewSuggestion";
 import { ReviewBatchProcessor, type ReviewBatchProcessorHost } from "../../orchestrators/ReviewBatchProcessor";
@@ -42,7 +44,11 @@ function start(note: { text: string }, saved?: unknown) {
 	const directory = new ContributorDirectory();
 	const engine = new ReviewEngine(new SuggestionParser(directory), new MatchEngine());
 	let failing = false;
-	const service = new ReviewRegistryService(app, engine, directory, async () => { if (failing) throw new Error("disk full"); saves.push(JSON.parse(JSON.stringify(service.buildPluginData([])))); }, () => note.text);
+	let failingOnce = false;
+	const service = new ReviewRegistryService(app, engine, directory, async () => {
+		if (failing || failingOnce) { failingOnce = false; throw new Error("disk full"); }
+		saves.push(JSON.parse(JSON.stringify(service.buildPluginData([]))));
+	}, () => note.text);
 	if (saved) service.load(saved as Parameters<typeof service.load>[0]);
 	const store = new ReviewStore();
 	const read = (previous: ReviewSession | null = null) => service.applyPersistedReviewState(engine.buildSession(file.path, note.text, previous));
@@ -72,6 +78,7 @@ function start(note: { text: string }, saved?: unknown) {
 		saves,
 		machine: new ReviewStateMachine(host),
 		rebuild: () => store.setSession(read(store.getSession()), null),
+		session: () => store.getSession(),
 		all: () => store.getSession()!.suggestions,
 		first: () => store.getSession()!.suggestions[0]!,
 		path: () => file.path,
@@ -79,6 +86,7 @@ function start(note: { text: string }, saved?: unknown) {
 		/** Another note was opened, and this one again. */
 		reopen: () => store.setSession(read(), null),
 		failSaves: (fail: boolean) => { failing = fail; },
+		failNextSave: () => { failingOnce = true; },
 		sync: () => service.syncReviewerSignalsForSession(store.getSession()),
 		save: () => JSON.parse(JSON.stringify(service.buildPluginData([]))) as unknown,
 	};
@@ -126,8 +134,9 @@ async function formalize(note: { text: string }, run: ReturnType<typeof start>, 
 	};
 	const editor = {
 		getValue: () => note.text,
+		offsetToPos: (offset: number) => offset,
 		// The panel is rebuilt as the note changes.
-		setValue: (text: string) => { note.text = text; run.rebuild(); },
+		replaceRange: (text: string, from: number, to: number) => { note.text = note.text.slice(0, from) + text + note.text.slice(to); run.rebuild(); },
 	};
 	const context = () => ({ filePath: run.path(), text: note.text, view: { file: { path: run.path(), basename: "Scene" }, editor } });
 	await new ReviewBatchProcessor({
@@ -168,6 +177,46 @@ describe("a rejection, deferral or rewrite is shared as in 3.8.1", () => {
 		await decide(count - 1, status);
 		if (isRaw) await formalize(note, run);
 		expect(shown(run.save())).toEqual(Array(count).fill(status));
+	});
+});
+
+// The data file can't be written once, and can again right after. The edit is in the note by then.
+describe("an accepted suggestion whose save fails once", () => {
+	const cases: [string, string, string][] = [
+		["an addition at the end", "The rain fell.\n\nShe left.", added("append")],
+		["an addition at the start", "The rain fell.\n\nShe left.", added("prepend")],
+		["an edit", "The rain fell. She grinned widely.", EDIT],
+		["a cut", "The rain fell. She grinned widely.", CUT],
+	];
+	it.each(cases)("is in the data last written: %s", async (_name, prose, entry) => {
+		const note = { text: `${prose}\n\n${block(entry)}` };
+		const run = start(note);
+		await run.service.syncSceneInventory();
+		const written = run.saves.length;
+		run.failNextSave();
+		await run.machine.applySuggestionById(run.first().id);
+		expect(run.first().status).toBe("accepted");
+		expect(run.saves.length).toBeGreaterThan(written);
+		// A restart reads what was last written.
+		const next = start(note, run.saves.at(-1));
+		expect(next.first().status).toBe("accepted");
+		await next.sync();
+		expect(start(note, next.save()).first().status).toBe("accepted");
+	});
+
+	it("is written by the scene's next reading when the second save fails too", async () => {
+		const note = { text: `The rain fell.\n\nShe left.\n\n${block(added("append"))}` };
+		const run = start(note);
+		run.failSaves(true);
+		await run.machine.applySuggestionById(run.first().id);
+		expect(run.saves).toEqual([]);
+		run.failSaves(false);
+		await run.service.syncSceneInventoryForSession(run.session());
+		expect(start(note, run.saves.at(-1)).first().status).toBe("accepted");
+		// Nothing is owed after that.
+		const written = run.saves.length;
+		await run.service.syncSceneInventoryForSession(run.session());
+		expect(run.saves.length).toBe(written);
 	});
 });
 
@@ -509,6 +558,40 @@ describe("an accepted suggestion after a restart", () => {
 			expect(decisions(run)).toEqual([]);
 		});
 
+		// The plugin has not read the note since the author put the words back.
+		it.each([
+			["an edit", "The rain fell. She grinned widely.", EDIT],
+			["an edit whose new wording is also elsewhere", "She smiled. The rain fell. She grinned widely.", EDIT],
+			["added text", "The rain fell.\n\nShe left.", added("append")],
+			["a cut", "The rain fell. She grinned widely.", "=== CUT ===\nTarget: She grinned widely."],
+		])("is open, with nothing saved, when it is undone in the editor and the block is formalized right after: %s", async (_name, prose, entry) => {
+			const note = { text: `${prose}\n\n${raw(entry)}` };
+			const before = note.text;
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			expect(note.text).not.toBe(before);
+			note.text = before;
+			await formalize(note, run);
+			expect(note.text).toContain("BatchId: b7");
+			expect(decisions(run)).toEqual([]);
+			for (const each of [run, start(note, run.save())]) expect(statuses(each)).toEqual(["pending"]);
+		});
+
+		it("keeps the acceptance when the import can't be saved, unless it was undone in the editor first", async () => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${raw(EDIT)}` };
+			const before = note.text;
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			note.text = before;
+			await formalize(note, run, async () => { throw new Error("disk full"); });
+			expect(note.text).toBe(before);
+			run.rebuild();
+			expect(statuses(run)).toEqual(["pending"]);
+			await run.machine.applySuggestionById(run.first().id);
+			expect(note.text.match(/She smiled\./g)).toHaveLength(2);
+			expect(statuses(run)).toEqual(["accepted"]);
+		});
+
 		it("keeps every other decision of the block when it is formalized", async () => {
 			const note = { text: `The rain fell. She grinned widely.\n\n${raw(`${EDIT}\n\n${EDIT}`)}` };
 			const run = start(note);
@@ -744,6 +827,283 @@ describe("an accepted suggestion after a restart", () => {
 			await formalize(note, run);
 			expect(statuses(start(note, run.save()))).toEqual(["pending", "pending", "accepted"]);
 		});
+	});
+
+	describe("two edits close together", () => {
+		const NODDED = edit("He nodded.", "He left.");
+		const statuses = (run: ReturnType<typeof start>) => run.all().map((item) => item.status);
+		const both = async (accept: (run: ReturnType<typeof start>) => Promise<unknown>) => {
+			const note = { text: `She grinned widely. He nodded.\n\n${block(`${EDIT}\n\n${NODDED}`)}` };
+			const before = note.text;
+			const run = start(note);
+			await accept(run);
+			expect(note.text.startsWith("She smiled. He left.\n")).toBe(true);
+			return { note, before, run };
+		};
+		const together = (run: ReturnType<typeof start>) => run.machine.applySuggestionsAsBatch(run.all().map((item) => item.id));
+		const inTurn = async (run: ReturnType<typeof start>) => { for (const { id } of run.all()) await run.machine.applySuggestionById(id); };
+		const lastFirst = async (run: ReturnType<typeof start>) => { for (const { id } of [...run.all()].reverse()) await run.machine.applySuggestionById(id); };
+
+		it.each([["together", together], ["one after the other", inTurn], ["the later one first", lastFirst]])("both open again when the scene is put back as it was, accepted %s", async (_name, accept) => {
+			const { note, before, run } = await both(accept);
+			let saved = run.save();
+			for (let restarts = 0; restarts < 2; restarts++) {
+				const next = start(note, saved);
+				expect(statuses(next)).toEqual(["accepted", "accepted"]);
+				await next.sync();
+				saved = next.save();
+			}
+			note.text = before;
+			const undone = start(note, saved);
+			expect(statuses(undone)).toEqual(["pending", "pending"]);
+			await undone.sync();
+			expect(statuses(start(note, undone.save()))).toEqual(["pending", "pending"]);
+			expect(Object.keys(undone.service.buildPluginData([]).reviewDecisionIndex)).toHaveLength(0);
+		});
+
+		it.each([["together", together], ["one after the other", inTurn], ["the later one first", lastFirst]])("only the one undone by hand opens again, accepted %s", async (_name, accept) => {
+			const { note, run } = await both(accept);
+			const applied = note.text;
+			note.text = applied.replace("He left.", "He nodded.");
+			expect(statuses(start(note, run.save()))).toEqual(["accepted", "pending"]);
+			note.text = applied.replace("She smiled.", "She grinned widely.");
+			expect(statuses(start(note, run.save()))).toEqual(["pending", "accepted"]);
+		});
+
+		// The second edit only takes words away, and the first stands right against where they were.
+		// So nothing is saved of the text after them.
+		it("opens a shortening again when its words are put back right against another accepted edit", async () => {
+			const note = { text: `She ran quickly. The end.\n\n${block(`${edit("She ran quickly.", "She ran quickly!")}\n\n${edit("She ran quickly", "She ran")}`)}` };
+			const before = note.text;
+			const run = start(note);
+			await inTurn(run);
+			const applied = note.text;
+			expect(applied.startsWith("She ran! The end.\n")).toBe(true);
+			const saved = run.save();
+			const after = (text: string) => { note.text = text; return statuses(start(note, saved)); };
+			expect(after(applied)).toEqual(["accepted", "accepted"]);
+			expect(after(applied.replace("She ran!", "She ran quickly!"))).toEqual(["accepted", "pending"]);
+			// The first is open again. Its own words are not all there to find: the shortening still stands.
+			expect(after(applied.replace("She ran!", "She ran."))).toEqual(["unresolved", "accepted"]);
+			expect(after(before)).toEqual(["pending", "pending"]);
+		});
+
+		// The second edit only takes a mark away, and the first stands right against it on the other side.
+		// So nothing is saved of the text before it.
+		it("opens a cut-down start again when its mark is put back right after another accepted edit", async () => {
+			const note = { text: `She ran?! The end.\n\n${block(`${edit("She ran?!", "She walked?!")}\n\n${edit("?!", "!")}`)}` };
+			const before = note.text;
+			const run = start(note);
+			await inTurn(run);
+			const applied = note.text;
+			expect(applied.startsWith("She walked! The end.\n")).toBe(true);
+			const saved = run.save();
+			const after = (text: string) => { note.text = text; return statuses(start(note, saved)); };
+			expect(after(applied)).toEqual(["accepted", "accepted"]);
+			expect(after(applied.replace("walked!", "walked?!"))).toEqual(["accepted", "pending"]);
+			// The first is open again. Its own words are not all there to find: the cut still stands.
+			expect(after(applied.replace("walked!", "ran!"))).toEqual(["unresolved", "accepted"]);
+			expect(after(before)).toEqual(["pending", "pending"]);
+		});
+
+		// The second edit only adds words, right before the mark the first one changed. Nothing of the
+		// note stands between the two. What is saved of the added words then reaches into the other edit.
+		describe("words added right before another accepted edit", () => {
+			const accepted = async (accept: (run: ReturnType<typeof start>) => Promise<unknown>) => {
+				const note = { text: `She ran. The end.\n\n${block(`${edit(". The end", "! The end")}\n\n${edit("She ran", "She ran fast")}`)}` };
+				const before = note.text;
+				const run = start(note);
+				await accept(run);
+				const applied = note.text;
+				expect(applied.startsWith("She ran fast! The end.\n")).toBe(true);
+				const saved = run.save();
+				return { before, applied, after: (text: string) => { note.text = text; return statuses(start(note, saved)); } };
+			};
+
+			// With both put back in this order, the added words stay accepted: a known limit.
+			it("open again when they alone are taken out, accepted after that edit", async () => {
+				const { applied, after } = await accepted(inTurn);
+				expect(after(applied)).toEqual(["accepted", "accepted"]);
+				expect(after(applied.replace("ran fast!", "ran!"))).toEqual(["accepted", "pending"]);
+				expect(after(applied.replace("fast!", "fast."))).toEqual(["pending", "accepted"]);
+				// Rewritten, not taken out.
+				expect(after(applied.replace("ran fast!", "ran quick!"))).toEqual(["accepted", "accepted"]);
+			});
+
+			// Taken out alone in this order, the added words stay accepted: a known limit.
+			it("open again with that edit when the scene is put back, accepted before it", async () => {
+				const { before, applied, after } = await accepted(lastFirst);
+				expect(after(applied)).toEqual(["accepted", "accepted"]);
+				expect(after(applied.replace("fast!", "fast."))).toEqual(["pending", "accepted"]);
+				expect(after(before)).toEqual(["pending", "pending"]);
+				expect(after(applied.replace("ran fast!", "ran quick!"))).toEqual(["accepted", "accepted"]);
+			});
+		});
+
+		// One edit is in a block an AI wrote, the other in a pass. The first is recorded again when its block is formalized.
+		it.each([
+			["the raw edit first", (run: ReturnType<typeof start>) => lastFirst(run)],
+			["the pass's edit first", (run: ReturnType<typeof start>) => inTurn(run)],
+		])("each opens again alone when a raw block's edit and a pass's edit are side by side, accepted %s, formalized since", async (_name, accept) => {
+			const note = { text: `She grinned widely. He nodded.\n\n${block(NODDED)}\n\n${raw(EDIT)}` };
+			const run = start(note);
+			expect(run.all().map((item) => item.source.batchId)).toEqual(["b1", undefined]);
+			await accept(run);
+			await formalize(note, run);
+			const applied = note.text;
+			expect(applied.startsWith("She smiled. He left.\n")).toBe(true);
+			const saved = run.save();
+			const after = (text: string) => { note.text = text; return statuses(start(note, saved)); };
+			expect(after(applied)).toEqual(["accepted", "accepted"]);
+			expect(after(applied.replace("She smiled.", "She grinned widely."))).toEqual(["accepted", "pending"]);
+			expect(after(applied.replace("He left.", "He nodded."))).toEqual(["pending", "accepted"]);
+			expect(after(applied.replace("She smiled. He left.", "She grinned widely. He nodded."))).toEqual(["pending", "pending"]);
+		});
+
+		const RAN = edit("They ran.", "They walked.");
+		it.each([[[0, 1, 2]], [[2, 1, 0]], [[1, 0, 2]], [[0, 2, 1]], [[1, 2, 0]]])("three in one line open again, accepted in the order %j", async (order) => {
+			const note = { text: `She grinned widely. He nodded. They ran.\n\n${block(`${EDIT}\n\n${NODDED}\n\n${RAN}`)}` };
+			const before = note.text;
+			const run = start(note);
+			for (const at of order) await run.machine.applySuggestionById(run.all()[at]!.id);
+			const applied = note.text;
+			expect(applied.startsWith("She smiled. He left. They walked.\n")).toBe(true);
+			const next = start(note, run.save());
+			expect(statuses(next)).toEqual(["accepted", "accepted", "accepted"]);
+			await next.sync();
+			for (const [at, [revised, original]] of [["She smiled.", "She grinned widely."], ["He left.", "He nodded."], ["They walked.", "They ran."]].entries()) {
+				note.text = applied.replace(revised!, original!);
+				expect(statuses(start(note, next.save()))).toEqual(["accepted", "accepted", "accepted"].map((status, index) => index === at ? "pending" : status));
+			}
+			note.text = before;
+			const undone = start(note, next.save());
+			expect(statuses(undone)).toEqual(["pending", "pending", "pending"]);
+			await undone.sync();
+			expect(Object.keys(undone.service.buildPluginData([]).reviewDecisionIndex)).toHaveLength(0);
+		});
+
+		it.each([["in turn", inTurn], ["the later one first", lastFirst]])("both open again when they were accepted %s in a block an AI wrote, formalized since", async (_name, accept) => {
+			const note = { text: `She grinned widely. He nodded.\n\n${raw(`${EDIT}\n\n${NODDED}`)}` };
+			const before = note.text;
+			const run = start(note);
+			await accept(run);
+			await formalize(note, run);
+			const saved = run.save();
+			expect(statuses(start(note, saved))).toEqual(["accepted", "accepted"]);
+			note.text = note.text.replace("She smiled. He left.", "She grinned widely. He nodded.");
+			expect(note.text).not.toBe(before);
+			expect(statuses(start(note, saved))).toEqual(["pending", "pending"]);
+		});
+	});
+
+	it.each([
+		["a shortening with the same words later", "She ran quickly. She ran to him.", edit("She ran quickly", "She ran"), 0, "She ran"],
+		["a shortening with the same words earlier", "She ran to him. She ran quickly.", edit("She ran quickly", "She ran"), 16, "She ran"],
+		["a cut-down ending with the same words later", "He sat down. He sat.", edit("He sat down.", "He sat."), 0, "He sat."],
+		["new figures right after the same figures", "It was 2099 then.", edit("99", "20"), 9, "20"],
+		["new letters right after the same letters", "A tomcat sat.", edit("cat", "tom"), 5, "tom"],
+		["new figures that end the same as the old", "It was 2025 then.", edit("25", "20"), 9, "20"],
+		["a cut-down start right after the same figures", "It was 209920 then.", edit("9920", "20"), 9, "20"],
+		["a cut-down start right after the same words", "No, no, oh no, she said.", edit("oh no,", "no,"), 8, "no,"],
+		["a cut-down start that opens like what is left", "It was 202520 then.", edit("2520", "20"), 9, "20"],
+	])("shows its own place after a restart: %s", async (_name, prose, entry, at, wording) => {
+		const { note, run } = await acceptFirst(prose, entry);
+		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
+		expect([target?.startOffset, target?.endOffset]).toEqual([at, at + wording.length]);
+	});
+
+	// Builds of main from before the sides were kept apart saved each stretch with
+	// the text around it inside it. This writes a change the way they did.
+	function earlierShape(noteBefore: string, noteAfter: string): unknown {
+		const [before, after] = [`\u0002${noteBefore}\u0003`, `\u0002${noteAfter}\u0003`];
+		let same = 0;
+		while (same < Math.min(before.length, after.length) && before[same] === after[same]) same++;
+		let sameEnd = 0;
+		while (sameEnd < Math.min(before.length, after.length) - same && before.at(-1 - sameEnd) === after.at(-1 - sameEnd)) sameEnd++;
+		const around = (text: string) => {
+			const stretch = text.slice(Math.max(0, same - 40), text.length - Math.max(0, sameEnd - 40));
+			return { start: stretch.slice(0, 200), fingerprint: computeNoteTextFingerprint(stretch) };
+		};
+		return { before: around(before), after: around(after) };
+	}
+
+	describe("saved in the earlier shape", () => {
+		const saved = async (prose: string, entry: string) => {
+			const { note, before, run } = await acceptFirst(prose, entry);
+			const data = run.save() as { reviewDecisionIndex: Record<string, { applied?: unknown }> };
+			const records = Object.values(data.reviewDecisionIndex);
+			expect(records).toHaveLength(1);
+			records[0]!.applied = earlierShape(before, note.text);
+			return { note, before, data };
+		};
+
+		it.each([
+			["an edit", "The rain fell. She grinned widely. He nodded.", EDIT],
+			["a cut", "The rain fell. She grinned widely.", CUT],
+			["an edit added at the end", "The rain fell.\n\nShe left.", added("append")],
+		])("opens again once the scene is put back as it was: %s", async (_name, prose, entry) => {
+			const { note, before, data } = await saved(prose, entry);
+			const next = start(note, data);
+			expect(next.first().status).toBe("accepted");
+			await next.sync();
+			note.text = before;
+			const undone = start(note, next.save());
+			expect(undone.first().status).toBe("pending");
+			await undone.sync();
+			expect(start(note, undone.save()).first().status).toBe("pending");
+		});
+
+		it("keeps the card's place in the note", async () => {
+			const { note, data } = await saved("She smiled. The rain fell. She grinned widely.", EDIT);
+			const target = getSuggestionPrimaryTarget(start(note, data).first());
+			expect([target?.startOffset, target?.endOffset]).toEqual([27, 38]);
+		});
+
+		it.each([
+			["a shortening with the same words later", "She ran quickly. She ran to him.", edit("She ran quickly", "She ran"), 0, "She ran"],
+			["a shortening with the same words earlier", "She ran to him. She ran quickly.", edit("She ran quickly", "She ran"), 16, "She ran"],
+			["new figures right after the same figures", "It was 2099 then.", edit("99", "20"), 9, "20"],
+		])("keeps the card's place: %s", async (_name, prose, entry, at, wording) => {
+			const { note, data } = await saved(prose, entry);
+			const target = getSuggestionPrimaryTarget(start(note, data).first());
+			expect([target?.startOffset, target?.endOffset]).toEqual([at, at + wording.length]);
+		});
+
+		it("is no reason to leave an edit accepted beside it open or closed wrongly", async () => {
+			const NODDED = edit("He nodded.", "He left.");
+			const note = { text: `She grinned widely. He nodded.\n\n${block(`${EDIT}\n\n${NODDED}`)}` };
+			const first = start(note);
+			const before = note.text;
+			await first.machine.applySuggestionById(first.first().id);
+			const data = first.save() as { reviewDecisionIndex: Record<string, { applied?: unknown }> };
+			Object.values(data.reviewDecisionIndex)[0]!.applied = earlierShape(before, note.text);
+			const run = start(note, data);
+			await run.machine.applySuggestionById(run.all()[1]!.id);
+			const applied = note.text;
+			note.text = applied.replace("He left.", "He nodded.");
+			expect(start(note, run.save()).all().map((item) => item.status)).toEqual(["accepted", "pending"]);
+		});
+	});
+
+	const PAUSE = "(A pause.)";
+	const SIGHS = "(She sighs.) He sits.";
+	const STUDIO_ID = "5b0f7a52-3a0e-4d6e-9a55-0f8a0d1c2b3e";
+	it.each([
+		["in a pass", `Original: ${PAUSE}\nRevised: ${SIGHS}`],
+		["sent from Writing Studio", `StudioId: ${STUDIO_ID}\nOriginal: ${JSON.stringify(PAUSE)}\nRevised: ${JSON.stringify(SIGHS)}`],
+	])("keeps all of a replacement that opens with words in brackets, %s", async (_name, fields) => {
+		const { note, run } = await acceptFirst(`The rain fell.\n\n${PAUSE}\n\nShe left.`, `=== EDIT ===\n${fields}`);
+		expect(note.text.startsWith(`The rain fell.\n\n${SIGHS}\n\nShe left.`)).toBe(true);
+		run.rebuild();
+		for (const each of [run, start(note, run.save())]) {
+			const suggestion = each.first();
+			expect(suggestion.status).toBe("accepted");
+			expect(suggestion.operation === "edit" && suggestion.payload).toEqual({ original: PAUSE, revised: SIGHS });
+			// Writing Studio opens its edit by these same words.
+			expect(sameEdit(suggestion, { id: STUDIO_ID, kind: "edit", sceneId: "", path: PATH, quote: PAUSE, note: "", replacement: SIGHS, tags: [] })).toBe(true);
+			const target = getSuggestionPrimaryTarget(suggestion);
+			expect(note.text.slice(target?.startOffset, target?.endOffset)).toBe(SIGHS);
+		}
 	});
 
 	it.each([
