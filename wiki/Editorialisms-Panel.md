@@ -45,7 +45,7 @@ Files without `type: editorialism` are ignored. The full file format — section
 - **Document list** shows the files for this book, who wrote them and how much work remains. You can filter by reviewer when there are several. A delivery filter appears only when a file is linked.
 - **Detail view** — select a document to see its items grouped by section. A dropdown above the items shows **Open items** (the default), **This scene** (open items scoped to the scene you are in), or **All items**, including finished ones.
 
-<p align="center"><img src="images/panel-editorialism-detail.png" alt="Editorialism detail with the delivery's received and due dates, reviewer attribution, the original letter, an effort estimate, and the Hand off to AI card" width="460"></p>
+<p align="center"><img src="images/panel-editorialism-detail.png" alt="Editorialism detail for Character and consequence: reviewer attribution, the original letter, the directives grid, the Open items menu, and three directives under two section headings, each with its scenes" width="460"></p>
 
 ### Working items
 

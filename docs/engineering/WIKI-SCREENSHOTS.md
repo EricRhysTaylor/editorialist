@@ -456,3 +456,46 @@ changed since; the later style work went to Fill my days. Its description on
 Revision Plan said six sessions over five working days and now matches the
 picture.
 
+## Pass and round refresh — December 25, 2026
+
+Captured from main at `60cad29` (3.8.1, after PR #52's pass and round wording)
+in Obsidian Test 1.15.1 with its own profile, driven and captured through its
+debugging port, so no pointer is in any image. Dark theme, page zoom 100%, 2x
+device scale, 460 CSS-pixel right sidebar. The vault is a throwaway copy of the
+Pride & Prejudice demo vault, `Demo Vaults/Testing Vaults/2026-12-25
+Editorialist wiki pictures`, with the target set to Follow Radial Timeline. The
+`Editorialist Capture Vault` the earlier pictures came from is no longer on the
+Mac. No Author-vault content was used.
+
+Made-up fixtures: one developmental pass from Morgan Lee, 13 edits and a memo
+across ten scenes, imported through the plugin, with scene 35's edit applied;
+the Editorialism "Character and consequence" with three directives, and a note
+holding Morgan Lee's letter; an editor engagement starting Jan 4, 2027, expected
+back Jan 22; and three work plan sessions on Dec 28, 29 and 30. The capture day
+is Friday, Dec 25, 2026.
+
+- `panel-review.png` — through the Reviewed card (460 × 795 CSS px). It now
+  shows the edit grid under Next in this pass.
+- `panel-review-active.png` — scene 1's pending edit, through the suggestion
+  card (460 × 691 CSS px).
+- `panel-editorialism-detail.png` — through the last directive (460 × 828 CSS
+  px). The detail view now puts the directives first; the estimate and Hand
+  off to AI cards sit below them, and the delivery dates are no longer at its
+  top.
+- `panel-revision-plan.png` — the Schedule tab through Fill my days (460 × 514
+  CSS px). The work plan moved to its own picture.
+- `plan-queue-cards.png` — Work plan, the list that replaced Your work queue
+  on Dec 18, with its three cards (460 × 446 CSS px).
+- `delivery-schedule-preview.png` — the Plan all open work preview, cropped on
+  its own border (738 × 779 CSS px, shown at 524). Use this plan is now in the
+  dialog's footer, outside the picture.
+- `panel-import.png` — the launcher from scene 2, with no review there, cropped
+  on its own border (780 × 510 CSS px, shown at 560). It shows the scene
+  choice, Prepare for AI and Paste AI feedback.
+- `settings-core.png` — 780 CSS-pixel content area, tab bar through Current
+  revision (780 × 452 CSS px). The overview card is gone; the tab opens with the
+  book name and the Core guide link.
+
+Every crop was rounded by the capture command: 12 CSS px for the panel and
+settings crops, and the element's own radius for the preview (12) and the
+launcher (10).

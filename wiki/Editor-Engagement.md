@@ -87,7 +87,7 @@ Choose **Show calendar** to see **Your days** above the list. Last week shows th
 
 Hover over a day to see its sessions. Click it to see just that day’s work, then choose **Show all** to return to the full list. **Fill my days** below the calendar plans engagement tasks alongside your [writing goals](Author-Planner#fill-my-days). Mark a session **Done** when you finish that session. Resolve the feedback itself in the review.
 
-<p align="center"><img src="images/panel-revision-plan.png" alt="The calendar shows a session on Dec 21 and the editor’s start on Jan 4. Work plan lists the pending edit for Netherfield Dinner above Add work from this book, Book progress and Deadline &amp; capacity." width="460"></p>
+<p align="center"><img src="images/panel-revision-plan.png" alt="The Schedule tab’s calendar: sessions planned on Dec 28, 29 and 30, the editor’s weeks from Jan 4 to Jan 22, the key below it, and 3 sessions planned beside Fill my days" width="460"></p>
 
 See [Revision Plan](Revision-Plan) for estimates, automatic planning, delivery scheduling, prerequisites, and preserved dates.
 
