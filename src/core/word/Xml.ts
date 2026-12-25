@@ -15,10 +15,15 @@ const TAG = /<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))
 const ATTRIBUTE = /([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
 
+// A numeric reference past U+10FFFF makes String.fromCodePoint throw; a damaged file drops it instead.
+function codePointText(codePoint: number): string {
+	return Number.isFinite(codePoint) && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : "";
+}
+
 export function decodeXmlEntities(text: string): string {
 	return text.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_match, entity: string) => {
-		if (entity.startsWith("#x")) return String.fromCodePoint(parseInt(entity.slice(2), 16));
-		if (entity.startsWith("#")) return String.fromCodePoint(parseInt(entity.slice(1), 10));
+		if (entity.startsWith("#x")) return codePointText(parseInt(entity.slice(2), 16));
+		if (entity.startsWith("#")) return codePointText(parseInt(entity.slice(1), 10));
 		return NAMED_ENTITIES[entity] ?? "";
 	});
 }
