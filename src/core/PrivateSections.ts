@@ -22,8 +22,22 @@ function nameOf(line: string): string {
 	return colon === -1 ? "" : /[\p{L}\p{N}][\p{L}\p{N} -]*$/u.exec(line.slice(0, colon).replace(/[*_~=\x60\\]/g, "").trimEnd())?.[0] ?? "";
 }
 
-// The fields whose names a sentence often holds. One counts only at the start of its line, or after a label such as "Line 4 —".
+// The fields whose names a sentence often holds. One counts only where a label could stand: see fieldOf.
 const SENTENCE_FIELDS: ReadonlySet<string> = new Set(["after", "before", "note", "notes", "scene", "why"]);
+// Any field's name, the longest first. "SceneId" can be two words.
+const FIELD = "(" + [...REVIEW_FIELDS].sort((a, b) => b.length - a.length).map((name) => [...name].join(" ?")).join("|") + ")";
+// The name ends there: no other word follows it before a mark or a number.
+const NAME_END = String.raw`(?=\s*(?:[^\p{L}\s]|$))`;
+const FIRST_FIELD = new RegExp(`^${FIELD}${NAME_END}`, "iu");
+// After a mark that a sentence does not put before a word like "why".
+const SET_OFF_FIELD = new RegExp(String.raw`[^\p{L}\s,.!?'"‘’“”]\s*${FIELD}${NAME_END}`, "iu");
+const LAST_FIELD = new RegExp(String.raw`(?<!\p{L})${FIELD}[^\p{L}]*$`, "iu");
+const SENTENCE_MARK = /[\p{L},'"‘’“”]$/u;
+// A number, a time or a range, with the words that lead to it: "at 4:12", "line 4", "4:12-4:20".
+const REFERENCE = /(?:\b(?:at|from|in|on|to|lines?|pages?|pp?|para(?:graph)?|ch(?:apter)?)\b\.?\s*)*\d+(?:[:.\p{Pd}]\d+)*/giu;
+const BRACKETS = /[([{]([^()[\]{}]*)[)\]}]/g;
+// "Before 10:30 she knew one thing: he was gone."
+const TIMED_SENTENCE = /^(?:after|before)\s+\d{1,2}(?::\d{2})+,?\s+(?:[\p{L}'’]+\s+){2,}\p{L}/iu;
 // What can come before the first word of a line: a quote's or a list's marks, a task's box, a callout's type.
 const LINE_START = /^[\s>]*(?:(?:[-+]|[([]?(?:\d{1,9}[a-z]?|[a-z]|[ivx]{1,5})[.)\]])\s+)*(?:\[(?:.|![^\]]*)\][-+]?\s+)?/i;
 
@@ -35,24 +49,26 @@ function namesOf(line: string): string[] {
 }
 
 /**
- * The review field a line has before its colon. Marks can stand around it, and a remark after it:
- * `**Original:**`, `<b>Why</b>:`, `Original (line 4):`, `Revised, line 4:`.
+ * The review field a line has before one of its colons, with marks around it, a label before it or a
+ * remark after it: `**Original:**`, `Editor · Notes:`, `Revised, line 4:`, `Before (at 4:12):`.
+ * Numbers and remarks in brackets are read as one mark first, so a colon in a time ends no label.
+ * A name that a sentence often holds counts at the start of the line, after a mark, or with a
+ * capital right before the colon. After a comma or a space in small letters it is prose.
  */
 function fieldOf(line: string): string {
 	const bare = line.replace(/<\/?[a-z][^<>]*>|&[a-z]+;/gi, " ");
-	const field = [...namesOf(line), ...namesOf(bare)].find((name) => REVIEW_FIELDS.has(name) && !SENTENCE_FIELDS.has(name));
+	const plain = bare.replace(/[*_~=\x60\\]/g, "").replace(LINE_START, "");
+	const marked = plain.replace(REFERENCE, "#").replace(BRACKETS, (all, inner: string) => REVIEW_FIELDS.has(normalizeReviewFieldKey(inner)) ? inner : "#");
+	const field = [line, bare, marked].flatMap(namesOf).find((name) => REVIEW_FIELDS.has(name) && !SENTENCE_FIELDS.has(name));
 	if (field) return field;
-	const start = bare.replace(/[*_~=\x60\\]/g, "").replace(LINE_START, "");
-	const label = start.slice(0, Math.max(0, start.indexOf(":")));
-	const [first = "", ...others] = namesOf(start);
-	if (!SENTENCE_FIELDS.has(first)) {
-		const later = Array.from(label.matchAll(/\p{L}[\p{L}\s]*/gu)).find((name) => SENTENCE_FIELDS.has(normalizeReviewFieldKey(name[0])));
-		return later && /[\p{N}\p{Pd}()[\]|/]/u.test(label.slice(0, later.index)) ? normalizeReviewFieldKey(later[0]) : "";
+	for (const [index, label] of marked.split(":").slice(0, -1).entries()) {
+		const first = index === 0 && !TIMED_SENTENCE.test(plain) ? FIRST_FIELD.exec(label) : null;
+		const last = LAST_FIELD.exec(label);
+		const labelled = last && (!SENTENCE_MARK.test(label.slice(0, last.index).trimEnd()) || /^\p{Lu}/u.test(last[1]!));
+		const found = first ?? SET_OFF_FIELD.exec(label) ?? (labelled ? last : null);
+		if (found) return normalizeReviewFieldKey(found[1]!);
 	}
-	if (!/^\d/.test(start.slice(label.length + 1)) || !/\d$/.test(label)) return first;
-	// "Before 10:30" starts with a time, not a field, unless a colon still follows it.
-	const timeless = namesOf(start.replace(/\d{1,2}(?::\d{1,2})+/g, ""));
-	return timeless.length && [...timeless, ...others].every((name) => REVIEW_FIELDS.has(name)) ? first : "";
+	return "";
 }
 
 /** Whether a line is a review section's header, such as `=== MEMO ===`, or reads like one, such as `# Memo` or `*Move*`. */

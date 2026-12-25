@@ -71,6 +71,8 @@ function isInParagraph(text: string, at: number, linkEnd: number): boolean {
 		const content = body.trimStart();
 		const deeper = marks.split(">").length - 1;
 		if (index === 0) column = indent > 3 ? indent : 0;
+		// Whether a quote in a list item can start here depends on the item's own mark. Only the author knows.
+		if (open && /[-+*.)][ \t]*>/.test(marks)) return true;
 		if (deeper > depth && open) {
 			// Four spaces in, a quote mark after a paragraph is text too.
 			if (quote && widthOf(/^[ \t]*/.exec(line)![0]) - column > 3) {
@@ -112,8 +114,24 @@ function isInParagraph(text: string, at: number, linkEnd: number): boolean {
 	return open;
 }
 
-/** Takes what `pattern` finds out of `text`, and drops the questions in it. `questions` holds where each one was. */
-function cut(text: string, pattern: RegExp, questions: Question[], keep: (match: string, marks: string, at: number) => string): string {
+/** Whether a link comment's later lines could start a block of their own: a quote, a list, a heading, a break or HTML. */
+function runsIntoBlock(match: string): boolean {
+	const [first = "", ...rest] = match.split("\n");
+	const depth = LINE_MARKS.exec(first)![0].split(">").length;
+	return rest.some((line) => {
+		const quote = /^[ \t>]*/.exec(line)![0];
+		const content = line.slice(quote.length);
+		return quote.split(">").length !== depth || LIST_MARK.test(content) || HEADING_OR_BREAK.test(content) || /^(?:=+[ \t]*$|<[a-z/!?])/i.test(content);
+	});
+}
+
+/**
+ * Takes what `pattern` finds out of `text`, and drops the questions in it. `questions` holds where each one was.
+ * With `holdsEnd`, a question right after a match belongs to it.
+ */
+function cut(
+	text: string, pattern: RegExp, questions: Question[], keep: (match: string, marks: string, at: number) => string, holdsEnd = false,
+): string {
 	const cuts: { at: number; end: number; length: number }[] = [];
 	const left = text.replace(pattern, (match: string, ...rest: unknown[]) => {
 		const at = rest.find((each) => typeof each === "number")!;
@@ -123,7 +141,7 @@ function cut(text: string, pattern: RegExp, questions: Question[], keep: (match:
 	});
 	for (const question of questions) {
 		const { at } = question;
-		if (cuts.some((each) => each.at < at && at <= each.end)) question.at = -1;
+		if (cuts.some((each) => each.at < at && (holdsEnd ? at <= each.end : at < each.end))) question.at = -1;
 		else for (const each of cuts) if (each.end <= at) question.at -= each.length;
 	}
 	return left;
@@ -160,10 +178,10 @@ function extractProse(raw: string, passage: boolean) {
 	const whole = text;
 	text = cut(whole, LINK_COMMENT, questions, (match, marks, at) => {
 		// Obsidian shows this line, but it is written as a comment. Only the author knows which it is.
-		if (isInParagraph(whole, at, linkEnd)) throw new Error(UNCLOSED_COMMENT);
+		if (isInParagraph(whole, at, linkEnd) || runsIntoBlock(match)) throw new Error(UNCLOSED_COMMENT);
 		linkEnd = at + match.length;
 		return marks;
-	});
+	}, true);
 	if (OPEN_LINK_COMMENT.test(text)) throw new Error(UNCLOSED_COMMENT);
 	if (holdsProperties(text, afterHeader)) throw new Error(UNSURE_PROPERTIES);
 	// Nothing marks where a review without a fence ends, so its text can't be told from the scene's.

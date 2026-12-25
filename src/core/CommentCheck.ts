@@ -57,15 +57,13 @@ function looksReversed(first: string, between: string, second: string): boolean 
 	return between.trim() === between && ((!first && !second) || (/\s$/.test(first) && /^\s/.test(second)));
 }
 
-/** Whether a comment's marks could be the signs of two percentages: one after a number, one that a number ends at. Other marks can sit between. */
-const NUMBER_BEFORE = /\p{N}(?:[^\S\n]|[*_~=)\]"'”’\p{Cf}]|&(?:[a-z]\w*|#\d+|#x[\da-f]+);|<\/?[a-z][^<>\n]*>)*$/iu;
-function afterNumber(text: string, start: number, content: string): boolean {
-	return /^[^\p{L}\p{N}]/u.test(content) && NUMBER_BEFORE.test(text.slice(Math.max(0, start - 200), start));
-}
-function endsInNumber(content: string): boolean {
-	// "see chapter 12" sits tight in its marks, so they are a comment's own.
-	return NUMBER_BEFORE.test(content.slice(-200)) && !(/^[\p{L}\p{N}]/u.test(content) && /\d$/.test(content));
-}
+/**
+ * A number, and what can stand between it and a percent sign. The signs of two percentages can pair with
+ * the marks of a comment between them, so a mark that opens after a number and a later one that closes
+ * after a number are never sure.
+ */
+const NUMBER_BEFORE = /\p{N}(?:[^\S\n]|[*_~=+)\]"'”’\p{Cf}]|&(?:[a-z]\w*|#\d+|#x[\da-f]+);|<\/?[a-z][^<>\n]*>)*$/iu;
+const endsInNumber = (text: string): boolean => NUMBER_BEFORE.test(text.slice(-200));
 /** Whether a comment is a paragraph of its own, which is read right whatever came before it. */
 function isAlone(text: string, item: Removed): boolean {
 	return /(?:^|\n[ \t]*\n)[ \t]*$/.test(text.slice(Math.max(0, item.start - 200), item.start)) && /^[ \t]*(?:\n|$)/.test(text.slice(item.end, item.end + 200));
@@ -119,9 +117,8 @@ function commentsAreCertain(text: string, removed: Removed[]): boolean {
 		const content = text.slice(item.start + 2, item.end - 2);
 		// "100%% sure" and "and 50%%" are percentages. "ch 12%%" can end a comment.
 		if (/\d/.test(text.charAt(item.start - 1)) || (/\d$/.test(content) && /^[^\p{L}\p{N}]/u.test(content))) return false;
-		// Two percentages can pair with the marks of a comment between them.
 		if (isAlone(text, item)) percentage = false;
-		percentage ||= afterNumber(text, item.start, content);
+		percentage ||= endsInNumber(text.slice(Math.max(0, item.start - 200), item.start));
 		if (percentage && endsInNumber(content)) return false;
 		if (content.lastIndexOf("<!--") > content.lastIndexOf("-->")) return false;
 		if (literalInside(item.start + 2, item.end - 2)) return false;

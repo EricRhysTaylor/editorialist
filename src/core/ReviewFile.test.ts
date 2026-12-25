@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createReviewBlock } from "./ReviewBlockFormat";
-import { buildReviewFile, reviewProse, type ReviewSource } from "./ReviewFile";
+import { buildReviewFile, reviewPassage, reviewProse, type ReviewSource } from "./ReviewFile";
 import { REVIEW_SECTION_FIELDS } from "./ReviewBlockGrammar";
 import { buildReviewTemplate } from "./ReviewTemplate";
 
@@ -261,6 +261,7 @@ it.each([
 	["a percentage with a space written as a name", ["100&thinsp;%% sure. %% Note %% and 50&ensp;%% off."]],
 	["a percentage in brackets", ["(100) %% sure. %% Note %% and (50) %% off."]],
 	["a percentage in a tag", ["<b>100</b> %% sure. %% Note %% and <b>50</b> %% off."]],
+	["a year, with a number at the end of a later comment", ["In 1912 %%Note%% she ran. %%see chapter 12%% The end."]],
 	["a percentage in emphasis", ["**100** %% sure. %% Note %% and **50** %% off."]],
 ])("asks the author to check a comment when the scene also has its marks in %s", async (_place, lines) => {
 	const read = async () => ["Opening.", ...lines, "Ending."].join("\n");
@@ -289,7 +290,7 @@ it.each([
 	["- One %%a%%\n- Two %%b\nc%%\n- Three", "- One \n- Two \n- Three"],
 	["She ran. <!-- 50%% --> He fell. %%note%%", "She ran.  He fell."],
 	["100% sure, 50% off.", "100% sure, 50% off."],
-	["In 1912 %%check%% she ran. %%see chapter 12%% The end.", "In 1912  she ran.  The end."],
+	["She ran in 1912. %%check%% He fell. %%see chapter 12%% The end.", "She ran in 1912.  He fell.  The end."],
 	["Use \x60a <!-- b --> c\x60 and \x60d\x60. She ran. %%note%%", "Use \x60a  c\x60 and \x60d\x60. She ran."],
 	["She ran. %%cut | keep?%% He fell. %%and this%% The end.", "She ran.  He fell.  The end."],
 	["In 1912 %% check %% she ran. %% see it %% The end.", "In 1912  she ran.  The end."],
@@ -442,6 +443,73 @@ it.each([
 it("still asks about a fence that a comment may have moved out of its list item", async () => {
 	const lines = ["- Item %%a", "", "b%%", "", "  ~~~", "    ~~~", "  Letter", "  ~~~"];
 	await expect(buildReviewFile("Novel", [chapter], async () => lines.join("\n"))).rejects.toThrow("code fence");
+});
+
+// The same line in every way an editor or an author could write it. PRIVATE must never be in the output, KEPT must never go missing from it.
+describe("variants", () => {
+	const outcome = (raw: string): string => {
+		try { return reviewProse(raw); } catch (error) { return (error as Error).message; }
+	};
+	const UNFENCED = /review block/;
+	const names = ["Why", "Notes", "Before", "Original"];
+	const separators = [" · ", " • ", " — ", " - ", " | ", " / ", "/", " > ", " → ", ": ", "; ", ". ", " & ", " + ", " ~ ", " … ", ", ", " "];
+	const remarks = ["", " (line 4)", " [short]", " {short}", ", line 4", ", at 4:12", " (line 4:12)", " [4:12]", " — 4:12", " 4:12", " at 4:12", " line 4", " 4", ", 4:12-4:20", " (line 4) [4:12]", " · draft"];
+	const lineStarts = ["", "- ", "1. ", "> ", "> - ", "- > ", "- [ ] ", "2) "];
+	const marked = [(name: string) => name, (name: string) => `**${name}**`, (name: string) => `_${name}_`, (name: string) => `<b>${name}</b>`];
+
+	it.each(names.flatMap((name) => separators.map((mark) => [`Editor${mark}${name}: PRIVATE`])))("stops at a review's field after a label (%s)", (line) => {
+		expect(outcome(`Opening.\n\n## Cut\n${line}\n\nEnding.`)).toMatch(UNFENCED);
+	});
+	it.each(names.flatMap((name) => remarks.flatMap((remark) => lineStarts.map((start) => [`${start}${name}${remark}: PRIVATE`]))))("stops at a review's field with a remark (%s)", (line) => {
+		expect(outcome(`Opening.\n\n## Move\n${line}\n\nEnding.`)).toMatch(UNFENCED);
+	});
+	it.each(names.flatMap((name) => marked.flatMap((mark) => ["At 4:12 — ", "4:12 ", "Line 4: ", "(4:12) "].map((label) => [`${label}${mark(name)}: PRIVATE`]))))("stops at a review's field after a time or a line (%s)", (line) => {
+		expect(outcome(`Opening.\n\n## Cut\n${line}\n\nEnding.`)).toMatch(UNFENCED);
+	});
+	it.each([
+		"Before 10:30 the street was empty.", "Before 10:30, the street was empty.", "After 9:15 she knew one thing: he was gone.", "After 9:15, she knew one thing: he was gone.",
+		"Why 10:30 and not noon?", "She left before 10:30: nobody saw.", "The clock said 10:30. Before that, nothing.", "Nobody knew why: not even Tom.",
+		"He came after 10:30 and she asked him why: he did not say.", "Before she left: nothing.", "Tom, note: it is late.", "She had one scene to write: the last.",
+	].flatMap((line) => ["", "> ", "- "].map((start) => [start + line])))("keeps ordinary prose under a one-word line (%s)", (line) => {
+		const raw = `Opening.\n\n*Cut.*\n\n${line}\n\nEnding.`;
+		expect(outcome(raw)).toBe(raw);
+	});
+
+	const signs = ["%%", " %%", "  %%", "\t%%", "&nbsp;%%", ") %%", "** %%", "+ %%"];
+	const gaps: [string, string][] = [["", ""], ["", " "], [" ", ""], [" ", " "]];
+	it.each(signs.flatMap((sign) => gaps.flatMap(([after, before]) => gaps.map(([open, close]) => [`About 100${sign}${after}KEPT.${before}%%${open}PRIVATE${close}%% and 50${sign} off.`]))))("stops when two percentages could pair with a comment's marks (%s)", (line) => {
+		expect(outcome(line)).toBe(UNSURE);
+	});
+	it.each(signs.flatMap((sign) => gaps.map(([after]) => [`About 100${sign}${after}KEPT and 50${sign} off.`])))("stops when two percentages could be a comment's marks (%s)", (line) => {
+		expect(outcome(line)).toBe(UNSURE);
+	});
+	it.each(["In 1912 %%PRIVATE%% she ran.", "In 1912 %% PRIVATE %% she ran. %%PRIVATE%% The end.", "She ran. %%PRIVATE, chapter 12%% The end.", "She ran. %% PRIVATE 2 %% In 1912 he fell.", "About 100% KEPT, %%PRIVATE%% and 50 % off."])("still leaves out a comment near a number (%s)", (line) => {
+		expect(outcome(line)).toBe(line.replace(/%%[^%]*%%/g, ""));
+	});
+
+	// Obsidian shows these lines as text: a link that is a comment can't start where they stand.
+	it.each([
+		...["2. ", "1986) ", "7. - ", "2. > ", "2. > > ", "2) - > ", "- > ", "3. 1. "].flatMap((marks) => ["She ran.\n", "> She ran.\n> ", "- She ran.\n  "].map((before) => before + marks + "[//]: # (KEPT)")),
+		...["> ", ">> ", "- ", "+ ", "1. ", "* ", "# "].flatMap((marks) => [`[//]: #\n${marks}"KEPT"`, `[//]: # (a\n${marks}KEPT)`, `[//]:\n${marks}# (KEPT)`]),
+		"> [//]: #\n\"KEPT\"", "> [//]: #\n> > \"KEPT\"", "> > [//]: #\n> \"KEPT\"", "- [//]: #\n  > \"KEPT\"", "> [//]: # (a\n>> KEPT)", "[//]: # (a\n***\nKEPT)", "[//]: # (a\n---\nKEPT)",
+	])("never drops a line that may not be a comment (%j)", (raw) => {
+		const result = outcome(raw + "\n\nEnding.");
+		if (!result.startsWith("Close the unfinished comment")) expect(result).toContain("KEPT");
+	});
+	it.each(["", "> ", "> > ", "- ", "> - ", "1. ", "- - "])("still leaves out a comment over two lines after %j", (marks) => {
+		const next = marks.replace(/[-\d.]/g, " ");
+		for (const comment of [`[//]: #\n${next}"PRIVATE"`, `[//]: # (a\n${next}PRIVATE)`]) {
+			expect(outcome(`She ran.\n\n${marks}${comment}\n\nEnding.`)).toMatch(/^She ran\.\n\n(?!.*PRIVATE)[^]*Ending\.$/);
+		}
+	});
+
+	it.each(["", " ", "\n"].flatMap((gap) => [[`She ran. ![[map.png]]${gap}%%query: Is this needed?%% He fell.`], [`She ran. %%query: Is this needed?%%${gap}![[map.png]] He fell.`], [`![[a]]![[b]]${gap}%%query: Is this needed?%%`]]))("copies a question next to an embed (%j)", (raw) => {
+		expect(reviewPassage("Scene", raw, raw).text).toContain("%%query: Is this needed?%%");
+	});
+	it("leaves out a question inside a link comment", () => {
+		const raw = "She ran.\n\n[//]: # (a %%query: PRIVATE%% b)\n\nHe fell.";
+		expect(reviewPassage("Scene", raw, raw).text).not.toContain("PRIVATE");
+	});
 });
 
 // Every private part, in every place an author could put it: none may reach the file, whether the scene is refused or prepared.
