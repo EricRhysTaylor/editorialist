@@ -162,7 +162,11 @@ How Editorialist estimates the time an Editorialism's work will take, for planni
 
 ### Maintenance
 
-Bulk operations. Cleanup actions ask for confirmation before removing review blocks:
+Work on one book at a time. If a cleanup would include notes outside the active book, Editorialist stops before clearing anything. Select the active book and check the passes before confirming.
+
+<p align="center"><img src="images/release-3-9-clear-feedback-warning.webp" alt="Confirmation before clearing feedback in scene notes" width="460"></p>
+
+Cleanup actions ask for confirmation before removing review blocks.
 
 - **Clean all scenes/notes** — remove imported review blocks from tracked scenes or notes. Accepted manuscript edits and saved history stay in place.
 - **Clean completed scenes/notes** — remove imported review blocks only from completed scenes or notes.
@@ -178,6 +182,8 @@ That count reaches every cleanup route, including **Clean all scenes**, so a cle
 ---
 
 ## Good to know
+
+To recognize accepted edits after a restart, Editorialist can keep about 400 characters of scene text per accepted edit in its plugin data. If you sync that data, those excerpts can travel with it.
 
 - Importing feedback appends review blocks to scene notes; accepting suggestions is what changes manuscript prose.
 - Cleaning review blocks removes imported blocks from notes but keeps accepted edits and saved history.
