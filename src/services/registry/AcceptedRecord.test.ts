@@ -859,6 +859,40 @@ describe("an accepted suggestion after a restart", () => {
 			expect(after(before)).toEqual(["pending", "pending"]);
 		});
 
+		// The second edit only adds words, right before the mark the first one changed. Nothing of the
+		// note stands between the two. What is saved of the added words then reaches into the other edit.
+		describe("words added right before another accepted edit", () => {
+			const accepted = async (accept: (run: ReturnType<typeof start>) => Promise<unknown>) => {
+				const note = { text: `She ran. The end.\n\n${block(`${edit(". The end", "! The end")}\n\n${edit("She ran", "She ran fast")}`)}` };
+				const before = note.text;
+				const run = start(note);
+				await accept(run);
+				const applied = note.text;
+				expect(applied.startsWith("She ran fast! The end.\n")).toBe(true);
+				const saved = run.save();
+				return { before, applied, after: (text: string) => { note.text = text; return statuses(start(note, saved)); } };
+			};
+
+			// With both put back in this order, the added words stay accepted: a known limit.
+			it("open again when they alone are taken out, accepted after that edit", async () => {
+				const { applied, after } = await accepted(inTurn);
+				expect(after(applied)).toEqual(["accepted", "accepted"]);
+				expect(after(applied.replace("ran fast!", "ran!"))).toEqual(["accepted", "pending"]);
+				expect(after(applied.replace("fast!", "fast."))).toEqual(["pending", "accepted"]);
+				// Rewritten, not taken out.
+				expect(after(applied.replace("ran fast!", "ran quick!"))).toEqual(["accepted", "accepted"]);
+			});
+
+			// Taken out alone in this order, the added words stay accepted: a known limit.
+			it("open again with that edit when the scene is put back, accepted before it", async () => {
+				const { before, applied, after } = await accepted(lastFirst);
+				expect(after(applied)).toEqual(["accepted", "accepted"]);
+				expect(after(applied.replace("fast!", "fast."))).toEqual(["pending", "accepted"]);
+				expect(after(before)).toEqual(["pending", "pending"]);
+				expect(after(applied.replace("ran fast!", "ran quick!"))).toEqual(["accepted", "accepted"]);
+			});
+		});
+
 		// One edit is in a block an AI wrote, the other in a pass. The first is recorded again when its block is formalized.
 		it.each([
 			["the raw edit first", (run: ReturnType<typeof start>) => lastFirst(run)],

@@ -103,13 +103,19 @@ export function recordAppliedChange(noteBefore: string, noteAfter: string, other
 			cutBack(other, { left: other.left.slice(Math.max(0, other.left.length - (at - end))) }, after);
 		}
 	}
-	const change = {
-		left: before.slice(from, same),
-		right: before.slice(end, to),
+	const between = (start: number, stop: number): AppliedChange => ({
+		left: before.slice(start, same),
+		right: before.slice(end, stop),
 		before: excerptOf(before.slice(same, end)),
 		after: excerptOf(after.slice(same, after.length - sameEnd)),
-	};
-	return holds(after, change, change.before) ? undefined : change;
+	});
+	const change = between(from, to);
+	if (!holds(after, change, change.before)) return change;
+	// Words added right against another accepted change have no old words and one
+	// empty side, so the old stretch is found wherever the other side stands. With
+	// the whole of both sides it is told apart, for as long as that other change stays.
+	const whole = between(Math.max(0, same - AROUND), Math.min(before.length, end + AROUND));
+	return holds(after, whole, whole.before) ? undefined : whole;
 }
 
 /** Whether the note reads as it did before the change: the old stretch is back, character for character, and the new one is gone. */
