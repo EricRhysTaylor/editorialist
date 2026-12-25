@@ -48,7 +48,7 @@ import {
 	isSuggestionOpen as isSuggestionOpenShared,
 } from "./core/OperationSupport";
 import { isTerminalStatus } from "./core/status/ReviewStatusModel";
-import { isBatchReadyToClean, isSweepComplete as isSweepCompleteShared,
+import { countPassScenes, isBatchReadyToClean, isSweepComplete as isSweepCompleteShared,
 	buildCompletedSweepNextSteps,
 } from "./core/review/SweepCompletion";
 import {
@@ -105,6 +105,7 @@ import { migratePluginData } from "./services/PluginDataMigration";
 import { ReviewRegistryService } from "./services/ReviewRegistryService";
 import { ReviewWorkflowService } from "./services/ReviewWorkflowService";
 import { EditorialistModal } from "./ui/EditorialistModal";
+import { copyablePassage } from "./ui/ReviewFileStep";
 import { formatRelativeTime } from "./core/RelativeTime";
 import { openEditorialistChoiceModal } from "./ui/EditorialistChoiceModal";
 import { openContributorReassignmentModal } from "./ui/ContributorReassignmentModal";
@@ -385,6 +386,7 @@ export default class EditorialistPlugin extends Plugin {
 			const contributor = firstNamedReviewer(groups);
 			if (contributor) await this.linkBatchToDelivery(batch.batchId, contributor.displayName, formatReviewerTypeLabel(passReviewerType(contributor)), contributor.kind === "ai");
 		},
+		saveRawAcceptances: (...args) => this.registry.saveRawAcceptances(...args),
 		getSweepRegistryEntry: (batchId) => this.getSweepRegistryEntry(batchId),
 		updateSweepRegistry: (batchId, updates, options) =>
 			this.registry.updateSweepRegistry(batchId, updates, options),
@@ -817,7 +819,9 @@ export default class EditorialistPlugin extends Plugin {
 				},
 			},
 			onCopyTemplate: async (routes, passage) => {
-				await this.copyReviewTemplateToClipboard(routes ? passage : selectedText, routes);
+				// Without scenes to choose from, the passage comes from the open note.
+				const copied = routes ? passage : await copyablePassage(context?.view.file?.basename ?? "", async () => context?.text ?? "", selectedText);
+				await this.copyReviewTemplateToClipboard(copied, routes);
 			},
 			detectEditorialism: (rawText) => this.detectEditorialismInText(rawText),
 			onSaveEditorialism: async (rawText) => this.saveEditorialismFromText(rawText),
@@ -1409,8 +1413,12 @@ export default class EditorialistPlugin extends Plugin {
 
 	// The swatch mode switcher: a small menu of the panel modes, the
 	// current one checked. Direct selection (no blind cycling) and it swaps the
-	// single Ed leaf in place. Each mode also has its own command.
+	// single Ed leaf in place. In a main-area tab or a pop-out window it changes
+	// that tab and leaves the sidebar alone. Each mode also has its own command.
 	showPanelModeMenu(event: MouseEvent, currentViewType: string): void {
+		const button = event.currentTarget as Node | null;
+		const ownTab = this.app.workspace.getLeavesOfType(currentViewType)
+			.find((leaf) => leaf.view.containerEl.contains(button) && !this.isDockedLeaf(leaf));
 		// Daily, then the working views a session opens into, then planning.
 		const groups: Array<Array<{ type: string; label: string }>> = [
 			[{ type: TODAY_VIEW_TYPE, label: t("panel.today") }],
@@ -1433,9 +1441,9 @@ export default class EditorialistPlugin extends Plugin {
 					.setIcon(EDITORIALIST_ICON_ID)
 					.setChecked(mode.type === currentViewType)
 					.onClick(() => {
-						if (mode.type !== currentViewType) {
-							void this.openEditorialistPanel(mode.type);
-						}
+						if (mode.type === currentViewType) return;
+						if (ownTab) void ownTab.setViewState({ type: mode.type, active: true });
+						else void this.openEditorialistPanel(mode.type);
 					});
 			});
 		}
@@ -4209,10 +4217,12 @@ export default class EditorialistPlugin extends Plugin {
 		if (batchIds.length === 0) {
 			return;
 		}
+		const sceneCount = countPassScenes(this.getSweepRegistryEntries().filter((entry) => batchIds.includes(entry.batchId)));
+		const scenes = `${sceneCount} ${sceneCount === 1 ? "scene" : "scenes"}`;
 		const prompt =
 			batchIds.length === 1
-				? "This removes this pass's imported review blocks from their scenes."
-				: `This removes the imported review blocks of ${batchIds.length} passes from their scenes.`;
+				? `This removes this pass's imported review blocks from ${scenes}.`
+				: `This removes the imported review blocks of ${batchIds.length} passes from ${scenes}.`;
 		if (!(await this.confirmReviewBlockRemoval(prompt)) || !(await this.confirmClearingAnsweredPass(batchIds))) {
 			return;
 		}

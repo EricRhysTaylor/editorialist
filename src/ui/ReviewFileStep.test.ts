@@ -33,7 +33,7 @@ describe("Revision notes send step", () => {
 		boxes[0]!.click();
 		root.querySelector("button")!.click();
 		await vi.waitFor(() => expect(root.textContent).toContain("Novel — Review.md"));
-		expect(step.instructions().context.sceneIds?.map(s => s.id)).toEqual(["scn_A", "scn_C"]);
+		expect((await step.instructions()).context.sceneIds?.map(s => s.id)).toEqual(["scn_A", "scn_C"]);
 		const drag = root.querySelector("[draggable]")!;
 		drag.dispatchEvent(new Event("dragstart"));
 		expect(file.drag).toHaveBeenCalledOnce();
@@ -51,28 +51,28 @@ describe("Revision notes send step", () => {
 		expect(root.textContent).not.toContain("Select all");
 	});
 
-	it("offers the entire manuscript only for structured books", () => {
+	it("offers the entire manuscript only for structured books", async () => {
 		const { root, choose, step } = view("book");
 		choose("all");
 		expect(root.textContent).toContain("Entire manuscript");
-		expect(step.instructions().context.sceneIds).toHaveLength(3);
+		expect((await step.instructions()).context.sceneIds).toHaveLength(3);
 	});
 
-	it("opens a folder with only the current note selected, then selects and clears the visible list", () => {
+	it("opens a folder with only the current note selected, then selects and clears the visible list", async () => {
 		const { root, step } = view("folder");
 		expect(root.querySelector("select")!.value).toBe("choose");
 		expect(root.textContent).toContain("Novel · 1 note selected");
-		expect(step.instructions().context.sceneIds?.map(s => s.id)).toEqual(["scn_B"]);
+		expect((await step.instructions()).context.sceneIds?.map(s => s.id)).toEqual(["scn_B"]);
 		const all = root.querySelector<HTMLInputElement>(".editorialist-review-file__all input")!;
 		expect(all.indeterminate).toBe(true);
 		all.click();
-		expect(step.instructions().context.sceneIds).toHaveLength(3);
+		expect((await step.instructions()).context.sceneIds).toHaveLength(3);
 		expect(all.checked).toBe(true);
 		all.click();
 		expect(root.querySelector("button")!.disabled).toBe(true);
 		root.querySelectorAll<HTMLInputElement>("input")[1]!.click();
 		expect(all.indeterminate).toBe(true);
-		expect(step.instructions().context.sceneIds?.map(s => s.id)).toEqual(["scn_A"]);
+		expect((await step.instructions()).context.sceneIds?.map(s => s.id)).toEqual(["scn_A"]);
 		expect(root.querySelector("option[value=all]")).toBeNull();
 	});
 
@@ -100,7 +100,7 @@ it("names omitted fenced blocks in the ready row", async () => {
 	step.clear();
 });
 
-it.each([true, false])("keeps folder exports opt-in when selected text is present or the note is outside the folder (%s)", selected => {
+it.each([true, false])("keeps folder exports opt-in when selected text is present or the note is outside the folder (%s)", async selected => {
 	const root = document.body.createDiv();
 	const step = new ReviewFileStep({
 		sources: [{ title: "Draft", path: "Draft.md", note: "Draft" }],
@@ -110,11 +110,11 @@ it.each([true, false])("keeps folder exports opt-in when selected text is presen
 	step.mount(root);
 	expect(root.querySelector("select")!.value).toBe(selected ? "selection" : "choose");
 	expect(root.querySelector("button")!.disabled).toBe(!selected);
-	expect(step.instructions().passage).toBe(selected ? "Draft text" : undefined);
+	expect((await step.instructions()).passage).toBe(selected ? "Draft text" : undefined);
 	expect(root.querySelector("option[value=all]")).toBeNull();
 });
 
-it("keeps a passage out of the instructions once it could not be prepared", async () => {
+it("copies a passage only as it can be prepared, by the note as it is now", async () => {
 	const root = document.body.createDiv();
 	let note = "Prose\n~~~\nQuill\n~~~";
 	const step = new ReviewFileStep({
@@ -122,55 +122,48 @@ it("keeps a passage out of the instructions once it could not be prepared", asyn
 		scope: "book", read: async () => note,
 	}, "Novel", "scene");
 	step.mount(root);
-	const choose = (value: string) => {
-		const select = root.querySelector("select")!;
-		select.value = value;
-		select.dispatchEvent(new Event("change"));
-	};
-	expect(step.instructions().passage).toBe("Quill");
+	expect((await step.instructions()).passage).toBeUndefined();
+	expect((await step.instructions()).context.noteNames).toEqual(["A"]);
 	root.querySelector("button")!.click();
-	expect(step.instructions().passage).toBeUndefined();
+	expect((await step.instructions()).passage).toBeUndefined();
 	await vi.waitFor(() => expect(root.textContent).toContain("Prepare for AI"));
-	expect(step.instructions().passage).toBeUndefined();
-	choose("current");
-	choose("selection");
-	expect(step.instructions().passage).toBeUndefined();
+	expect((await step.instructions()).passage).toBeUndefined();
 
 	note = "Quill prose";
+	expect((await step.instructions()).passage).toBe("Quill");
 	const file = { drag: vi.fn(() => false), reveal: vi.fn(), dispose: vi.fn().mockResolvedValue(undefined) };
 	vi.mocked(createReviewAttachment).mockResolvedValueOnce(file);
 	root.querySelector("button")!.click();
 	await vi.waitFor(() => expect(root.textContent).toContain("Change"));
+	expect((await step.instructions()).passage).toBeUndefined();
 	step.clear();
-	expect(step.instructions().passage).toBe("Quill");
+	expect((await step.instructions()).passage).toBe("Quill");
 });
 
-it.each([true, false])("goes by the newest preparation when an older one ends later (newest refused: %s)", async refused => {
-	const fenced = "Prose\n~~~\nQuill\n~~~";
-	const file = { drag: vi.fn(() => false), reveal: vi.fn(), dispose: vi.fn().mockResolvedValue(undefined) };
-	vi.mocked(createReviewAttachment).mockResolvedValue(file);
-	const root = document.body.createDiv();
-	const reads: ((note: string) => void)[] = [];
+it.each([
+	["Quill %%x%% prose.", "Quill  prose."],
+	["Quill <!-- x --> prose.\n~~~\ny\n~~~\nEnd.", "Quill  prose.\n\nEnd."],
+	["Quill %%query: Too long?%% prose. %%x%%", "%%query: Too long?%%Quill  prose."],
+	["%%query: Too long?%%", "%%query: Too long?%%"],
+	["Quill\n\n[//]: # (%%query: x?%%)\n\nprose.", "Quill\n\nprose."],
+	["Quill\n\n[//]: # (x) %%query: x?%%\n\nprose.", "Quill\n\nprose."],
+	["%%query: Too long?%%\n\n> [//]: # \"x %%query: x?%%\"\n\nQuill ![[a]] %%query: Too short?%% prose.", "%%query: Too long?%%%%query: Too short?%%>\n\nQuill   prose."],
+	["Quill <!-- %%query: x?%% --> prose.", "Quill  prose."],
+	["Quill %%x", undefined],
+	["y%% Quill", undefined],
+])("copies the text and the author's questions of a passage (%s)", async (selectedText, copied) => {
 	const step = new ReviewFileStep({
-		sources: [{ title: "A", path: "A.md", note: "A" }], currentPath: "A.md", selectedText: "Quill",
-		scope: "book", read: () => new Promise(resolve => { reads.push(resolve); }),
+		sources: [{ title: "A", path: "A.md", note: "A" }], currentPath: "A.md", selectedText,
+		scope: "book", read: async () => "Opening. " + selectedText + "\nEnding.",
 	}, "Novel", "scene");
-	step.mount(root);
-	const prepare = () => root.querySelector("button")!.click();
-	const choose = (value: string) => {
-		const select = root.querySelector("select")!;
-		select.value = value;
-		select.dispatchEvent(new Event("change"));
-	};
-	prepare();
-	choose("current");
-	choose("selection");
-	expect(step.instructions().passage).toBe("Quill");
-	prepare();
-	reads[1]!(refused ? fenced : "Quill prose");
-	await vi.waitFor(() => expect(root.textContent).toContain(refused ? "Prepare for AI" : "Change"));
-	reads[0]!(refused ? "Quill prose" : fenced);
-	await new Promise(resolve => { window.setTimeout(resolve, 0); });
-	step.clear();
-	expect(step.instructions().passage).toBe(refused ? undefined : "Quill");
+	expect((await step.instructions()).passage).toBe(copied);
+});
+
+it.each(["Opening.\n~~~\nTEXT\n~~~\nEnding.", "Opening.\n\n[//]: # (TEXT)\n\nEnding.", "Opening. <!-- TEXT --> Ending."])("copies no question that the note holds in something else (%s)", async note => {
+	const selectedText = "%%query: Too long?%%";
+	const step = new ReviewFileStep({
+		sources: [{ title: "A", path: "A.md", note: "A" }], currentPath: "A.md", selectedText,
+		scope: "book", read: async () => note.replace("TEXT", selectedText),
+	}, "Novel", "scene");
+	expect((await step.instructions()).passage).toBeUndefined();
 });

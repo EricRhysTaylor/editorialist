@@ -93,14 +93,14 @@ function commentOpeners(text: string): (from: number) => CommentOpener | null {
  * Removes comments and fenced blocks in one pass, so neither can change how the
  * other is read: a comment inside a fence is code, and a fence inside a comment
  * is part of the comment. Fences are measured from their list item, as Markdown
- * does, and a quote with a fence in it is read as a text of its own. Where the pass cannot tell what a fence belongs to, it stops.
+ * does, and a quote with a fence in it is read as a text of its own. `onComment` gets each comment and where it was in the text that is left. Where the pass cannot tell what a fence belongs to, it stops.
  */
-export function removeCommentsAndFences(text: string, onFence: (block: string, language: string) => void): string {
-	return scan(text, onFence, null);
+export function removeCommentsAndFences(text: string, onFence: (block: string, language: string) => void, onComment: (comment: string, at: number) => void): string {
+	return scan(text, onFence, onComment, null);
 }
 
 /** `quote` holds each line's place in the quote being read, by where the line starts in `text`. */
-function scan(text: string, onFence: (block: string, language: string) => void, quote: Map<number, QuotedLine> | null): string {
+function scan(text: string, onFence: (block: string, language: string) => void, onComment: (comment: string, at: number) => void, quote: Map<number, QuotedLine> | null): string {
 	const placeOf = (start: number): QuotedLine => quote?.get(start) ?? UNQUOTED;
 	const lineEnd = (from: number): number => { const end = text.indexOf("\n", from); return end === -1 ? text.length : end; };
 	let out = "";
@@ -175,7 +175,8 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 			}
 			const quoted = lines.join("\n");
 			if (FENCE_IN_COMMENT.test("\n" + quoted)) {
-				out += scan(quoted, onFence, places);
+				const kept = out.length;
+				out += scan(quoted, onFence, (comment, place) => onComment(comment, kept + place), places);
 				removed.push({ start: at, end: quoteEnd, mark: "block" });
 				items = [];
 				before = "maybe";
@@ -233,6 +234,8 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 		let from = at;
 		let stop = end;
 		for (let open = openerFrom(from); open && open.index < stop; open = openerFrom(from)) {
+			// Markdown ends these two at once. A later "-->" says otherwise, so only the author knows where the comment ends.
+			if (/^<!---?>/.test(text.slice(open.index, open.index + 6))) throw new Error(UNCLOSED_COMMENT);
 			const closing = open.mark === "%%" ? "%%" : "-->";
 			const found = text.indexOf(closing, open.index + open.mark.length);
 			if (found === -1) throw new Error(UNCLOSED_COMMENT);
@@ -263,7 +266,7 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 					}
 				} else {
 					// Only a comment that starts its own line outside a list surely runs on over fences.
-					const block = !inHtml && !html && !items.length && indent <= 3 && open.index === at + space.length && !/^<!---?>/.test(comment);
+					const block = !inHtml && !html && !items.length && indent <= 3 && open.index === at + space.length;
 					if (!block) {
 						if (FENCE_IN_COMMENT.test(comment)) throw new Error(UNPAIRED_FENCE);
 						items = afterComment(items, lines, !!quote);
@@ -274,6 +277,7 @@ function scan(text: string, onFence: (block: string, language: string) => void, 
 				}
 			}
 			out += text.slice(from, open.index);
+			onComment(comment, out.length);
 			from = close;
 		}
 		out += text.slice(from, stop) + "\n";

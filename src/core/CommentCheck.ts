@@ -57,6 +57,42 @@ function looksReversed(first: string, between: string, second: string): boolean 
 	return between.trim() === between && ((!first && !second) || (/\s$/.test(first) && /^\s/.test(second)));
 }
 
+// What stands for other text when it is read, with what it reads as. Math, and code with a number in it,
+// can always be an amount.
+const READ_AS: ((text: string) => string)[] = [
+	(text) => text.replace(/<!--[^]*?-->/g, " "),
+	(text) => text.replace(/!\[\[[^[\]\n]*\]\]|!\[[^[\]\n]*\]\([^()\n]*\)|\[\^[^[\]\n]*\]/g, ""), // an embed, a picture, a footnote's number
+	(text) => text.replace(new RegExp(LITERAL[1]!, "g"), (code) => /\p{N}/u.test(code) ? "1" : "x"),
+	(text) => text.replace(new RegExp(LITERAL.slice(2, 4).join("|"), "g"), "1"),
+	(text) => text.replace(/\[\[(?:[^[\]\n]*\|)?([^[\]|\n]*)\]\]/g, "$1"),
+	(text) => text.replace(/\[([^[\]\n]*)\](?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^[\]\n]*\])/g, "$1"),
+	(text) => text.replace(/(?<=\p{N})(?:\s*<(su[bp])\b[^<>]*>.*?<\/\1>|<([a-z]+)\b[^<>]*>.*?<\/\2>|[\p{Lm}ªº]+)/giu, " "), // a raised letter, or a tag's text right on a number
+	(text) => text.replace(new RegExp(LITERAL[6]!, "gi"), ""),
+	(text) => text.replace(/&(#?)\w+;/g, (code, number: string) => number || /\d/.test(code) ? "1" : " "),
+];
+/**
+ * Whether text reads as ending in a number, with nothing but spaces and marks after it, and no pause. The
+ * signs of two percentages can pair with the marks of a comment between them, so a mark that opens after a
+ * number and a later one that closes after a number are never sure.
+ */
+function endsInNumber(text: string): boolean {
+	// A line break in a paragraph reads as a space.
+	const line = text.slice(-1000).split(/\n[ \t]*\n/).pop()!.replace(/\n/g, " ");
+	const read = READ_AS.reduce((left, change) => change(left), line);
+	// A link or a tag that is still there was not read, so any number in it may be the amount.
+	if (/\]\(|\]\[|\[\[|<\/?[a-z]/i.test(read)) return /\p{N}/u.test(line);
+	// Neither a footnote or a remark in brackets, nor a mark with a name such as ^a, separates a number from its sign.
+	let bare = read;
+	for (let left = ""; left !== bare;) [left, bare] = [bare, bare.replace(/[([{][^()[\]{}]*[)\]}]/g, " ")];
+	bare = bare.replace(/(?<!\p{L})[^\p{L}\p{N}\s.,;:!?…\p{Pd}"'“”‘’]+\p{L}[^\s]*/gu, " ");
+	if (/[([{]/.test(bare)) return /\p{N}/u.test(line);
+	return [read, bare].some((each) => /\p{N}[^\p{L}\p{N}.,;:!?…\p{Pd}]*$/u.test(each));
+}
+/** Whether a comment is a paragraph of its own, which is read right whatever came before it. */
+function isAlone(text: string, item: Removed): boolean {
+	return /(?:^|\n[ \t]*\n)[ \t]*$/.test(text.slice(Math.max(0, item.start - 200), item.start)) && /^[ \t]*(?:\n|$)/.test(text.slice(item.end, item.end + 200));
+}
+
 /** The text of a paragraph before `removed[index]`, without its comments. */
 function keptBefore(text: string, removed: Removed[], index: number): string {
 	let kept = "";
@@ -93,7 +129,14 @@ function commentsAreCertain(text: string, removed: Removed[]): boolean {
 		return content.includes("\n") || !((table && content.includes("|")) || crossesMarkup(content, () => keptBefore(text, removed, index)));
 	};
 	let previous = -1;
+	let percentage = false;
+	// The text up to a comment, without the comments in it.
+	let line = "";
+	let end = 0;
 	for (const [index, item] of removed.entries()) {
+		line = (line + text.slice(end, item.start)).slice(-1000);
+		end = item.end;
+		if (item.mark === "block") line = "";
 		const literalEnd = item.mark === "block" ? 0 : item.start < from ? from : literalOutside(from, item.start);
 		if (literalEnd && item.mark === "%%") return false;
 		// An HTML comment that only starts in literal text has no end of its own.
@@ -104,6 +147,9 @@ function commentsAreCertain(text: string, removed: Removed[]): boolean {
 		const content = text.slice(item.start + 2, item.end - 2);
 		// "100%% sure" and "and 50%%" are percentages. "ch 12%%" can end a comment.
 		if (/\d/.test(text.charAt(item.start - 1)) || (/\d$/.test(content) && /^[^\p{L}\p{N}]/u.test(content))) return false;
+		if (isAlone(text, item)) percentage = false;
+		percentage ||= endsInNumber(line);
+		if (percentage && endsInNumber(content)) return false;
 		if (content.lastIndexOf("<!--") > content.lastIndexOf("-->")) return false;
 		if (literalInside(item.start + 2, item.end - 2)) return false;
 		const last = removed[previous];

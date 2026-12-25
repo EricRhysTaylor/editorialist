@@ -63,8 +63,9 @@ export class ContributorDirectory {
 	 * as the work left it, so a contributor edit made meanwhile (in settings, or
 	 * by another import) is kept. A profile another pending inspection also
 	 * relies on is undone when the last of them is discarded, and stays if any
-	 * is kept or a plain import used it. If the work throws, its changes are
-	 * discarded at once.
+	 * is kept or a plain import used it. Statistics are worked out from the
+	 * decisions, so a rebuild of them meanwhile is not an edit. If the work
+	 * throws, its changes are discarded at once.
 	 */
 	async tentatively<T>(work: () => Promise<T>): Promise<{ value: T; discard: () => void; keep: () => void }> {
 		const owner = {};
@@ -79,6 +80,7 @@ export class ContributorDirectory {
 		}
 		const same = (left: ContributorProfile | undefined, right: ContributorProfile | undefined) =>
 			left !== undefined && right !== undefined && JSON.stringify(left) === JSON.stringify(right);
+		const details = (profile: ContributorProfile): ContributorProfile => ({ ...profile, stats: undefined, updatedAt: 0 });
 		for (const profile of this.profiles) {
 			const original = before.get(profile.id);
 			if (same(original, profile)) continue;
@@ -102,8 +104,11 @@ export class ContributorDirectory {
 				this.pending.delete(id);
 				if (entry.used) continue;
 				const index = this.profiles.findIndex((profile) => profile.id === id);
-				if (index === -1 || !same(this.profiles[index], entry.made)) continue;
-				if (entry.original) this.profiles[index] = structuredClone(entry.original);
+				const current = this.profiles[index];
+				if (!current || !same(details(current), details(entry.made))) continue;
+				// A new contributor who already has decisions is in use.
+				if (!entry.original && (current.stats?.totalSuggestions ?? 0) > 0) continue;
+				if (entry.original) this.profiles[index] = { ...structuredClone(entry.original), stats: current.stats };
 				else this.profiles.splice(index, 1);
 				changed = true;
 			}

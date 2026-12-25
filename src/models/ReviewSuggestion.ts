@@ -1,3 +1,4 @@
+import type { AppliedChange } from "../core/AppliedChange";
 import type { SceneContextRef } from "../core/SceneContext";
 import type {
 	ContributorKind,
@@ -67,6 +68,9 @@ export interface ReviewSourceRef {
 	// one batch. Undefined for a raw (never-imported) block, which carries no
 	// batch stamp at all.
 	batchId?: string;
+	// How many entries of the same import batch say exactly the same before this
+	// one in the note. Undefined for the first, which is nearly every entry.
+	twin?: number;
 }
 
 export interface ReviewTargetRef {
@@ -118,6 +122,12 @@ export interface ReviewSuggestionBase<T extends SupportedReviewOperationType, P>
 	// grammar. Shown beside the suggestion; never applied.
 	context?: SceneContextRef[];
 	executionMode: ReviewExecutionMode;
+	// What the entry said, when matching replaced the payload with the passage it
+	// found in the note. A saved acceptance is filed under these words: once the
+	// edit is in, the same entry no longer finds that passage.
+	parsedParts?: string[];
+	// The change saved with this entry's acceptance, when it was read from the saved data.
+	acceptedChange?: AppliedChange;
 	payload: P;
 }
 

@@ -1,4 +1,5 @@
 import type { ManuscriptTarget } from "../core/ManuscriptTarget";
+import type { AppliedChange } from "../core/AppliedChange";
 import type { EditLedgerStore } from "../core/review/EditLedger";
 import type { EditorialDeliveryStore } from "../core/EditorialDeliveries";
 import type { RevisionPlanStore } from "../core/planning/RevisionPlan";
@@ -98,6 +99,8 @@ export interface PersistedReviewDecisionRecord {
 	updatedAt: number;
 	sessionId?: string;
 	sessionStartedAt?: number;
+	/** For an accepted suggestion: what it changed in the note, to tell when that was undone. */
+	applied?: AppliedChange;
 }
 
 export interface SceneReviewRecord {

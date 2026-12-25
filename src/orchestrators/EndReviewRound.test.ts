@@ -50,6 +50,22 @@ describe("endReviewRound", () => {
 		expect(notes.get("Book/B.md")?.trim()).toBe("Untouched prose.");
 		expect(Object.values(entries).every(e => e.status === "ended_early")).toBe(true);
 	});
+	it("marks a finished pass cleaned and only an unfinished one ended early", async () => {
+		const { host, entries, notes } = fixture();
+		entries.old = { ...entries.old!, status: "completed" };
+		await endReviewRound(host, ["old", "new"], "Book");
+		expect(entries.old).toMatchObject({ status: "cleaned", acceptedCount: 4, rejectedCount: 1, rewrittenCount: 1 });
+		expect(entries.old!.endedAt).toBeUndefined();
+		expect(entries.new!.status).toBe("ended_early");
+		for (const text of notes.values()) expect(text).not.toContain("BatchId: old");
+	});
+	it("puts a finished pass back as finished if saving fails", async () => {
+		const { host, entries } = fixture();
+		entries.old = { ...entries.old!, status: "completed" };
+		vi.mocked(host.sync).mockRejectedValueOnce(new Error("Save failed"));
+		await expect(endReviewRound(host, ["old"], "Book")).rejects.toThrow("Changes were rolled back");
+		expect(entries.old!.status).toBe("completed");
+	});
 	it("stops before any mutation when a scene is missing", async () => {
 		const { host, files, notes, originals, process } = fixture(); files.delete("Book/B.md");
 		await expect(endReviewRound(host, ["old"], "Book")).rejects.toThrow("Scene unavailable");

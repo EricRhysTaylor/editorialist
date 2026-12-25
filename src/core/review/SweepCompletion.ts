@@ -115,6 +115,11 @@ export function isBatchReadyToClean(
 	return decidedCount >= entry.totalSuggestions;
 }
 
+/** The scenes that still carry feedback from any of these passes, each counted once. */
+export function countPassScenes(passes: readonly { importedNotePaths: readonly string[] }[]): number {
+	return new Set(passes.flatMap((pass) => pass.importedNotePaths)).size;
+}
+
 /** Suggestion-list entrypoint (used by the toolbar/panel + main.ts). */
 export function isSweepComplete(suggestions: readonly ReviewSuggestion[]): boolean {
 	return isSweepCompleteFromTally(tallySuggestionStatuses(suggestions));

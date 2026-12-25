@@ -103,6 +103,7 @@ export class ManuscriptReassociationService {
 				});
 			}
 			await this.registry.applyAssociationSnapshot(preview.before, preview.after);
+			this.registry.moveRawAcceptances(preview.change.oldFolder, preview.change.newFolder);
 		} catch (error) {
 			if (!await transaction.rollback()) throw new Error("Reconnect stopped. Some Editorialism names could not be restored because their files changed. Inspect those files before retrying.");
 			throw error;
@@ -110,6 +111,7 @@ export class ManuscriptReassociationService {
 	}
 
 	async followRename(oldFolder: string, newFolder: string): Promise<boolean> {
+		this.registry.moveRawAcceptances(oldFolder, newFolder);
 		const data = this.registry.associationSnapshot();
 		const affected = knownManuscriptFolders(data).filter((folder) => moveFolderPath(folder, oldFolder, newFolder) !== folder);
 		const target = data.settings.manuscriptTarget;
