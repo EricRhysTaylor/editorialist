@@ -906,6 +906,7 @@ describe("an accepted suggestion after a restart", () => {
 		["new figures that end the same as the old", "It was 2025 then.", edit("25", "20"), 9, "20"],
 		["a cut-down start right after the same figures", "It was 209920 then.", edit("9920", "20"), 9, "20"],
 		["a cut-down start right after the same words", "No, no, oh no, she said.", edit("oh no,", "no,"), 8, "no,"],
+		["a cut-down start that opens like what is left", "It was 202520 then.", edit("2520", "20"), 9, "20"],
 	])("shows its own place after a restart: %s", async (_name, prose, entry, at, wording) => {
 		const { note, run } = await acceptFirst(prose, entry);
 		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
