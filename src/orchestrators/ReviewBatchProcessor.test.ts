@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from "vitest";
 import { ReviewBatchProcessor, describeImportedEntries, type ReviewBatchProcessorHost } from "./ReviewBatchProcessor";
 import type { ReviewImportBatch, ReviewImportNoteGroup } from "../models/ReviewImport";
 import { buildReviewTemplate } from "../core/ReviewTemplate";
+import { classifyNoteReviewBlocks, createReviewBlock, removeImportedReviewBlocks } from "../core/ReviewBlockFormat";
 
 function makeHost(overrides: Partial<ReviewBatchProcessorHost> = {}) {
 	const calls: string[] = [];
@@ -297,6 +298,54 @@ describe("ReviewBatchProcessor.formalizeAuthoredReviewBlockInActiveNote", () => 
 		expect(capture.written).toContain("BatchId: fb1");
 		expect(capture.written).toContain("ImportedBy: Editorialist");
 		expect(capture.written).toContain("=== EDIT ===");
+	});
+
+	// A fenced block is found from the line break before it. That break stays in the note.
+	describe.each([
+		["right under a sentence", "She grinned widely.\n"],
+		["after a blank line", "She grinned widely.\n\n"],
+		["right under a sentence, with Windows line ends", "She grinned widely.\r\n"],
+		["under a line of spaces", "She grinned widely.\n  \n"],
+		["at the top of the note", ""],
+	])("a block %s", (_where, above) => {
+		const fenced = (fence: string) => [fence, "Reviewer: GPT-5.4", "", "=== EDIT ===", "Original: She grinned widely.", "Revised: She smiled.", "```"].join("\n");
+		const stamped = createReviewBlock("BatchId: fb1\nImportedBy: Editorialist\nReviewer: GPT-5.4\n\n=== EDIT ===\nOriginal: She grinned widely.\nRevised: She smiled.");
+		const below = "\n\nThe end.\n";
+
+		it.each(["```editorialist-review", "```"])("keeps its own lines when it is formalized (%s)", async (fence) => {
+			const capture = { written: null as string | null };
+			const { host, importEngine } = activeNoteHost(above + fenced(fence) + below, capture);
+			importEngine.inspectBatch.mockResolvedValue(formalizeBatch());
+			await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(false);
+
+			expect(capture.written).toBe(above + stamped + below);
+			// The plugin reads it as an imported block, and clean-up takes only the block.
+			expect(classifyNoteReviewBlocks(capture.written!)).toBe("registered");
+			const cleaned = removeImportedReviewBlocks(capture.written!, "fb1");
+			expect(cleaned).toMatchObject({ removedCount: 1, skippedUnfencedCount: 0 });
+			expect(cleaned.text).not.toContain("BatchId");
+			expect(cleaned.text.startsWith(above.trimEnd())).toBe(true);
+			expect(cleaned.text).toContain("The end.");
+		});
+
+		it("is as it was when the import can't be saved", async () => {
+			const note = { text: above + fenced("```editorialist-review") + below };
+			const before = note.text;
+			const context = {
+				filePath: "n.md",
+				get text() { return note.text; },
+				view: { file: { basename: "n", path: "n.md" }, editor: { getValue: () => note.text, setValue: (value: string) => { note.text = value; } } },
+			};
+			const { host, importEngine } = makeHost({
+				getActiveNoteContext: () => context as never,
+				getNoteContextByPath: () => context as never,
+				app: { vault: { getAbstractFileByPath: () => null } } as never,
+				recordImportedBatch: async () => { throw new Error("disk full"); },
+			});
+			importEngine.inspectBatch.mockResolvedValue(formalizeBatch());
+			await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(false);
+			expect(note.text).toBe(before);
+		});
 	});
 
 	it("no-ops when the note holds no unimported block", async () => {

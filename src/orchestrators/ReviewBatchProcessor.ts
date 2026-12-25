@@ -322,7 +322,13 @@ export class ReviewBatchProcessor {
 		// (a generic ``` fence would otherwise survive normalization and never get
 		// the BatchId/ImportedBy stamp, orphaning the block from cleanup). The
 		// classifier guarantees this body carries no prior stamp.
-		const stampedBlock = createReviewBlock(
+		//
+		// A fenced block below other text is found from the line break before it,
+		// so that break is part of what is replaced. The stamped block keeps it.
+		// Without it the opening fence joined the sentence above, and the block
+		// was no longer read as one.
+		const lineBreakBefore = /^\r?\n/.exec(rawBlockText)?.[0] ?? "";
+		const stampedBlock = lineBreakBefore + createReviewBlock(
 			[`BatchId: ${batch.batchId}`, "ImportedBy: Editorialist", liveBlock.bodyText.trim()].join("\n"),
 		);
 		const nextText =
