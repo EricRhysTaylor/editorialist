@@ -68,7 +68,7 @@ export class MatchEngine {
 		if (suggestion.status !== "accepted") {
 			const { original, revised } = suggestion.payload;
 			const body = anchorEditBody(original, revised);
-			if (body && additionPresent(noteText, body, revised, suggestion.source.batchId ? rewritten?.payload.revised : undefined)) {
+			if (body && additionPresent(noteText, body)) {
 				return {
 					...suggestion,
 					status: this.preserveTerminalStatus(suggestion.status, "unresolved"),
@@ -630,15 +630,10 @@ export class MatchEngine {
 	}
 }
 
-// A repeated sentence elsewhere in an imported scene can be deliberate.
-// Check the entire passage at its destination. Without a pass, be conservative
-// because the author may have continued writing after the original insertion.
-function additionPresent(note: string, body: string, revised: string, anchored: string | undefined): boolean {
+// Writing on, applying a second addition or importing a pasted block can
+// move the anchor. Require manual review if the complete passage already
+// occurs anywhere in the scene, including a potentially intentional repeat.
+function additionPresent(note: string, body: string): boolean {
 	const paragraphs = (text: string) => text.replace(/\r\n/g, "\n").split(/\n\s*\n/).map(line => line.trim()).filter(Boolean).join("\n\n");
-	const scene = "\n\n" + paragraphs(note) + "\n\n";
-	const passage = "\n\n" + paragraphs(body) + "\n\n";
-	if (!anchored) return scene.includes(passage);
-	if (/^\s*\(\s*append\s*\)/i.test(revised)) return scene.endsWith(passage);
-	if (/^\s*\(\s*prepend\s*\)/i.test(revised)) return scene.startsWith(passage);
-	return scene.includes("\n\n" + paragraphs(anchored) + "\n\n");
+	return ("\n\n" + paragraphs(note) + "\n\n").includes("\n\n" + paragraphs(body) + "\n\n");
 }

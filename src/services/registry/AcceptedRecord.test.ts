@@ -275,7 +275,7 @@ describe("an accepted suggestion after a restart", () => {
 		{ name: "an append with a paragraph written after it", prose: "The rain fell.\n\nShe left.", entry: added("append"), later: (prose) => `${prose}\n\nHe slept.` },
 		{ name: "an append with a word of it changed", prose: "The rain fell.\n\nShe left.", entry: added("append", LONG), later: (prose) => prose.replace("slow", "low") },
 		{ name: "an append with its quotes and dashes changed", prose: "The rain fell.\n\nShe left.", entry: added("append", "“Go,” he said — twice."), later: (prose) => prose.replace("“Go,” he said — twice.", "\"Go,\" he said -- twice.") },
-		{ name: "an append whose words also stood elsewhere", prose: "The door closed.\n\nThe rain fell.\n\nShe left.", entry: added("append"), later: (prose) => `${prose}\n\nHe slept.` },
+		{ name: "an append whose words also stood inside another paragraph", prose: "At midnight. The door closed.\n\nThe rain fell.\n\nShe left.", entry: added("append"), later: (prose) => `${prose}\n\nHe slept.` },
 		{ name: "a prepend with a paragraph written before it", prose: "The rain fell.\n\nShe left.", entry: added("prepend"), later: (prose) => `He slept.\n\n${prose}` },
 		{ name: "an insert that a new paragraph matches first", prose: "The rain fell.\n\nShe left.", entry: added("insert after rain"), later: (prose) => `More rain.\n\n${prose}` },
 		{ name: "an insert whose placing words are gone", prose: "The rain fell.\n\nShe left.", entry: added("insert after rain"), later: (prose) => prose.replace("rain", "snow") },
@@ -784,6 +784,32 @@ describe("an accepted suggestion after a restart", () => {
 			}
 		});
 
+		it.each(["append", "prepend", "insert before left"])("keeps %s unresolved after writing on, restarting and importing", async directive => {
+			const body = "He left the door open.";
+			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added(directive, body))}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			expect(run.first().status).toBe("accepted");
+			write(note, prose => `At dawn.\n\n${prose}\n\nThen it cleared.`);
+			const restarted = start(note, run.save());
+			await formalize(note, restarted);
+			expect(note.text).toContain("BatchId: b7");
+			expect(start(note, restarted.save()).first().status).not.toBe("pending");
+			expect(note.text.split("```")[0]!.split(body)).toHaveLength(2);
+		});
+
+		it.each(["append", "prepend"])("checks both additions after import for two %s entries", async directive => {
+			const entries = [added(directive), added(directive, "They waited.")].join("\n\n");
+			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(entries)}` };
+			const run = start(note);
+			for (let i = 0; i < 2; i++) await run.machine.applySuggestionById(run.all()[i]!.id);
+			expect(statuses(run)).toEqual(["accepted", "accepted"]);
+			const restarted = start(note, run.save());
+			await formalize(note, restarted);
+			expect(note.text).toContain("BatchId: b7");
+			expect(statuses(start(note, restarted.save()))).not.toContain("pending");
+		});
+
 		it("does not offer added text a second time once it is formalized", async () => {
 			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append"))}` };
 			const run = start(note);
@@ -1124,7 +1150,7 @@ describe("an accepted suggestion after a restart", () => {
 	});
 
 	it.each([
-		["The door closed.\n\nShe left.\n", added("append"), "The door closed."],
+		["At midnight. The door closed.\n\nShe left.\n", added("append"), "The door closed."],
 		['"Go," he smiled.\n\n“Go,” he grinned.', edit('"Go," he grinned.', '"Go," he smiled.'), '"Go," he smiled.'],
 	])("locates repeated text after a leading review block in %s", async (prose, entry, wording) => {
 		const note = { text: `${block(entry)}\n\n${prose}` };
@@ -1135,20 +1161,19 @@ describe("an accepted suggestion after a restart", () => {
 		expect(target?.startOffset).toBe(note.text.lastIndexOf(wording));
 	});
 
-	it("prevents a duplicate at the end but still locates an earlier release's accepted repeat", async () => {
+	it.each(["The rain fell.\n\nThe door closed.", "The door closed.\n\nThe rain fell.\n\nShe left."])("guards repeats and still locates a previously accepted one after %s", async prose => {
 		const end = "The door closed.";
-		const note = { text: `The rain fell.\n\n${end}\n\n${block(added("append"))}` };
+		const note = { text: `${prose}\n\n${block(added("append"))}` };
 		const run = start(note);
 		expect(run.first().status).toBe("unresolved");
 		const before = note.text;
 		write(note, prose => `${prose}\n\n${end}`);
 		await run.service.persistReviewDecision(PATH, run.first(), "accepted", { sessionId: "b1", change: { before, after: note.text } });
 		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
-		expect(target?.startOffset).toBe(note.text.indexOf(end + "\n\n" + end) + end.length + 2);
+		expect(target?.startOffset).toBe(prose.length + 2);
 	});
 
 	it.each([
-		["added at the end", "The door closed.\n\nThe rain fell.\n\nShe left.", added("append"), "She left.\n\nThe door closed."],
 		["put in place of others", "She smiled. The rain fell. She grinned widely.", EDIT, "The rain fell. She smiled."],
 	])("points at its own wording when the same words stand earlier: %s", async (_name, prose, entry, end) => {
 		const { note, run } = await acceptFirst(prose, entry);
