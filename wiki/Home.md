@@ -46,20 +46,20 @@ Use the view name beside the Ed logo to switch modes. Book-scoped modes use the 
 | Mode | Use it for |
 |---|---|
 | **Today** | The session to do now, with **Start**, **Done**, and a button to where it is set up: **Open engagement** for an engagement task, **Edit goal** for a writing goal, **Open in plan** for other work. Then the rest of today and the next few sessions coming up, across all your books and your writing goals. Each session names its book, and **Start** on another book's session switches to that book. Sessions left from an earlier day come first, marked in red, and an upcoming session can be moved to today. Work with a deadline shows it, with its aim date when the deadline is your editor's, and once the aim has passed the session to do now shows how much of your cushion is left. **Your goals** lists the goals under way, with the words written today for a word-count goal, and Today warns when the day’s sessions need more time than you have. Each editor engagement stays in view from setup until your question window closes, with its countdown and [engagement bar](Editor-Engagement#the-engagement-bar), and the active book's [edit grid](Line-Edits#the-edit-grid) comes last. The ribbon icon opens Today, and the Ed panel shows it the first time Obsidian starts each day. |
-| **Line edits** | Imported review batches: scene-level edits such as expand, condense, cut, move, and line edits, plus `%%query: question%%` responses and scene memos. Each batch is a review block appended to the scene, worked through, then cleaned away. Each scene can carry multiple batches from different manuscript shares or review passes. |
+| **Line edits** | Imported passes: scene-level edits such as expand, condense, cut, move, and line edits, plus `%%query: question%%` responses and scene memos. Each pass is a review block appended to the scene, worked through, then cleaned away. Each scene can carry multiple passes from different manuscript shares or reviewers. |
 | **Pending edits** | The notes in each scene’s **Pending Edits** property (the revision notes you keep with Radial Timeline, including Inquiry follow-ups), walked scene by scene across the active book. |
 | **Editorialisms** | A long-form checklist of directives pinned to the passages they concern, kept permanently as its own document: structural guidance, theme/subplot notes, and general feedback with no line edits. Record decisions or questions on directives and hand them to AI. |
 | **Editor engagement** | Record your editor’s agreed dates, the documents you send, tasks, milestones, and history. Schedule revision work and see progress across the whole book. |
 | **Author planner** | Set vault-wide writing goals with completion descriptions, start and target dates with a countdown, optional word counts, optional document links, and capacity scheduling. |
 
-Alongside these, the **Contributor directory** (**Settings → Contributors**) shows which readers, editors, and AI models give the most useful feedback. The Line edits view’s **How Editorialist works** section sums up the same four workflows: imported review batches, Editorialisms, pending edits, and the contributor directory.
+Alongside these, the **Contributor directory** (**Settings → Contributors**) shows which readers, editors, and AI models give the most useful feedback. The Line edits view’s **How Editorialist works** section sums up the same four workflows: imported passes, Editorialisms, pending edits, and the contributor directory.
 
 ## What You Work With
 
 | Object | What you get | When you get it | Where it lives |
 |---|---|---|---|
-| **Review batch** | Line edits, cuts, moves, condenses, expands, and memos: an AI's formatted response, or an editor's Word file with tracked changes | After you send the instructions for AI and manuscript text to an AI, ask an AI to convert human notes, or choose your editor's Word file | On your clipboard, or in the Word file, until you import it |
-| **Review block** | The imported part of a review batch for one scene | When you import a review batch through the launcher | Appended to the bottom of each targeted scene note until you clean it away |
+| **Pass** | Line edits, cuts, moves, condenses, expands, and memos: an AI's formatted response, or an editor's Word file with tracked changes | After you send the instructions for AI and manuscript text to an AI, ask an AI to convert human notes, or choose your editor's Word file | On your clipboard, or in the Word file, until you import it |
+| **Review block** | The imported part of a pass for one scene | When you import feedback through the launcher | Appended to the bottom of each targeted scene note until you clean it away |
 | **Editorialism** | A structural checklist or manuscript-level directive set | When a reviewer gives broad guidance that should be worked over time | A separate markdown file under `Editorialist/<Book>/`, kept permanently |
 | **Editor engagement** | Dates, documents and their sends, tasks, milestones, and an activity record | When you create an engagement for the active book | Plugin data; optional archived references in the vault |
 | **Author goal** | A writing commitment with your own completion definition and target date | When you add a goal in Author planner | Vault-wide plugin data; its linked document stays in the vault |
@@ -71,12 +71,12 @@ Alongside these, the **Contributor directory** (**Settings → Contributors**) s
 ## Core Workflow
 
 1. **Copy the instructions for AI** from the review launcher — they include the [format specification](Importing-Reviews) and your book's scene IDs, or its note names where notes have no IDs.
-2. **Get suggestions.** Paste the instructions into your AI conversation along with the prose. For human feedback, collect your reviewer's notes in any form — a photo of a marked-up page, a document, an email — and have an AI shape them into a batch using the same instructions. A Word file with tracked changes needs no AI: the launcher reads it directly.
-3. **Import the batch** through the launcher; Editorialist appends review blocks to the bottom of the targeted scene notes.
+2. **Get suggestions.** Paste the instructions into your AI conversation along with the prose. For human feedback, collect your reviewer's notes in any form — a photo of a marked-up page, a document, an email — and have an AI shape them into a pass using the same instructions. A Word file with tracked changes needs no AI: the launcher reads it directly.
+3. **Import the feedback** through the launcher; Editorialist appends review blocks to the bottom of the targeted scene notes.
 4. **Work through the [pass](Line-Edits)** — accept, reject, rewrite, or defer each suggestion.
 5. **Finish.** Per-scene progress, contributor stats, and revision history update as each pass completes.
 
-To schedule everything at once, open **Editor engagement → Schedule** (or the schedule shown before you create an engagement) and choose **Auto-plan**; it spreads every open batch, directive, and pending edit across your working days. For one editor's handoff, group its imported batches and Editorialisms into an **Editorial delivery**, then choose **Plan this delivery**. Review the draft before applying it; priorities and estimates are editable. See [Revision Plan](Revision-Plan).
+To schedule everything at once, open **Editor engagement → Schedule** (or the schedule shown before you create an engagement) and choose **Auto-plan**; it spreads every open pass, directive, and pending edit across your working days. For one editor's handoff, group its imported passes and Editorialisms into an **Editorial delivery**, then choose **Plan this delivery**. Review the draft before applying it; priorities and estimates are editable. See [Revision Plan](Revision-Plan).
 
 ## Pages
 
@@ -90,7 +90,7 @@ To schedule everything at once, open **Editor engagement → Schedule** (or the 
 | [Line Edits](Line-Edits) | The main working surface — sessions, the suggestion toolbar, statuses |
 | [Pending Edits](Pending-Edits) | The active-book queue for author notes and Inquiry follow-ups |
 | [Editorialisms Panel](Editorialisms-Panel) | Structural guidance documents and the checklist workflow |
-| [Importing Reviews](Importing-Reviews) | Review batches, review blocks, and Editorialism files |
+| [Importing Reviews](Importing-Reviews) | Passes, review blocks, and Editorialism files |
 | [Settings Reference](Settings-Reference) | All three settings tabs: Core, Contributors, Configuration |
 | [Radial Timeline Integration](Radial-Timeline-Integration) | What the companion plugin adds |
 

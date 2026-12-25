@@ -65,7 +65,7 @@ Editorialist collects your answers while you review, so the response is mostly w
 - **Reply to a comment.** Under each of your editor's comments in the panel, choose **Reply**.
 - **Say why you kept a change.** On a change you rejected or rewrote, choose **Say why you kept it**. A reason is optional; a stet on its own is a complete answer.
 
-Under **Scene complete** and **Batch complete**, a card lists the changes you kept or rewrote in that scene, each with its reason, so you can add one you skipped.
+Under **Scene complete** and **Pass complete**, a card lists the changes you kept or rewrote in that scene, each with its reason, so you can add one you skipped.
 
 ## 6. Save your answers in their Word file
 

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ContributorDirectory } from "./ContributorDirectory";
+import { ReviewerStatsProjector } from "../services/registry/ReviewerStatsProjector";
 import { buildUnresolvedContributor, formatContributorIdentityLabel, passReviewerType } from "../core/ContributorIdentity";
 
 describe("ContributorDirectory.resolveContributor", () => {
@@ -114,5 +115,146 @@ describe("merging contributor roles", () => {
 		const merged = directory.mergeProfiles(source.id, target.id);
 		expect(merged?.roles).toEqual(["line-editor", "copy-editor"]);
 		expect(merged?.reviewerType).toBe("copy-editor");
+	});
+});
+
+describe("tentative contributor changes", () => {
+	it("discards new and updated profiles from the work", async () => {
+		const directory = new ContributorDirectory();
+		const existing = directory.resolveContributor({ rawName: "M. Lee", rawType: "copy-editor" });
+		directory.consumeDidChange();
+		const before = directory.getProfiles();
+		const { value, discard } = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			directory.addAlias(existing.id, "Morgan");
+			return "batch";
+		});
+		expect(value).toBe("batch");
+		expect(directory.getProfiles()).toHaveLength(2);
+		discard();
+		expect(directory.getProfiles()).toEqual(before);
+		// A save may have written the tentative profile, so the next save must run.
+		expect(directory.consumeDidChange()).toBe(true);
+	});
+
+	it("keeps a contributor edit made while the work was waiting", async () => {
+		const directory = new ContributorDirectory();
+		const existing = directory.resolveContributor({ rawName: "M. Lee", rawType: "copy-editor" });
+		let release!: () => void;
+		const waiting = new Promise<void>(resolve => { release = resolve; });
+		const pending = directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			await waiting;
+			return 1;
+		});
+		// The author edits a contributor while the work waits.
+		directory.addAlias(existing.id, "Morgan");
+		release();
+		const { discard } = await pending;
+		discard();
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["M. Lee"]);
+		expect(directory.getProfileById(existing.id)?.aliases).toContain("Morgan");
+	});
+
+	it("does not undo a profile that was edited after the work changed it", async () => {
+		const directory = new ContributorDirectory();
+		const { discard } = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 1;
+		});
+		const june = directory.getProfiles()[0]!;
+		directory.addAlias(june.id, "J.");
+		discard();
+		expect(directory.getProfileById(june.id)?.aliases).toContain("J.");
+	});
+
+	it("keeps a new profile that another import relied on before the discard", async () => {
+		const directory = new ContributorDirectory();
+		const { discard } = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 1;
+		});
+		// A second import of June's notes succeeds while the first send waits.
+		directory.resolveContributor({ rawName: "June", rawType: "author" });
+		discard();
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+	});
+
+	it("keeps a new profile that an overlapping inspection also resolved", async () => {
+		const directory = new ContributorDirectory();
+		const first = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 1;
+		});
+		// A second Studio send for June is inspected while the first one waits.
+		const second = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 2;
+		});
+		first.discard();
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+		// The last send relying on June is cancelled too, so June goes.
+		second.discard();
+		expect(directory.getProfiles()).toEqual([]);
+	});
+
+	it("keeps a new profile when an overlapping inspection is kept", async () => {
+		const directory = new ContributorDirectory();
+		const first = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 1;
+		});
+		const second = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 2;
+		});
+		second.keep();
+		first.discard();
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+	});
+
+	it("still takes a refused send's contributor back after the statistics are rebuilt", async () => {
+		vi.useFakeTimers({ now: 1_000 });
+		try {
+			const directory = new ContributorDirectory();
+			const existing = directory.resolveContributor({ rawName: "M. Lee", rawType: "copy-editor" });
+			const { discard } = await directory.tentatively(async () => {
+				directory.resolveContributor({ rawName: "June", rawType: "author" });
+				directory.addAlias(existing.id, "Morgan");
+				return 1;
+			});
+			vi.setSystemTime(2_000);
+			const signal = { reviewerId: existing.id, status: "accepted", operation: "edit" };
+			// SAFE: the projector reads only these fields of a signal.
+			new ReviewerStatsProjector(directory).rebuildFromSignals({ one: signal } as never);
+			discard();
+			expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["M. Lee"]);
+			expect(directory.getProfileById(existing.id)?.aliases).not.toContain("Morgan");
+			// The rebuilt statistics stay.
+			expect(directory.getStats(existing.id)?.accepted).toBe(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("keeps a new contributor who has decisions by the time of the discard", async () => {
+		const directory = new ContributorDirectory();
+		const { discard } = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 1;
+		});
+		const june = directory.getProfiles()[0]!;
+		directory.setStats(june.id, { ...directory.getStats(june.id)!, totalSuggestions: 1, accepted: 1 });
+		discard();
+		expect(directory.getProfiles()).toHaveLength(1);
+	});
+
+	it("discards at once when the work throws", async () => {
+		const directory = new ContributorDirectory();
+		await expect(directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			throw new Error("failed");
+		})).rejects.toThrow("failed");
+		expect(directory.getProfiles()).toEqual([]);
 	});
 });

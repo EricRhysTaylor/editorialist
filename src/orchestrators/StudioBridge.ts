@@ -1,4 +1,5 @@
 import { findDirective, isDirective, sameEdit, studioAgenda, studioBatch, verifyStudioBatch, type StudioBridge, type StudioItem } from "../core/StudioReview";
+import { IncompleteRollbackError } from "../core/ImportEngine";
 import type { Editorialism } from "../models/Editorialism";
 import type { ReviewImportBatch } from "../models/ReviewImport";
 import type { ReviewSuggestion } from "../models/ReviewSuggestion";
@@ -9,8 +10,10 @@ export interface StudioHost {
 	scope(): { label: string | null; sourceFolder: string | null };
 	paths(): Set<string>;
 	sceneId(path: string): string | undefined;
-	inspect(raw: string): Promise<ReviewImportBatch>;
-	importBatch(batch: ReviewImportBatch): Promise<boolean>;
+	/** Inspect a batch. `discard` takes out the contributors it added, for a send that does not go through. */
+	inspect(raw: string): Promise<{ batch: ReviewImportBatch; discard: () => Promise<void> | void; keep: () => void }>;
+	/** Import a batch. `onWritten` runs once its review blocks are in the scenes. */
+	importBatch(batch: ReviewImportBatch, onWritten: () => void): Promise<boolean>;
 	save(agenda: ReturnType<typeof studioAgenda>): Promise<{ filePath: string; cancelled?: boolean }>;
 	attribute(author: string): Promise<void>;
 	redraw(): void;
@@ -110,15 +113,38 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 				}
 			}
 			const agenda = notes.length ? studioAgenda(pass, scope.label, notes) : null;
-			const batch = edits.length ? await host.inspect(studioBatch(pass, edits)) : null;
-			if (batch) verifyStudioBatch(batch, edits, pass.author);
-			checkScope();
-			for (const [key, group] of recovered) await linked({ type: group.type, key }, group.ids);
-			if (batch) {
+			const inspected = edits.length ? await host.inspect(studioBatch(pass, edits)) : null;
+			const batch = inspected?.batch ?? null;
+			try {
+				if (batch) verifyStudioBatch(batch, edits, pass.author);
 				checkScope();
-				if (!await host.importBatch(batch)) throw new Error("Edit batch cancelled. No new comments or questions were sent.");
-				await linked({ type: "batch", key: batch.batchId }, edits.map(item => item.id));
+				for (const [key, group] of recovered) await linked({ type: group.type, key }, group.ids);
+				if (batch) checkScope();
+			} catch (error) {
+				// Until its edits are imported, a send leaves no contributor behind.
+				await inspected?.discard();
+				throw error;
 			}
+			if (batch) {
+				// Review blocks left in the scenes keep their contributor: blocks
+				// written before the import failed, or ones its rollback could not
+				// take out. Any other failure, or a cancel, left the scenes as they were.
+				let written = false;
+				let imported: boolean;
+				try {
+					imported = await host.importBatch(batch, () => { written = true; });
+				} catch (error) {
+					if (!written && !(error instanceof IncompleteRollbackError)) await inspected?.discard();
+					else inspected?.keep();
+					throw error;
+				}
+				if (!imported) {
+					await inspected?.discard();
+					throw new Error("The edits were cancelled. No new comments or questions were sent.");
+				}
+				inspected?.keep();
+			}
+			if (batch) await linked({ type: "batch", key: batch.batchId }, edits.map(item => item.id));
 			if (agenda) {
 				checkScope();
 				const result = await host.save(agenda);
@@ -157,7 +183,7 @@ export function createStudioBridge(host: StudioHost): StudioBridge {
 				const matches = (await sceneReader(host)(item)).filter(s => s.source.batchId === receipt.key && sameEdit(s, item));
 				if (matches.length === 1) return host.openEdit(item.path, matches[0]!.id);
 			}
-			throw new Error("The linked review is unavailable. Check its file or batch in Editorialist.");
+			throw new Error("The linked review is unavailable. Check its file or pass in Editorialist.");
 		},
 	};
 }

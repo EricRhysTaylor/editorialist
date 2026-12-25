@@ -52,7 +52,7 @@ The four steps above the plan change an answer in it. Click one to open it; noth
 
 <p align="center"><img src="images/fill-my-days.png" alt="Fill my days on its Preview step: Planned, 2 finish after the due date, with 6 sessions over 2 days drawn as squares. After the due date lists two tasks that were due Nov 16 and finish Nov 19 and Nov 20, and Past the early completion date lists one task ready before its Nov 30 due date. Back and Use this plan are at the bottom" width="520"></p>
 
-Goals are planned to their own dates; the cushion kept before an editor's deadline does not apply to them. A book's feedback work, its review batches, Editorialism directives and pending edits, is planned from that book's own schedule; Fill my days leaves those sessions where they are and plans around them.
+Goals are planned to their own dates; the cushion kept before an editor's deadline does not apply to them. A book's feedback work, its passes, Editorialism directives and pending edits, is planned from that book's own schedule; Fill my days leaves those sessions where they are and plans around them.
 
 Expand **Sessions** below your goals to see **Planned sessions** in priority order. Click a date in **Your days** to see that day’s sessions. Choose **Show all** to return to the full list. Target dates help order the work. Hard deadlines limit when the work can fit. Sessions for the same goal stay ordered, while unrelated goals can still be scheduled if another goal cannot fit. Work that does not fit remains visible as unscheduled.
 

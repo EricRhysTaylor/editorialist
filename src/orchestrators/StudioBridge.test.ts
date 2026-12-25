@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
 import { createMockApp } from "../../tests/mocks/vault";
 import { passReviewerType } from "../core/ContributorIdentity";
-import { ImportEngine } from "../core/ImportEngine";
+import { ImportEngine, IncompleteRollbackError } from "../core/ImportEngine";
 import { MatchEngine } from "../core/MatchEngine";
 import { SuggestionParser } from "../core/SuggestionParser";
 import { ContributorDirectory } from "../state/ContributorDirectory";
@@ -30,8 +30,11 @@ function fixture(directory = new ContributorDirectory()) {
 		previewWord: async () => { events.push("preview"); },
 		refresh: async () => {}, scope: () => ({ label: "Book", sourceFolder: "Book" }),
 		paths: () => new Set([edit.path]), sceneId: () => edit.sceneId,
-		inspect: raw => engine.inspectBatch(raw),
-		importBatch: async batch => { events.push("import"); await engine.importBatch(batch); return true; },
+		inspect: async raw => {
+			const { value: batch, discard, keep } = await directory.tentatively(() => engine.inspectBatch(raw));
+			return { batch, discard, keep };
+		},
+		importBatch: async (batch, onWritten) => { events.push("import"); await engine.importBatch(batch); onWritten(); return true; },
 		save: async agenda => { events.push("save"); files.set("file.md", agenda.content); return { filePath: "file.md" }; },
 		attribute: async () => {}, redraw: () => {},
 		load: async path => files.has(path) ? parseEditorialism(path, files.get(path)!) : null,
@@ -70,12 +73,56 @@ describe("Writing Studio bridge", () => {
 
 	it("retains the author and role checks on the incoming block", async () => {
 		for (const field of ["Reviewer: Someone else", "ReviewerType: copy-editor"]) {
-			const { host, bridge, linked, events } = fixture();
+			const directory = new ContributorDirectory();
+			const { host, bridge, linked, events } = fixture(directory);
 			const inspect = host.inspect;
 			host.inspect = raw => inspect(raw.replace(field.startsWith("Reviewer:") ? "Reviewer: June" : "ReviewerType: author", field));
 			await expect(bridge.send(pass, linked)).rejects.toThrow("matched exactly");
 			expect(events).toEqual([]);
+			// A refused send leaves no contributor behind.
+			expect(directory.getProfiles()).toEqual([]);
 		}
+	});
+
+	it("leaves no contributor behind when the author cancels the import", async () => {
+		const directory = new ContributorDirectory();
+		const { host, bridge, linked, events } = fixture(directory);
+		host.importBatch = async () => { events.push("cancel"); return false; };
+		await expect(bridge.send(pass, linked)).rejects.toThrow("cancelled");
+		expect(events).toEqual(["cancel"]);
+		expect(directory.getProfiles()).toEqual([]);
+	});
+
+	it("keeps the author when the import fails after writing to the scenes", async () => {
+		const directory = new ContributorDirectory();
+		const { host, bridge, linked } = fixture(directory);
+		const write = host.importBatch;
+		host.importBatch = async (batch, onWritten) => { await write(batch, onWritten); throw new Error("record failed"); };
+		await expect(bridge.send(pass, linked)).rejects.toThrow("record failed");
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+	});
+
+	it("leaves no contributor behind when the import fails before writing", async () => {
+		const directory = new ContributorDirectory();
+		const { host, bridge, linked } = fixture(directory);
+		host.importBatch = async () => { throw new Error("The manuscript target changed."); };
+		await expect(bridge.send(pass, linked)).rejects.toThrow("target changed");
+		expect(directory.getProfiles()).toEqual([]);
+	});
+
+	it("keeps the author when blocks could not be rolled back", async () => {
+		const directory = new ContributorDirectory();
+		const { host, bridge, linked } = fixture(directory);
+		host.importBatch = async () => { throw new IncompleteRollbackError("some review blocks could not be rolled back"); };
+		await expect(bridge.send(pass, linked)).rejects.toThrow("rolled back");
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+	});
+
+	it("keeps the author once the edits are imported", async () => {
+		const directory = new ContributorDirectory();
+		const { bridge, linked } = fixture(directory);
+		await bridge.send(pass, linked);
+		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
 	});
 
 	it("checks the active book before previewing a returned file without importing it", async () => {

@@ -25,6 +25,12 @@ import type {
 export class ContributorDirectory {
 	private profiles: ContributorProfile[] = [];
 	private didChange = false;
+	// Profiles a tentative inspection added or changed, until every inspection
+	// that relies on them is kept or discarded. `owners` are the inspections
+	// still pending; `used` means a kept inspection or a plain import relied on
+	// the profile, so it stays.
+	private pending = new Map<string, { original: ContributorProfile | undefined; made: ContributorProfile; owners: Set<object>; used: boolean }>();
+	private tentativeOwner: object | null = null;
 
 	setProfiles(profiles: ContributorProfile[]): void {
 		this.didChange = false;
@@ -44,6 +50,80 @@ export class ContributorDirectory {
 		const didChange = this.didChange;
 		this.didChange = false;
 		return didChange;
+	}
+
+	/**
+	 * Run work that may add or update contributors, and hand back `discard`,
+	 * which takes those changes out again for a result the caller refuses, and
+	 * `keep`, for one it accepts. Call one of them.
+	 *
+	 * The work's changes are the ones made before its first `await`: an import
+	 * resolves every contributor while it parses, synchronously, before reading
+	 * any note. Discard undoes only those, and only where a profile still looks
+	 * as the work left it, so a contributor edit made meanwhile (in settings, or
+	 * by another import) is kept. A profile another pending inspection also
+	 * relies on is undone when the last of them is discarded, and stays if any
+	 * is kept or a plain import used it. Statistics are worked out from the
+	 * decisions, so a rebuild of them meanwhile is not an edit. If the work
+	 * throws, its changes are discarded at once.
+	 */
+	async tentatively<T>(work: () => Promise<T>): Promise<{ value: T; discard: () => void; keep: () => void }> {
+		const owner = {};
+		const before = new Map(this.profiles.map((profile) => [profile.id, structuredClone(profile)]));
+		const outer = this.tentativeOwner;
+		this.tentativeOwner = owner;
+		let pending: Promise<T>;
+		try {
+			pending = work();
+		} finally {
+			this.tentativeOwner = outer;
+		}
+		const same = (left: ContributorProfile | undefined, right: ContributorProfile | undefined) =>
+			left !== undefined && right !== undefined && JSON.stringify(left) === JSON.stringify(right);
+		const details = (profile: ContributorProfile): ContributorProfile => ({ ...profile, stats: undefined, updatedAt: 0 });
+		for (const profile of this.profiles) {
+			const original = before.get(profile.id);
+			if (same(original, profile)) continue;
+			const entry = this.pending.get(profile.id);
+			if (entry) {
+				entry.owners.add(owner);
+				entry.made = structuredClone(profile);
+			} else {
+				this.pending.set(profile.id, { original, made: structuredClone(profile), owners: new Set([owner]), used: false });
+			}
+		}
+		let settled = false;
+		const release = (undo: boolean) => {
+			if (settled) return;
+			settled = true;
+			let changed = false;
+			for (const [id, entry] of [...this.pending]) {
+				if (!entry.owners.delete(owner)) continue;
+				if (!undo) entry.used = true;
+				if (entry.owners.size > 0) continue;
+				this.pending.delete(id);
+				if (entry.used) continue;
+				const index = this.profiles.findIndex((profile) => profile.id === id);
+				const current = this.profiles[index];
+				if (!current || !same(details(current), details(entry.made))) continue;
+				// A new contributor who already has decisions is in use.
+				if (!entry.original && (current.stats?.totalSuggestions ?? 0) > 0) continue;
+				if (entry.original) this.profiles[index] = { ...structuredClone(entry.original), stats: current.stats };
+				else this.profiles.splice(index, 1);
+				changed = true;
+			}
+			// A save may already have written the tentative profile, so the next
+			// save must write the directory again.
+			if (changed) this.didChange = true;
+		};
+		const discard = () => release(true);
+		const keep = () => release(false);
+		try {
+			return { value: await pending, discard, keep };
+		} catch (error) {
+			discard();
+			throw error;
+		}
 	}
 
 	getProfileById(id: string): ContributorProfile | null {
@@ -399,6 +479,11 @@ export class ContributorDirectory {
 		raw: ParsedContributorReference,
 		resolutionStatus: ReviewerResolutionStatus,
 	): ReviewContributor {
+		const entry = this.pending.get(profile.id);
+		if (entry) {
+			if (this.tentativeOwner) entry.owners.add(this.tentativeOwner);
+			else entry.used = true;
+		}
 		return buildResolvedContributor(profile, raw, resolutionStatus);
 	}
 

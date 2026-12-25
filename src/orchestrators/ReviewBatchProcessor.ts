@@ -164,7 +164,9 @@ export class ReviewBatchProcessor {
 		}
 	}
 
-	async importReviewBatch(batch: ReviewImportBatch, startReview: boolean, afterImport?: () => Promise<void>): Promise<boolean> {
+	// `onWritten` runs once the review blocks are in the scenes, before the
+	// import is recorded, so a caller can tell a failure that left them there.
+	async importReviewBatch(batch: ReviewImportBatch, startReview: boolean, afterImport?: () => Promise<void>, onWritten?: () => void): Promise<boolean> {
 		if (!(await this.confirmDuplicateImport(batch))) {
 			return false;
 		}
@@ -174,6 +176,7 @@ export class ReviewBatchProcessor {
 			new Notice("No review blocks were imported.");
 			return false;
 		}
+		onWritten?.();
 
 		await this.host.recordImportedBatch(batch, importedGroups, "in_progress");
 		await afterImport?.();
@@ -474,7 +477,7 @@ export class ReviewBatchProcessor {
 		// blocks the author has not worked through. Refuse clearly.
 		const entry = this.host.getSweepRegistryEntry(completedSweep.batchId);
 		if (entry && entry.status !== "cleaned" && !isBatchReadyToClean(entry, this.host.getBatchDecisionStats(entry.batchId))) {
-			new Notice("This batch still has scenes with suggestions to review. Finish them before cleaning its review blocks.");
+			new Notice("This pass still has scenes with suggestions to review. Finish them before cleaning its review blocks.");
 			return;
 		}
 
@@ -573,13 +576,13 @@ export class ReviewBatchProcessor {
 		const entry = this.host.getSweepRegistryEntry(batchId);
 		if (!entry) {
 			if (notify) {
-				new Notice("Review batch registry entry not found.");
+				new Notice("Editorialist has no record of this pass.");
 			}
 			return { removedCount: 0, skippedUnfencedCount: 0, skipped: true };
 		}
 
 		if (this.host.isReviewTargetPath && entry.importedNotePaths.some((path) => !this.host.isReviewTargetPath!(path))) {
-			new Notice("This batch includes notes outside the manuscript target. Choose its manuscript before cleaning it.");
+			new Notice("This pass includes notes outside the manuscript target. Choose its manuscript before cleaning it.");
 			return { removedCount: 0, skippedUnfencedCount: 0, skipped: true };
 		}
 
@@ -647,7 +650,7 @@ export class ReviewBatchProcessor {
 			new Notice(
 				(removedCount > 0
 					? `Cleaned ${removedCount} imported review block${removedCount === 1 ? "" : "s"}.`
-					: "No imported review blocks were found for this batch.") +
+					: "No imported review blocks were found for this pass.") +
 					(skippedUnfencedCount > 0 ? ` ${describeSkippedUnfencedBlocks(skippedUnfencedCount)}` : ""),
 			);
 		}

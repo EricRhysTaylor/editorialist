@@ -23,4 +23,4 @@ Edits from Studio use the Author role for that pass, even if the same person has
 
 ## Availability
 
-If Radial Timeline is missing, disabled, or has no active book, Editorialist reports that state for pending-edits review and continues with its built-in import and tracking modes. Imported review batches do not require Radial Timeline.
+If Radial Timeline is missing, disabled, or has no active book, Editorialist reports that state for pending-edits review and continues with its built-in import and tracking modes. Imported passes do not require Radial Timeline.

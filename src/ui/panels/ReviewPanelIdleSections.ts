@@ -22,7 +22,7 @@ import { renderContributorBrandMark, resolveContributorAvatarKind } from "../../
 import { contributorRoles, formatReviewerTypeLabel } from "../../core/ContributorIdentity";
 import { isPathInFolderScope } from "../../core/VaultScope";
 import { sceneNumberFromName } from "../../core/SceneRelevance";
-import { isBatchReadyToClean } from "../../core/review/SweepCompletion";
+import { countPassScenes, isBatchReadyToClean } from "../../core/review/SweepCompletion";
 import type EditorialistPlugin from "../../main";
 
 // Re-exported for callers that historically imported it from this module.
@@ -400,7 +400,7 @@ export function renderWorkflowsDisclosure(
 	const workflows: Array<{ icon: string; title: string; body: string }> = [
 		{
 			icon: "download-cloud",
-			title: "Imported review batch",
+			title: "Imported pass",
 			body: "Pull in contributor notes from a human reader or AI editor. Each scene gets a review block appended to the end of the note; accept, reject, or rewrite each suggestion in turn, then clean the block away when you're done.",
 		},
 		{
@@ -542,7 +542,7 @@ export function renderRecentActivityBlock(
 	const allEntries = plugin.getSweepRegistryEntries().filter((entry) => entry.importedNotePaths.some((path) => eligible.has(path)));
 	const scopeFolder = plugin.getActiveBookScopeInfo().sourceFolder;
 	const allGroups = groupRecentReviews(allEntries, scopeFolder);
-	renderLibraryHeading(parent, "Recent review rounds", "history", allGroups.length);
+	renderLibraryHeading(parent, "Recent passes", "history", allEntries.length);
 	if (!allGroups.length) {
 		parent.createEl("p", { cls: "editorialist-panel__section-meta", text: "No reviews for this book yet." });
 		return;
@@ -622,9 +622,11 @@ export function renderRecentActivityBlock(
 				cls: "editorialist-panel__review-state-row-clean",
 				attr: { type: "button" },
 			});
+			const sceneCount = countPassScenes(cleanablePasses);
+			const scenes = `${sceneCount} ${sceneCount === 1 ? "scene" : "scenes"}`;
 			setHoverLabel(cleanButton, cleanablePasses.length === 1
-				? "Clean this batch's review block from the scene"
-				: `Clean ${cleanablePasses.length} review blocks from this scene`);
+				? `Clean this pass's review blocks from ${scenes}`
+				: `Clean the review blocks of ${cleanablePasses.length} passes from ${scenes}`);
 			const cleanIcon = cleanButton.createSpan({ cls: "editorialist-panel__review-state-row-clean-icon" });
 			setIcon(cleanIcon, "eraser");
 			cleanButton.createSpan({

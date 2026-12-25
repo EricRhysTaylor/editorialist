@@ -1,0 +1,53 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from "vitest";
+import type EditorialistPlugin from "../../main";
+import type { ReviewSweepRegistryEntry } from "../../models/ReviewImport";
+import { renderRecentActivityBlock } from "./ReviewPanelIdleSections";
+
+vi.mock("obsidian", () => import("../../../tests/mocks/obsidianDom"));
+
+function pass(batchId: string, scenes: string[], updates: Partial<ReviewSweepRegistryEntry> = {}): ReviewSweepRegistryEntry {
+	return {
+		batchId, contentHash: batchId, importedAt: 1, updatedAt: 1, status: "completed",
+		importedNotePaths: scenes, sceneOrder: scenes, totalSuggestions: 2, ...updates,
+	};
+}
+
+function render(passes: ReviewSweepRegistryEntry[]) {
+	const cleanupReviewBatchesById = vi.fn();
+	const plugin = {
+		getManuscriptFiles: () => ["Book/1.md", "Book/2.md", "Book/3.md"].map((path) => ({ path })),
+		getSweepRegistryEntries: () => passes,
+		getActiveBookScopeInfo: () => ({ sourceFolder: "Book" }),
+		getBatchDecisionStats: () => ({ accepted: 2, rejected: 0, rewritten: 0, deferred: 0 }),
+		cleanupReviewBatchesById,
+	};
+	const parent = document.body.createDiv();
+	// SAFE: the block reaches the plugin only through the members stubbed above.
+	renderRecentActivityBlock(plugin as unknown as EditorialistPlugin, parent);
+	return {
+		count: parent.querySelector(".editorialist-panel__disclosure-count")?.textContent,
+		meta: [...parent.querySelectorAll(".editorialist-panel__history-meta")].map((row) => row.textContent),
+		clean: [...parent.querySelectorAll(".editorialist-panel__review-state-row-clean")].map((button) => button.getAttribute("aria-label")),
+	};
+}
+
+describe("Recent passes", () => {
+	it("counts passes, not rows, when two passes share the same scenes", () => {
+		const { count, meta } = render([pass("a", ["Book/1.md"]), pass("b", ["Book/1.md"]), pass("c", ["Book/2.md"])]);
+		expect(count).toBe("3");
+		expect(meta).toHaveLength(2);
+		expect(meta[0]).toContain("2 passes");
+	});
+
+	it("names the scenes a clean-up touches", () => {
+		expect(render([pass("a", ["Book/1.md"])]).clean).toEqual(["Clean this pass's review blocks from 1 scene"]);
+		expect(render([pass("a", ["Book/1.md", "Book/2.md", "Book/3.md"])]).clean).toEqual(["Clean this pass's review blocks from 3 scenes"]);
+	});
+
+	it("counts a scene shared by two passes once, and leaves out scenes already cleaned", () => {
+		const scenes = ["Book/1.md", "Book/2.md", "Book/3.md"];
+		expect(render([pass("a", scenes, { importedNotePaths: scenes.slice(0, 2) }), pass("b", scenes, { importedNotePaths: scenes.slice(1, 2) })]).clean)
+			.toEqual(["Clean the review blocks of 2 passes from 2 scenes"]);
+	});
+});

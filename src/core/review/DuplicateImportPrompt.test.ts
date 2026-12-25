@@ -47,7 +47,7 @@ describe("buildDuplicateImportPrompt", () => {
 		expect(buildDuplicateImportPrompt({ ...BASE, status: "cleaned" }).title).toMatch(/already reviewed/i);
 	});
 
-	it("names the batch so it can be matched against Recent review rounds", () => {
+	it("names the pass so it can be matched against Recent passes", () => {
 		for (const status of ["in_progress", "completed", "cleaned"] as const) {
 			const details = buildDuplicateImportPrompt({ ...BASE, status }).details;
 			expect(details.some((line) => line.includes("batch-mqtb6n8v-27419503"))).toBe(true);
@@ -84,7 +84,7 @@ describe("buildDuplicateImportPrompt", () => {
 
 it("warns about an ended round without claiming every suggestion was resolved", () => {
 	const prompt = buildDuplicateImportPrompt({ status: "ended_early", batchId: "b1", importedAtLabel: "yesterday", sceneCount: 17, decisions: { accepted: 4, rejected: 1, rewritten: 1, deferred: 2 } });
-	expect(prompt.title).toBe("You ended this review batch early");
+	expect(prompt.title).toBe("You ended this pass early");
 	expect(prompt.description).toContain("unfinished");
 	expect(prompt.choices.map(choice => choice.value)).toEqual(["cancel", "import"]);
 });

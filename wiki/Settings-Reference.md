@@ -26,7 +26,7 @@ A table of tracked scenes or notes that have imported revision notes:
 |---|---|
 | Completion | Per-scene polish state, from `Editorialist.revision` / `Editorialist.revision_updated` frontmatter |
 | Scene | Scene name; with Radial Timeline installed, Status glyphs (**T**odo / **W**orking / **C**omplete) and Stage glyphs (**Z**ero / **A**uthor / **H**ouse / **P**ress) render from shared frontmatter |
-| Imports | Review batches imported into the scene |
+| Imports | Passes imported into the scene |
 | Passes finished | Review passes finished in this scene |
 | Open / Done | Suggestion counts |
 
@@ -44,7 +44,7 @@ Lifetime totals: total suggestions, accepted / rejected / rewritten actions, and
 
 ## Contributors tab
 
-**Contributors · Directory** — every reviewer who has ever contributed a batch, human or AI.
+**Contributors · Directory** — every reviewer who has ever contributed a pass, human or AI.
 
 <p align="center"><img src="images/settings-contributors.png" alt="Contributors settings tab: the contributor directory with each contributor's acceptance rate, and the Backup section with Save a backup and Restore a backup" width="620"></p>
 
@@ -52,7 +52,7 @@ Lifetime totals: total suggestions, accepted / rejected / rewritten actions, and
 
 A card grid, one per contributor:
 
-- **Identity** — display name, avatar (or AI provider brand icon, derived from the `Provider:` / `Model:` batch metadata), role icon, and strength icons.
+- **Identity** — display name, avatar (or AI provider brand icon, derived from a pass's `Provider:` / `Model:` metadata), role icon, and strength icons.
 - **Stats** — total suggestions, accepted, rewritten, and the share you accepted of those you have decided. Suggestions you have not decided yet do not count against a contributor.
 - **Trusted badge** — earned once you have decided at least 5 of a contributor's suggestions and accepted at least 80% of them.
 - **Aliases** — alternate names that have been merged into this contributor.
@@ -166,8 +166,8 @@ Bulk operations. Cleanup actions ask for confirmation before removing review blo
 
 - **Clean all scenes/notes** — remove imported review blocks from tracked scenes or notes. Accepted manuscript edits and saved history stay in place.
 - **Clean completed scenes/notes** — remove imported review blocks only from completed scenes or notes.
-- **Reset one batch** — choose any imported pass, most recently active first, and remove its saved decisions and stats. Only that batch's decisions go: when a note holds review blocks from several imports, the other batches keep theirs. Review blocks still present in notes are discovered again.
-- **Reset all history** — clear saved batch history and decision stats. Review blocks still present in notes are discovered again.
+- **Reset one pass** — choose any imported pass, most recently active first, and remove its saved decisions and stats. Only that pass's decisions go: when a note holds review blocks from several imports, the other passes keep theirs. Review blocks still present in notes are discovered again.
+- **Reset all history** — clear saved pass history and decision stats. Review blocks still present in notes are discovered again.
 
 Cleanup removes review blocks that carry a recognizable closing fence, and only those. A block whose fence has gone missing — edited away by hand, mangled by a sync conflict, or indented into a list — has no knowable end, so Editorialist leaves it where it is rather than guessing how far it runs. It is counted and named in the notice instead:
 
@@ -179,9 +179,9 @@ That count reaches every cleanup route, including **Clean all scenes**, so a cle
 
 ## Good to know
 
-- Importing a batch appends review blocks to scene notes; accepting suggestions is what changes manuscript prose.
+- Importing feedback appends review blocks to scene notes; accepting suggestions is what changes manuscript prose.
 - Cleaning review blocks removes imported blocks from notes but keeps accepted edits and saved history.
-- Resetting saved history clears Editorialist's saved decisions and batch tracking, not review blocks still written into notes.
+- Resetting saved history clears Editorialist's saved decisions and pass tracking, not review blocks still written into notes.
 
 ### Reconnect a moved or renamed manuscript
 

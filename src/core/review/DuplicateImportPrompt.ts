@@ -10,7 +10,7 @@
 //
 // Resuming is offered only while the sweep is genuinely open. Everything else
 // gets a warning whose emphasis is on NOT importing, with the batch named so it
-// can be matched against the Recent review rounds list.
+// can be matched against the Recent passes list.
 
 import type { ReviewSweepStatus } from "../../models/ReviewImport";
 
@@ -48,9 +48,9 @@ export function buildDuplicateImportPrompt(input: DuplicateImportPromptInput): D
 
 	if (input.status === "in_progress") {
 		return {
-			title: "This review batch is already open",
+			title: "This pass is already open",
 			description:
-				"You imported this batch and have not finished it. Open the existing sweep to carry on where you left off, or import again to start a second copy alongside it.",
+				"You imported this pass and have not finished it. Open it to carry on where you left off, or import again to start a second copy alongside it.",
 			details,
 			choices: [
 				{ label: "Open existing pass", value: "open" },
@@ -62,8 +62,8 @@ export function buildDuplicateImportPrompt(input: DuplicateImportPromptInput): D
 
 	if (input.status === "ended_early") {
 		return {
-			title: "You ended this review batch early",
-			description: "This feedback was removed from your scenes when you ended the round. Importing it again starts a new copy, including suggestions you left unfinished.",
+			title: "You ended this pass early",
+			description: "This feedback was cleared from your scenes before you finished it. Importing it again starts a new copy, including suggestions you left unfinished.",
 			details,
 			choices: [
 				{ label: "Cancel", value: "cancel", cta: true },
@@ -74,10 +74,10 @@ export function buildDuplicateImportPrompt(input: DuplicateImportPromptInput): D
 
 	const cleaned = input.status === "cleaned";
 	return {
-		title: cleaned ? "You already reviewed and cleaned this batch" : "You already reviewed this batch",
+		title: cleaned ? "You already reviewed and cleaned this pass" : "You already reviewed this pass",
 		description: cleaned
-			? "Every suggestion in this batch was resolved and its review blocks were removed from your notes. Importing it again puts them back and asks you to decide the same edits a second time."
-			: "Every suggestion in this batch was already resolved. Importing it again adds a second copy of the same review blocks to the same scenes and asks you to decide the same edits a second time.",
+			? "Every suggestion in this pass was resolved and its review blocks were removed from your notes. Importing it again puts them back and asks you to decide the same edits a second time."
+			: "Every suggestion in this pass was already resolved. Importing it again adds a second copy of the same review blocks to the same scenes and asks you to decide the same edits a second time.",
 		details,
 		// Cancel carries the emphasis here: re-importing finished work is almost
 		// always the accident, not the intent.

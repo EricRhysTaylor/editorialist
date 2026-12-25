@@ -39,17 +39,17 @@ export async function endReviewRound(
 	expectedScope: string | null,
 ): Promise<void> {
 	const ids = [...new Set(batchIds)];
-	if (ids.length === 0) throw new Error("No batches were selected.");
+	if (ids.length === 0) throw new Error("No passes were selected.");
 	const scopeKey = host.getScopeKey?.();
 	const assertScope = () => {
-		if (host.getScopeKey?.() !== scopeKey) throw new Error("The manuscript target changed. Open End current round again.");
-		if (host.getScopeFolder() !== expectedScope) throw new Error("The active book changed. Open End current round again.");
+		if (host.getScopeKey?.() !== scopeKey) throw new Error("The manuscript target changed. Choose Clear feedback from scenes again.");
+		if (host.getScopeFolder() !== expectedScope) throw new Error("The active book changed. Choose Clear feedback from scenes again.");
 	};
 	assertScope();
 	const entries = ids.map((id) => {
 		const entry = host.getEntry(id);
 		if (!entry || !getEndableRoundBatches([entry], expectedScope, id).length) {
-			throw new Error("The selected batches changed. Open End current round again.");
+			throw new Error("The selected passes changed. Choose Clear feedback from scenes again.");
 		}
 		const stats = host.getDecisionStats(id);
 		return { ...structuredClone(entry), acceptedCount: stats.accepted, rejectedCount: stats.rejected, rewrittenCount: stats.rewritten, deferredCount: stats.deferred };
@@ -67,7 +67,7 @@ export async function endReviewRound(
 		const blocks = findImportedReviewBlocks(before).filter((block) => block.batchId && ids.includes(block.batchId));
 		for (const id of ids) {
 			const removed = removeImportedReviewBlocks(after, id);
-			if (removed.skippedUnfencedCount > 0) throw new Error(`Unfenced feedback in ${path}. Repair its review fences before ending this round.`);
+			if (removed.skippedUnfencedCount > 0) throw new Error(`Unfenced feedback in ${path}. Repair its review fences, then choose Clear feedback from scenes again.`);
 			after = removed.text;
 		}
 		for (const block of blocks) if (block.batchId) found.add(block.batchId);
@@ -105,8 +105,9 @@ export async function endReviewRound(
 			mutation.onRollback(() => host.updateEntry(entry.batchId, {
 				...entry, endedAt: entry.endedAt,
 			}));
+			// A finished pass was not ended early: it is cleaned, as the Clean buttons leave it.
 			await host.updateEntry(entry.batchId, {
-				status: "ended_early", endedAt,
+				...(entry.status === "completed" ? { status: "cleaned" as const } : { status: "ended_early" as const, endedAt }),
 				acceptedCount: entry.acceptedCount, rejectedCount: entry.rejectedCount,
 				rewrittenCount: entry.rewrittenCount, deferredCount: entry.deferredCount,
 			});
@@ -116,7 +117,7 @@ export async function endReviewRound(
 		const restored = await mutation.rollback();
 		let reconciled = true;
 		try { await host.sync(); } catch { reconciled = false; }
-		throw new Error(`${error instanceof Error ? error.message : "Could not end the round."} ${restored && reconciled ? "Changes were rolled back." : "Recovery is incomplete; inspect the affected scenes before continuing."}`);
+		throw new Error(`${error instanceof Error ? error.message : "Could not clear the feedback."} ${restored && reconciled ? "Changes were rolled back." : "Recovery is incomplete; inspect the affected scenes before continuing."}`);
 	}
 	host.clearNavigation(ids);
 }

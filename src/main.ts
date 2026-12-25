@@ -48,7 +48,7 @@ import {
 	isSuggestionOpen as isSuggestionOpenShared,
 } from "./core/OperationSupport";
 import { isTerminalStatus } from "./core/status/ReviewStatusModel";
-import { isBatchReadyToClean, isSweepComplete as isSweepCompleteShared,
+import { countPassScenes, isBatchReadyToClean, isSweepComplete as isSweepCompleteShared,
 	buildCompletedSweepNextSteps,
 } from "./core/review/SweepCompletion";
 import {
@@ -509,7 +509,9 @@ export default class EditorialistPlugin extends Plugin {
 		getSelectedSuggestionId: () => this.store.getState().selectedSuggestionId,
 		getSuggestionById: (id) => this.getSuggestionById(id),
 		getNoteContextByPath: (filePath) => this.getNoteContextByPath(filePath),
-		getReviewPanelLeaf: () => this.app.workspace.getLeavesOfType(REVIEW_PANEL_VIEW_TYPE)[0],
+		// The sidebar panel only: a Line edits tab the author put in the main
+		// area or a pop-out is theirs, and a cut file must not split it.
+		getReviewPanelLeaf: () => this.app.workspace.getLeavesOfType(REVIEW_PANEL_VIEW_TYPE).find((leaf) => this.isDockedLeaf(leaf)),
 		refreshReviewPanel: () => this.refreshReviewPanel(),
 	});
 	private settingTab: EditorialistSettingTab | null = null;
@@ -851,10 +853,12 @@ export default class EditorialistPlugin extends Plugin {
 		}).open();
 	}
 
-	// The Ed panel is a single leaf that holds EITHER the review or the
-	// editorialism view. Open/reveal reuses any existing Ed leaf (either type)
-	// and detaches stray duplicates, so opening or toggling never spawns a
-	// second tab. Returns the leaf, or null when no sidebar slot is available.
+	// The Ed panel is a single sidebar leaf that holds one Editorialist view at
+	// a time. Open/reveal reuses an existing Ed leaf in either sidebar and
+	// detaches extra copies in the sidebars, so opening or toggling never spawns
+	// a second sidebar tab. A tab the author placed in the main area or a pop-out
+	// window is theirs and is left alone (Eric, 2026-12-24). Returns the leaf, or
+	// null when no sidebar slot is available.
 	private async openEditorialistPanel(viewType: string): Promise<WorkspaceLeaf | null> {
 		const existing = [
 			...this.app.workspace.getLeavesOfType(TODAY_VIEW_TYPE),
@@ -865,10 +869,10 @@ export default class EditorialistPlugin extends Plugin {
 			...this.app.workspace.getLeavesOfType(AUTHOR_PLAN_VIEW_TYPE),
 		];
 		// Prefer the existing dock even when an older workspace restored a tab.
-		const { leftSplit, rightSplit } = this.app.workspace;
-		const primary = existing.find((leaf) => leaf.getRoot() === rightSplit)
-			?? existing.find((leaf) => leaf.getRoot() === leftSplit);
-		const duplicates = existing.filter((leaf) => leaf !== primary);
+		const { rightSplit } = this.app.workspace;
+		const docked = existing.filter((leaf) => this.isDockedLeaf(leaf));
+		const primary = docked.find((leaf) => leaf.getRoot() === rightSplit) ?? docked[0];
+		const duplicates = docked.filter((leaf) => leaf !== primary);
 		const leaf = primary ?? this.app.workspace.getRightLeaf(false);
 		if (!leaf) {
 			return null;
@@ -879,6 +883,13 @@ export default class EditorialistPlugin extends Plugin {
 		await this.app.workspace.revealLeaf(leaf);
 		for (const duplicate of duplicates) duplicate.detach();
 		return leaf;
+	}
+
+	// In the left or right sidebar, where the Ed panel lives; not a tab in the
+	// main area or a pop-out window, which belongs to the author.
+	private isDockedLeaf(leaf: WorkspaceLeaf): boolean {
+		const root = leaf.getRoot();
+		return root === this.app.workspace.rightSplit || root === this.app.workspace.leftSplit;
 	}
 
 	async openReviewPanel(): Promise<void> {
@@ -905,7 +916,7 @@ export default class EditorialistPlugin extends Plugin {
 		const count = this.getCleanableBatchIds().length;
 		new Notice(
 			count > 0
-				? `Rescanned review blocks — ${count} batch${count === 1 ? "" : "es"} ready to clean.`
+				? `Rescanned review blocks — ${count} ${count === 1 ? "pass" : "passes"} ready to clean.`
 				: "Rescanned review blocks — nothing ready to clean.",
 		);
 	}
@@ -1011,8 +1022,11 @@ export default class EditorialistPlugin extends Plugin {
 	// view stays. Today records the day when it opens; see TodayPanel.
 	private showTodayOnNewDay(): void {
 		if (this.app.loadLocalStorage(TODAY_SHOWN_KEY) === localDate(new Date())) return;
+		// Only the sidebar Ed panel switches; a tab the author placed in the main
+		// area or a pop-out keeps its view.
 		const leaf = [REVIEW_PANEL_VIEW_TYPE, EDITORIALISM_PANEL_VIEW_TYPE, PENDING_EDITS_PANEL_VIEW_TYPE, REVISION_PLAN_VIEW_TYPE, AUTHOR_PLAN_VIEW_TYPE]
-			.flatMap((type) => this.app.workspace.getLeavesOfType(type))[0];
+			.flatMap((type) => this.app.workspace.getLeavesOfType(type))
+			.find((candidate) => this.isDockedLeaf(candidate));
 		if (leaf) void leaf.setViewState({ type: TODAY_VIEW_TYPE, active: false });
 	}
 	async openTodayPanel(): Promise<void> {
@@ -1386,12 +1400,9 @@ export default class EditorialistPlugin extends Plugin {
 	// Editorialism) panel back to Review — the toolbar drives the sweep, so the
 	// side-panel mode is the author's to keep.
 	async ensureEditorialistPanelOpen(): Promise<void> {
-		const existing =
-			this.app.workspace.getLeavesOfType(REVIEW_PANEL_VIEW_TYPE)[0] ??
-			this.app.workspace.getLeavesOfType(PENDING_EDITS_PANEL_VIEW_TYPE)[0] ??
-			this.app.workspace.getLeavesOfType(EDITORIALISM_PANEL_VIEW_TYPE)[0] ??
-			this.app.workspace.getLeavesOfType(REVISION_PLAN_VIEW_TYPE)[0] ??
-			this.app.workspace.getLeavesOfType(AUTHOR_PLAN_VIEW_TYPE)[0];
+		const existing = [REVIEW_PANEL_VIEW_TYPE, PENDING_EDITS_PANEL_VIEW_TYPE, EDITORIALISM_PANEL_VIEW_TYPE, REVISION_PLAN_VIEW_TYPE, AUTHOR_PLAN_VIEW_TYPE]
+			.flatMap((type) => this.app.workspace.getLeavesOfType(type))
+			.find((leaf) => this.isDockedLeaf(leaf));
 		if (existing) {
 			await this.app.workspace.revealLeaf(existing);
 			return;
@@ -1401,8 +1412,12 @@ export default class EditorialistPlugin extends Plugin {
 
 	// The swatch mode switcher: a small menu of the panel modes, the
 	// current one checked. Direct selection (no blind cycling) and it swaps the
-	// single Ed leaf in place. Each mode also has its own command.
+	// single Ed leaf in place. In a main-area tab or a pop-out window it changes
+	// that tab and leaves the sidebar alone. Each mode also has its own command.
 	showPanelModeMenu(event: MouseEvent, currentViewType: string): void {
+		const button = event.currentTarget as Node | null;
+		const ownTab = this.app.workspace.getLeavesOfType(currentViewType)
+			.find((leaf) => leaf.view.containerEl.contains(button) && !this.isDockedLeaf(leaf));
 		// Daily, then the working views a session opens into, then planning.
 		const groups: Array<Array<{ type: string; label: string }>> = [
 			[{ type: TODAY_VIEW_TYPE, label: t("panel.today") }],
@@ -1425,9 +1440,9 @@ export default class EditorialistPlugin extends Plugin {
 					.setIcon(EDITORIALIST_ICON_ID)
 					.setChecked(mode.type === currentViewType)
 					.onClick(() => {
-						if (mode.type !== currentViewType) {
-							void this.openEditorialistPanel(mode.type);
-						}
+						if (mode.type === currentViewType) return;
+						if (ownTab) void ownTab.setViewState({ type: mode.type, active: true });
+						else void this.openEditorialistPanel(mode.type);
 					});
 			});
 		}
@@ -1447,8 +1462,21 @@ export default class EditorialistPlugin extends Plugin {
 		scope: () => this.getActiveBookScopeInfo(),
 		paths: () => new Set(this.getManuscriptFiles().map(file => file.path)),
 		sceneId: path => this.registry.getSceneIdForNotePath(path),
-		inspect: raw => this.batchProcessor.inspectReviewBatch(raw),
-		importBatch: batch => this.batchProcessor.importReviewBatch(batch, false),
+		// The import saves the directory; a send that stops before it discards
+		// the contributors this inspection added.
+		// Each undo is saved at once: an earlier save may have written the
+		// tentative contributor, and a restart would otherwise bring it back.
+		inspect: async raw => {
+			try {
+				const { value: batch, discard, keep } = await this.reviewerDirectory.tentatively(() => this.importEngine.inspectBatch(raw));
+				return { batch, keep, discard: async () => { discard(); await this.persistContributorProfilesIfNeeded(); } };
+			} catch (error) {
+				// tentatively() has already undone the inspection's changes.
+				await this.persistContributorProfilesIfNeeded();
+				throw error;
+			}
+		},
+		importBatch: (batch, onWritten) => this.batchProcessor.importReviewBatch(batch, false, undefined, onWritten),
 		save: agenda => this.editorialismService.saveEditorialismFile(agenda, async () => false),
 		attribute: async author => {
 			this.reviewerDirectory.resolveContributor({ rawName: author, rawType: "author" });
@@ -2180,7 +2208,7 @@ export default class EditorialistPlugin extends Plugin {
 			const scope = this.getActiveBookScopeInfo();
 			const entries = this.getEndableRoundBatches().map((entry) => structuredClone(entry));
 			if (entries.length === 0) {
-				new Notice("No removable review batches in the current book. Open a scene with feedback or select your manuscript folder.");
+				new Notice("No feedback to clear in the current book. Open a scene with feedback or select your manuscript folder.");
 				return;
 			}
 			let selected = entries;
@@ -2188,12 +2216,12 @@ export default class EditorialistPlugin extends Plugin {
 				const currentId = (this.getGuidedSweep()?.batchId ?? this.getCurrentBatchId());
 				const current = entries.find((entry) => entry.batchId === currentId);
 				const choice = await openEditorialistChoiceModal(this.app, {
-					title: "End current round",
+					title: "Clear feedback from scenes",
 					description: `Choose the feedback to remove from ${scope.label ?? "the current scene"}. Your manuscript edits will be kept.`,
 					details: entries.map((entry) => `${entry.batchId} · ${entry.importedNotePaths.length} ${entry.importedNotePaths.length === 1 ? "scene" : "scenes"}`),
 					choices: [
-						...(current ? [{ label: "Current batch only", value: "current" }] : []),
-						{ label: "All remaining batches in this book", value: "all" },
+						...(current ? [{ label: "Current pass only", value: "current" }] : []),
+						{ label: "All remaining passes in this book", value: "all" },
 						{ label: "Cancel", value: "cancel" },
 					],
 				});
@@ -2202,19 +2230,19 @@ export default class EditorialistPlugin extends Plugin {
 			}
 			const paths = [...new Set(selected.flatMap((entry) => entry.importedNotePaths))];
 			const choice = await openEditorialistChoiceModal(this.app, {
-				title: "End this round?",
-				description: `Remove ${selected.length} review batch${selected.length === 1 ? "" : "es"} from ${paths.length} scene${paths.length === 1 ? "" : "s"}? Your manuscript edits and decision counts will be retained. Unfinished suggestions will be removed without counting as rejected.`,
-				details: [...selected.map((entry) => `Batch: ${entry.batchId}`), ...paths],
+				title: "Clear this feedback?",
+				description: `Remove ${selected.length} ${selected.length === 1 ? "pass" : "passes"} from ${paths.length} scene${paths.length === 1 ? "" : "s"}? Your manuscript edits and decision counts will be retained. Unfinished suggestions will be removed without counting as rejected.`,
+				details: [...selected.map((entry) => `Pass: ${entry.batchId}`), ...paths],
 				choices: [
-					{ label: "End round and clear feedback", value: "end" },
+					{ label: "Clear feedback", value: "end" },
 					{ label: "Cancel", value: "cancel" },
 				],
 			});
 			if (choice !== "end") return;
 			if (selected.some((entry) => JSON.stringify(entry.importedNotePaths) !== JSON.stringify(this.getSweepRegistryEntry(entry.batchId)?.importedNotePaths))) {
-				throw new Error("The selected scenes changed. Open End current round again.");
+				throw new Error("The selected scenes changed. Choose Clear feedback from scenes again.");
 			}
-			if (manuscriptScopeKey(scope) !== manuscriptScopeKey(this.getActiveBookScopeInfo())) throw new Error("The manuscript target changed. Open End current round again.");
+			if (manuscriptScopeKey(scope) !== manuscriptScopeKey(this.getActiveBookScopeInfo())) throw new Error("The manuscript target changed. Choose Clear feedback from scenes again.");
 			await endReviewRound({
 				app: this.app,
 				getNoteContextByPath: (path) => this.getNoteContextByPath(path),
@@ -2232,9 +2260,9 @@ export default class EditorialistPlugin extends Plugin {
 					this.refreshReviewPanel();
 				},
 			}, selected.map((entry) => entry.batchId), scope.sourceFolder);
-			new Notice("Round ended. Your edits and decision counts were kept. You can import the revised feedback now.");
+			new Notice("Feedback cleared from your scenes. Your edits and decision counts were kept. You can import the revised feedback now.");
 		} catch (error) {
-			new Notice(error instanceof Error ? error.message : "Could not end the review round.", 10000);
+			new Notice(error instanceof Error ? error.message : "Could not clear the feedback.", 10000);
 		} finally {
 			this.endingReviewRound = false;
 		}
@@ -2260,12 +2288,12 @@ export default class EditorialistPlugin extends Plugin {
 	async cleanReadyBatches(): Promise<number> {
 		const batchIds = this.getCleanableBatchIds();
 		if (batchIds.length === 0) {
-			new Notice("No resolved batches are ready to clean.");
+			new Notice("No resolved passes are ready to clean.");
 			return 0;
 		}
 		if (
 			!(await this.confirmReviewBlockRemoval(
-				`This removes the imported review blocks of ${batchIds.length} resolved batch${batchIds.length === 1 ? "" : "es"} from their scenes.`,
+				`This removes the imported review blocks of ${batchIds.length} resolved ${batchIds.length === 1 ? "pass" : "passes"} from their scenes.`,
 			))
 		) {
 			return 0;
@@ -2281,8 +2309,8 @@ export default class EditorialistPlugin extends Plugin {
 		}
 		this.refreshReviewPanel();
 		new Notice(
-			`Cleaned ${cleaned} batch${cleaned === 1 ? "" : "es"} (${blocksRemoved} review block${blocksRemoved === 1 ? "" : "s"}) from their scenes.` +
-				(cleaned < batchIds.length ? ` ${batchIds.length - cleaned} batch${batchIds.length - cleaned === 1 ? " was" : "es were"} left uncleaned because the manuscript target or saved registry changed.` : "") +
+			`Cleaned ${cleaned} ${cleaned === 1 ? "pass" : "passes"} (${blocksRemoved} review block${blocksRemoved === 1 ? "" : "s"}) from their scenes.` +
+				(cleaned < batchIds.length ? ` ${batchIds.length - cleaned} ${batchIds.length - cleaned === 1 ? "pass was" : "passes were"} left uncleaned because the manuscript target or saved registry changed.` : "") +
 				describeUnremovedBlocksSuffix(skippedUnfencedCount),
 		);
 		return cleaned;
@@ -2599,8 +2627,8 @@ export default class EditorialistPlugin extends Plugin {
 				otherPendingNotePaths,
 				editsReviewedLabel: `${completedSweep.totalSuggestions} edit${completedSweep.totalSuggestions === 1 ? "" : "s"} reviewed`,
 				description: unfinishedScenes > 0
-					? `${unfinishedScenes} more ${unfinishedScenes === 1 ? "scene" : "scenes"} in this batch still ${unfinishedScenes === 1 ? "has" : "have"} suggestions to review.`
-					: "Other scenes in this batch still have suggestions to review.",
+					? `${unfinishedScenes} more ${unfinishedScenes === 1 ? "scene" : "scenes"} in this pass still ${unfinishedScenes === 1 ? "has" : "have"} suggestions to review.`
+					: "Other scenes in this pass still have suggestions to review.",
 				nextSteps,
 			};
 		}
@@ -2642,7 +2670,7 @@ export default class EditorialistPlugin extends Plugin {
 		const title = !batchFinished
 			? `${this.toTitleCase(unitLabel)} complete`
 			: otherPendingNotePaths.length > 0
-				? "Batch complete"
+				? "Pass complete"
 				: "All revisions complete";
 		return { entry, unitLabel, isCleaned, batchFinished, pending, otherPendingNotePaths, title };
 	}
@@ -4060,7 +4088,7 @@ export default class EditorialistPlugin extends Plugin {
 		const prompt = buildDirectiveFixPrompt(directives, this.gatherReviewTemplateContext());
 		await this.copyTextToClipboard(
 			prompt,
-			"Prompt copied. Paste it to your AI, then import its reply as a review batch.",
+			"Prompt copied. Paste it to your AI, then import its reply as feedback.",
 			"Could not copy the prompt.",
 		);
 	}
@@ -4156,14 +4184,38 @@ export default class EditorialistPlugin extends Plugin {
 		if (batchIds.length === 0) {
 			return;
 		}
-		const prompt =
-			batchIds.length === 1
-				? "This removes this batch's imported review blocks from their scenes."
-				: `This removes ${batchIds.length} batches' imported review blocks from their scenes.`;
-		if (!(await this.confirmReviewBlockRemoval(prompt))) {
-			return;
+		// The passes that can be cleaned now and their scenes, read from the notes.
+		const readPlan = async () => {
+			await this.registry.syncSceneInventory();
+			const passes = this.getSweepRegistryEntries()
+				.filter((entry) => batchIds.includes(entry.batchId) && isBatchReadyToClean(entry, this.getBatchDecisionStats(entry.batchId)));
+			return {
+				batchIds: passes.map((entry) => entry.batchId),
+				sceneCount: countPassScenes(passes),
+				key: JSON.stringify(passes.map((entry) => [entry.batchId, ...[...entry.importedNotePaths].sort()].join("\n")).sort()),
+			};
+		};
+		let plan = await readPlan();
+		for (;;) {
+			if (plan.batchIds.length === 0) {
+				this.refreshReviewPanel();
+				new Notice("No resolved passes are ready to clean.");
+				return;
+			}
+			const scenes = `${plan.sceneCount} ${plan.sceneCount === 1 ? "scene" : "scenes"}`;
+			const prompt =
+				plan.batchIds.length === 1
+					? `This removes this pass's imported review blocks from ${scenes}.`
+					: `This removes the imported review blocks of ${plan.batchIds.length} passes from ${scenes}.`;
+			if (!(await this.confirmReviewBlockRemoval(prompt))) {
+				return;
+			}
+			// Clean only what the confirmation described; if it changed while open, ask again.
+			const current = await readPlan();
+			if (current.key === plan.key) break;
+			plan = current;
 		}
-		for (const batchId of batchIds) {
+		for (const batchId of plan.batchIds) {
 			await this.batchProcessor.cleanupReviewBatchById(batchId);
 		}
 		// Refresh so the Recent Reviews row that triggered this (and its Clean

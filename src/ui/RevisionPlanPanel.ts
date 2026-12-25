@@ -635,7 +635,7 @@ export class RevisionPlanPanel extends ItemView {
 		// whole picture.
 		const planned = this.plan.entries.filter((entry) => !isPlanEntryComplete(entry, this.candidates, this.doneKeys())).length;
 		if (summary.remaining > planned) card.createEl("p", { cls: "editorialist-plan__hint", text: `Your plan holds ${planned} of these ${summary.remaining}. Auto-plan brings the rest in and spreads it over your working days.` });
-		else if (!summary.done) card.createEl("p", { cls: "editorialist-plan__hint", text: "Finished batches, directives, and notes count here as you work — in the plan or not." });
+		else if (!summary.done) card.createEl("p", { cls: "editorialist-plan__hint", text: "Finished passes, directives, and notes count here as you work — in the plan or not." });
 	}
 	private renderSummary(root: HTMLElement): void {
 		const forecast = forecastPlan(this.plan, this.candidates);

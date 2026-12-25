@@ -12,7 +12,7 @@ Check the file summary for omitted fenced blocks. If you meant to include a lett
 
 Choose **Preview scenes** (or **Preview notes** for notes) if a passage is missing or appears more than once. This also applies to advice without replacement text. **Import anyway** can place unmatched feedback in the open note.
 
-This page documents what can come back from a reviewer or AI, where each object goes, and how a review batch gets into your vault.
+This page documents what can come back from a reviewer or AI, where each object goes, and how feedback gets into your vault.
 
 The formats are written for an AI to produce. For an AI review, paste the formatting instructions into the conversation along with your prose. When the feedback comes from a human — margin notes on a printed page, a marked-up document, an email — hand their notes to an AI together with these same instructions, and it shapes them into Editorialist-ready output with your human reviewer credited as the contributor. A human never works from this format directly.
 
@@ -26,17 +26,17 @@ The launcher's template includes two output formats. They are different objects 
 
 | Object | Use it for | When you get it | Where it goes |
 |---|---|---|---|
-| **Review batch** | Concrete suggestions for specific passages in specific scenes | After an AI review, or after an AI converts human notes into Editorialist format | Imported through the review launcher, then split into per-scene review blocks |
-| **Review block** | The scene-local copy of the imported suggestions | Created by Editorialist when you import a review batch | Appended to the bottom of each targeted scene note |
+| **Pass** | Concrete suggestions for specific passages in specific scenes | After an AI review, or after an AI converts human notes into Editorialist format | Imported through the review launcher, then split into per-scene review blocks |
+| **Review block** | The scene-local copy of the imported suggestions | Created by Editorialist when you import feedback | Appended to the bottom of each targeted scene note |
 | **Editorialism file** | Structural or manuscript-level guidance that should be worked as a checklist | When feedback is broader than scene-targeted line edits | Saved as a separate file under `Editorialist/<Book>/<Title>.md` |
 
-Most revision passes use a **review batch**. Use an **Editorialism file** when the output is a durable checklist: subplot work, design rules, multi-scene directives, or manuscript-level guidance.
+Most feedback arrives as a **pass**. Use an **Editorialism file** when the output is a durable checklist: subplot work, design rules, multi-scene directives, or manuscript-level guidance.
 
 ---
 
-## Format A — the review batch
+## Format A — the pass
 
-A review batch is usually a fenced code block labeled `editorialist-review`. It is the AI response you copy back into Editorialist. Replace attribution placeholders with the actual reviewer: credit the human when converting their feedback and omit Provider/Model; for an independent AI review, use its actual identity without guessing a model version. Keep any additional AI advice separate from the human’s notes.
+A pass is usually a fenced code block labeled `editorialist-review`. It is the AI response you copy back into Editorialist. Replace attribution placeholders with the actual reviewer: credit the human when converting their feedback and omit Provider/Model; for an independent AI review, use its actual identity without guessing a model version. Keep any additional AI advice separate from the human’s notes.
 
 ````markdown
 ```editorialist-review
@@ -68,18 +68,18 @@ Why: ...
 
 **Fences are optional.** Most chat UIs strip the outer triple-backtick fence when you copy a reply. The importer accepts both fenced and unfenced output — what matters is the metadata header and the `=== SECTION ===` markers. Decorative divider lines some LLMs emit between sections (`⸻`, `---`, `***`, `═══`) are skipped harmlessly.
 
-When imported, Editorialist groups the batch by target scene and appends one review block to the bottom of each targeted scene note. The block stores the suggestions and memo text for that scene; it does not apply changes to the manuscript.
+When imported, Editorialist groups the pass by target scene and appends one review block to the bottom of each targeted scene note. The block stores the suggestions and memo text for that scene; it does not apply changes to the manuscript.
 
 ### Metadata header
 
-The lines before the first `=== SECTION ===` marker identify the batch and the contributor:
+The lines before the first `=== SECTION ===` marker identify the pass and the contributor:
 
 | Field | Purpose |
 |---|---|
 | `Reviewer:` | Display name of the contributor (person or model) |
 | `ReviewerType:` | Role. Human: `editor`, `developmental-editor`, `line-editor`, `copy-editor`, `publisher-editor`, `agent`, `beta-reader`, `sensitivity-reader` (`human-editor` is accepted as `editor`). AI: `ai-editor`, `ai-developmental-editor`, `ai-line-editor`, `ai-copy-editor`. Anything unrecognized is treated as the author. |
 | `Provider:` / `Model:` | For AI contributors — drives the provider brand icon in the [contributor directory](Settings-Reference#contributors-tab) |
-| `Template:` / `TemplateYear:` / `SupportedOperations:` | Emitted by the template; identifies which format version produced the batch |
+| `Template:` / `TemplateYear:` / `SupportedOperations:` | Emitted by the template; identifies which format version produced the pass |
 
 ### Operations
 
@@ -87,7 +87,7 @@ The lines before the first `=== SECTION ===` marker identify the batch and the c
 
 | Section | Fields | What it does |
 |---|---|---|
-| `=== MEMO ===` | freeform, optional `Strengths:` / `Issues:`, optional `SceneId:` or `Note:` | Commentary that doesn't belong inline as a line edit. A MEMO **with** a `SceneId` or `Note` attaches to that scene, whether or not the scene received edits; a MEMO **without** either is duplicated to every scene in the batch. Use as many as needed. |
+| `=== MEMO ===` | freeform, optional `Strengths:` / `Issues:`, optional `SceneId:` or `Note:` | Commentary that doesn't belong inline as a line edit. A MEMO **with** a `SceneId` or `Note` attaches to that scene, whether or not the scene received edits; a MEMO **without** either is duplicated to every scene in the pass. Use as many as needed. |
 | `=== QUERY ===` | `Id:`, optional `SceneId:` or `Note:`, `Question:`, `Answer:`, optional `Recommendation:` | Answers an author query — a `%%query: …%%` marker the author left inline. See [Author queries](#author-queries) below. |
 | `=== EDIT ===` | `SceneId:`, `Original:`, `Revised:`, `Why:` | Replace `Original` text with a specific suggested change. |
 | `=== MOVE ===` | `SceneId:`, `Target:`, `Before:` (or `After:`), `Why:` | Relocate the target passage relative to a destination anchor. |
@@ -113,9 +113,9 @@ Context: 65 "the reunion at Terminus"
 
 When you review that suggestion, the referenced paragraphs appear in the **Across scenes** section of the suggestion card, labeled **Quoted reference**, each with **Open beside** to read it in a side pane without losing your place. Context is never applied to the manuscript. A line that does not read as a scene number and a quoted fragment is ignored rather than guessed at. Self-contained line edits need no `Context:`.
 
-### Memo-only batches
+### Memo-only passes
 
-A batch does not need any line edits. An editorial letter, a developmental read, or an agent's notes often arrive as commentary alone, and the natural conversion is one `MEMO` per scene discussed plus unscoped `MEMO`s for the manuscript as a whole. Each scoped memo is appended to its own scene as a review block; unscoped memos go to every scene in the batch. When a batch has no edits and no `SceneId`s or `Note`s at all, the memos attach to the scene you have open. A memo whose `SceneId` or `Note` matches nothing is not imported. The launcher says so before you import — a warning under the paste box, and a line in the destination preview naming the memo — rather than dropping it quietly. A clipboard import that would leave a memo behind opens the destination preview instead of importing straight away; **Import placed entries** there brings in everything that has a home.
+A pass does not need any line edits. An editorial letter, a developmental read, or an agent's notes often arrive as commentary alone, and the natural conversion is one `MEMO` per scene discussed plus unscoped `MEMO`s for the manuscript as a whole. Each scoped memo is appended to its own scene as a review block; unscoped memos go to every scene in the pass. When a pass has no edits and no `SceneId`s or `Note`s at all, the memos attach to the scene you have open. A memo whose `SceneId` or `Note` matches nothing is not imported. The launcher says so before you import — a warning under the paste box, and a line in the destination preview naming the memo — rather than dropping it quietly. A clipboard import that would leave a memo behind opens the destination preview instead of importing straight away; **Import placed entries** there brings in everything that has a home.
 
 ### Author queries
 
@@ -206,7 +206,7 @@ Paste the reply into the review launcher: when it contains an editorialism file,
 
 **Attribution (recommended):**
 - `reviewer:` — whose directives these are. The panel shows the name beside the title, and saving through the launcher adds them to the contributor directory (identity only, no stats).
-- `reviewer_type:` — the same role vocabulary as a review batch's `ReviewerType:`.
+- `reviewer_type:` — the same role vocabulary as a pass's `ReviewerType:`.
 - `source:` — optional wiki link to an existing vault note holding the letter or document. The importer does not save that original document for you.
 
 **Inline metadata per item:**
@@ -228,20 +228,20 @@ Paste the reply into the review launcher: when it contains an editorialism file,
 
 ---
 
-## Importing a Review Batch
+## Importing feedback
 
 <p align="center"><img src="images/panel-import.png" alt="The review launcher: Your editor's Word file with Choose Word file first, then Or work with an AI with two numbered steps, Send your scenes out and Bring the notes back" width="560"></p>
 
 Run **Open review launcher** (command palette). The launcher modal:
 
-1. **Checks your clipboard** — a recognized batch imports directly when placement is clear; entries needing attention open a preview.
+1. **Checks your clipboard** — recognized feedback imports directly when placement is clear; entries needing attention open a preview.
 2. **Paste AI feedback** — if the clipboard is empty or holds something else, choose **Paste AI feedback** under **2 Bring the notes back** (in **Or work with an AI**) and paste; validation runs as you paste, with specific error messages. **Back** sets the paste aside.
 3. **Preview scenes** — check which scenes would receive feedback and which entries could not be placed. **Review mis-targeted entries** opens the correction step when needed. Otherwise use **Import placed entries** when some entries are omitted, or **Import and start review** when everything is placed. The action is disabled when nothing resolves.
 4. **Copy instructions for AI** — step 1 copies the full format guidance, both templates, and your book's actual scene-ID list to the clipboard.
 
 Import appends review blocks to the targeted scene notes. Nothing else in the note is touched, and no suggestion is applied until you act on it in [Line edits](Line-Edits).
 
-Replies to the Editorialisms panel's **Draft fixes with AI…** and **Hand off to AI** prompts are ordinary review batches and come in the same way — see [Handing directives to AI](Editorialisms-Panel#handing-directives-to-ai).
+Replies to the Editorialisms panel's **Draft fixes with AI…** and **Hand off to AI** prompts are ordinary passes and come in the same way — see [Handing directives to AI](Editorialisms-Panel#handing-directives-to-ai).
 
 ## Word files with tracked changes
 
@@ -299,4 +299,4 @@ A named human reviewer's line edits join their open delivery for that role in th
 
 When replacing an existing agenda, preserve unchanged item text, section headings, scope, and completion markers. These identify planned work. Use a distinct title for a new editorial round; deactivate older files instead of deleting them when they no longer apply.
 
-A checklist-only paste is a valid import; no batch is required. Choose **Import editorialism**. Identical agendas open the existing library without rewriting the file, including when your completion markers have changed since the original import. Changed agendas show an update confirmation with added and removed instructions. Progress on uniquely matched, unchanged instructions and anchors is retained, and so is a decision or question you recorded on such an instruction when the incoming line does not state its own; changed wording or scope is treated as different work. With both formats in one paste, the launcher says the paste has two parts and gives each its own card: **Matching scenes** for the revision notes and **Editorialism** for the checklist. Importing one keeps the launcher open on the other. Reopen the launcher with the same paste and the parts already in are marked **✓ Imported** and **✓ In your library**, so only the missing part needs a click. The formatting instructions ask the AI to put both in one outer code block, so that block's copy button takes both; copying the whole message works too.
+A checklist-only paste is a valid import; no pass is required. Choose **Import editorialism**. Identical agendas open the existing library without rewriting the file, including when your completion markers have changed since the original import. Changed agendas show an update confirmation with added and removed instructions. Progress on uniquely matched, unchanged instructions and anchors is retained, and so is a decision or question you recorded on such an instruction when the incoming line does not state its own; changed wording or scope is treated as different work. With both formats in one paste, the launcher says the paste has two parts and gives each its own card: **Matching scenes** for the revision notes and **Editorialism** for the checklist. Importing one keeps the launcher open on the other. Reopen the launcher with the same paste and the parts already in are marked **✓ Imported** and **✓ In your library**, so only the missing part needs a click. The formatting instructions ask the AI to put both in one outer code block, so that block's copy button takes both; copying the whole message works too.

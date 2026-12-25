@@ -36,8 +36,8 @@ describe("English localization foundation", () => {
 		expect(() => tCount("toolbar.entries", count)).toThrow("non-negative safe integer");
 	});
 
-	it("keeps the existing batch-cleanup wording during extraction", () => {
-		expect(t("panel.cleanBatches", { count: 1 })).toBe("Clean 1 resolved batches…");
+	it("keeps the pass-cleanup wording", () => {
+		expect(t("panel.cleanBatches", { count: 1 })).toBe("Clean 1 resolved passes…");
 	});
 });
 

@@ -46,7 +46,7 @@ describe("Standalone Editorialism imports", () => {
 });
 
 describe("Editorialist sidebar placement", () => {
-	it.each(["left", "right", "main"])("reopens from the %s area", async side => {
+	it.each(["left", "right", "main", "popout"])("reopens from the %s area", async side => {
 		const leaf = (root: string) => ({
 			getRoot: () => root, view: { getViewType: () => "previous" }, setViewState: vi.fn(), detach: vi.fn(),
 		});
@@ -58,8 +58,42 @@ describe("Editorialist sidebar placement", () => {
 		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
 		Object.assign(plugin, { app: { workspace } });
 		await plugin.openAuthorPlanner();
-		expect(workspace.revealLeaf).toHaveBeenCalledWith(side === "main" ? fallback : previous);
-		expect(previous.detach).toHaveBeenCalledTimes(side === "main" ? 1 : 0);
+		const docked = side === "left" || side === "right";
+		expect(workspace.revealLeaf).toHaveBeenCalledWith(docked ? previous : fallback);
+		// A tab in the main area or a pop-out window is the author's; it stays open.
+		expect(previous.detach).not.toHaveBeenCalled();
+	});
+
+	it("closes an extra sidebar copy but not a main-area tab", async () => {
+		const leaf = (root: string) => ({
+			getRoot: () => root, view: { getViewType: () => "previous" }, setViewState: vi.fn(), detach: vi.fn(),
+		});
+		const right = leaf("right"), left = leaf("left"), main = leaf("main");
+		const workspace = {
+			leftSplit: "left", rightSplit: "right", getLeavesOfType: vi.fn().mockReturnValueOnce([main, left, right]).mockReturnValue([]),
+			getRightLeaf: vi.fn(), revealLeaf: vi.fn(),
+		};
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		Object.assign(plugin, { app: { workspace } });
+		await plugin.openAuthorPlanner();
+		expect(workspace.revealLeaf).toHaveBeenCalledWith(right);
+		expect(left.detach).toHaveBeenCalledTimes(1);
+		expect(main.detach).not.toHaveBeenCalled();
+		expect(right.detach).not.toHaveBeenCalled();
+	});
+});
+
+describe("the cut file pane", () => {
+	it("splits beneath the sidebar Line edits panel, not a main-area tab", () => {
+		const main = { getRoot: () => "main" }, docked = { getRoot: () => "right" };
+		const workspace = { leftSplit: "left", rightSplit: "right", getLeavesOfType: vi.fn(() => [main, docked]) };
+		const plugin = new EditorialistPlugin({} as never, {} as never);
+		Object.assign(plugin, { app: { workspace } });
+		// SAFE: reads the controller's host, which the plugin builds and keeps private.
+		const host = (plugin.cutFiles as unknown as { host: { getReviewPanelLeaf(): unknown } }).host;
+		expect(host.getReviewPanelLeaf()).toBe(docked);
+		workspace.getLeavesOfType.mockReturnValue([main]);
+		expect(host.getReviewPanelLeaf()).toBeUndefined();
 	});
 });
 
@@ -92,5 +126,33 @@ describe("planning an imported pass", () => {
 		const work = await plugin["collectBookWork"]({ label: "Book", sourceFolder: "Book", structured: false }, null);
 		expect(work.warnings).toEqual([]);
 		expect(work.candidates.map(item => item.kind)).toEqual(external ? ["batch", "response"] : ["batch"]);
+	});
+
+	it("switches only the sidebar panel to Today on a new day", () => {
+		const leaf = (root: string, type: string) => ({ getRoot: () => root, view: { getViewType: () => type }, setViewState: vi.fn() });
+		// The main-area tab is a type the switch checks first, so the old code took it.
+		const main = leaf("main", "editorialist-review-panel"), docked = leaf("right", "editorialist-author-plan");
+		const workspace = {
+			leftSplit: "left", rightSplit: "right",
+			getLeavesOfType: vi.fn((type: string) => [main, docked].filter(candidate => candidate.view.getViewType() === type)),
+		};
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		Object.assign(plugin, { app: { workspace, loadLocalStorage: () => null } });
+		// SAFE: reaching a private method to test it on its own.
+		(plugin as unknown as { showTodayOnNewDay(): void }).showTodayOnNewDay();
+		expect(main.setViewState).not.toHaveBeenCalled();
+		expect(docked.setViewState).toHaveBeenCalledWith({ type: "editorialist-today", active: false });
+	});
+
+	it("reveals the sidebar panel, not a main-area tab, when making sure it is open", async () => {
+		const main = { getRoot: () => "main" }, docked = { getRoot: () => "right" };
+		const workspace = {
+			leftSplit: "left", rightSplit: "right", revealLeaf: vi.fn(),
+			getLeavesOfType: vi.fn().mockReturnValueOnce([main]).mockReturnValueOnce([docked]).mockReturnValue([]),
+		};
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		Object.assign(plugin, { app: { workspace } });
+		await plugin.ensureEditorialistPanelOpen();
+		expect(workspace.revealLeaf).toHaveBeenCalledWith(docked);
 	});
 });

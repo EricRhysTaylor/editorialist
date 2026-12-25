@@ -962,7 +962,7 @@ export class EditorialistModal extends Modal {
 						} catch {
 							this.setManualImportError({
 								headline: "Could not re-target the entries",
-								details: ["Editorialist failed to re-inspect the batch with the corrected scene targets."],
+								details: ["Editorialist failed to check the pass again with the corrected scenes."],
 								hint: "Cancel and fix the SceneId values in the pasted text, then paste again.",
 							});
 							return;

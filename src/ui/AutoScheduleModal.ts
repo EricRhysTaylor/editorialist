@@ -52,7 +52,7 @@ export class AutoScheduleModal extends Modal {
 	private render(): void {
 		const { body: root, footer } = buildDialog(this, this.adjusting ? "Adjust remaining schedule" : this.delivery ? "Plan this delivery" : "Plan all open work", "large", this.delivery?.bookFolder ?? this.plugin.getActiveBookScopeInfo().label ?? "");
 		this.button(footer, "Cancel", () => this.close());
-		root.createEl("p", { cls: "editorialist-deliveries__intro", text: this.delivery?.title ?? "Open engagement tasks, review batches, editorialism directives and pending edits in this book, spread across your working days before their deadlines and milestones. Work already in your plan keeps its place, and so does the time your goals and other books hold." });
+		root.createEl("p", { cls: "editorialist-deliveries__intro", text: this.delivery?.title ?? "Open engagement tasks, passes, editorialism directives and pending edits in this book, spread across your working days before their deadlines and milestones. Work already in your plan keeps its place, and so does the time your goals and other books hold." });
 		const grid = root.createDiv({ cls: "editorialist-deliveries__fields" });
 		const input = (parent: HTMLElement, label: string, type: string, value: string, change: (value: string) => void): HTMLInputElement => {
 			const wrap = parent.createEl("label", { text: label }); const field = wrap.createEl("input", { type, value });
@@ -74,7 +74,7 @@ export class AutoScheduleModal extends Modal {
 		preset.addEventListener("change", () => { this.options.preset = preset.value as SchedulePreset; this.invalidate(); });
 		const session = input(settings, "Session minutes", "number", String(this.options.sessionMinutes), (value) => { this.options.sessionMinutes = Number(value); }); session.min = "15"; session.max = "240";
 		const explanation = advanced.createEl("details"); explanation.createEl("summary", { text: "How estimates work" });
-		explanation.createEl("p", { cls: "editorialist-deliveries__intro", text: "Estimates are editable starting points, not measured writing times. Editorialism effort hints guide checklist estimates; batches start at five minutes per suggestion and fifteen per memo, with a ±25% range. Scheduling uses the upper estimate. Work due to an editor is planned to finish your chosen number of days before its deadline, and only uses those days when it would not fit otherwise. Existing commitments stay in place; only eligible sessions from this delivery move when adjusting the schedule." });
+		explanation.createEl("p", { cls: "editorialist-deliveries__intro", text: "Estimates are editable starting points, not measured writing times. Editorialism effort hints guide checklist estimates; passes start at five minutes per suggestion and fifteen per memo, with a ±25% range. Scheduling uses the upper estimate. Work due to an editor is planned to finish your chosen number of days before its deadline, and only uses those days when it would not fit otherwise. Existing commitments stay in place; only eligible sessions from this delivery move when adjusting the schedule." });
 		const existing = new Set(this.plan.entries.map((entry) => sourceKey(entry.source)));
 		const fresh = this.candidates.filter((item) => this.inScope(item) && !item.complete && !item.inactive && !existing.has(sourceKey(item)));
 		const overrides = advanced.createEl("details"); overrides.createEl("summary", { text: `Review ordering & estimates · ${fresh.length} new items` });

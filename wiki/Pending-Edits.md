@@ -1,6 +1,6 @@
 Pending Edits is an Ed side-panel mode. It gathers author notes and Radial Timeline Inquiry follow-ups across the active book, then lets you review them scene by scene.
 
-Use it when the work is already in your manuscript workflow as a pending revision note, not when an outside reviewer has supplied a formatted review batch.
+Use it when the work is already in your manuscript workflow as a pending revision note, not when an outside reviewer has supplied formatted feedback.
 
 <p align="center"><img src="images/panel-pending-edits.png" alt="Pending edits summary with a review-all action and scene-specific revision notes" width="460"></p>
 
@@ -14,8 +14,8 @@ Use it when the work is already in your manuscript workflow as a pending revisio
 
 | Mode | Best for |
 |---|---|
-| **Editor engagement → Schedule** | Scheduling these notes alongside batches and Editorialisms; finishing a session leaves the source note intact. |
-| **Line edits** | Imported review batches with concrete line edits, cuts, moves, condenses, expands, `%%query: question%%` responses, and scene memos. |
+| **Editor engagement → Schedule** | Scheduling these notes alongside passes and Editorialisms; finishing a session leaves the source note intact. |
+| **Line edits** | Imported passes with concrete line edits, cuts, moves, condenses, expands, `%%query: question%%` responses, and scene memos. |
 | **Pending edits** | Your own queued revision notes and Radial Timeline Inquiry follow-ups across the active book. |
 | **Editorialisms** | Manuscript-wide commentary and structural guidance with no line edits. |
 
@@ -28,7 +28,7 @@ Use it when the work is already in your manuscript workflow as a pending revisio
 
 Above the scene list, a grid shows one yellow dot for each pending edit, scene by scene. Hover a dot to read the note; click it to review that scene's pending edits. See [The edit grid](Line-Edits#the-edit-grid).
 
-With [Radial Timeline](Radial-Timeline-Integration) installed, Editorialist uses the active book's scene list and Inquiry metadata. Without Radial Timeline, the traditional review-batch workflow still works, but active-book pending-edits review depends on the Radial Timeline book context.
+With [Radial Timeline](Radial-Timeline-Integration) installed, Editorialist uses the active book's scene list and Inquiry metadata. Without Radial Timeline, importing and reviewing feedback still works, but active-book pending-edits review depends on the Radial Timeline book context.
 
 ## The pending-edits toolbar
 
