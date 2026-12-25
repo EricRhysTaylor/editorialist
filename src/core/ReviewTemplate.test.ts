@@ -15,6 +15,12 @@ function passageSection(out: string): string {
 	return out.slice(out.indexOf("\nPassage:"));
 }
 
+it("explains the available actions for an unmatched passage", () => {
+	expect(buildReviewTemplate()).toContain("Check passage");
+	expect(buildReviewTemplate()).toContain("Apply is unavailable");
+	expect(buildReviewTemplate()).toContain("mark it as rewritten or reject it");
+});
+
 describe("buildReviewTemplate — author queries", () => {
 	it("strips %%query: …%% markers from the passage sent for review", () => {
 		const passage = "She crossed the bridge. %%query: Is this beat too abrupt?%% The lights went out.";
