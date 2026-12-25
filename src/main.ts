@@ -113,6 +113,7 @@ import { openContributorStrengthsModal } from "./ui/ContributorStrengthsModal";
 import { EDITORIALISM_PANEL_VIEW_TYPE, EditorialismPanel } from "./ui/EditorialismPanel";
 import { PENDING_EDITS_PANEL_VIEW_TYPE, PendingEditsPanel } from "./ui/PendingEditsPanel";
 import { AuthorQueryModal } from "./ui/modals/AuthorQueryModal";
+import { studioThreads, wordTurns } from "./core/StudioThreads";
 import { EditorResponseModal } from "./ui/modals/EditorResponseModal";
 import { composeEditorResponse, editorResponseParagraphs, wordAnswers, type EditorResponse, type EditorResponseSceneInput } from "./core/review/EditorResponse";
 import { writeDocx } from "./core/word/DocxWriter";
@@ -829,6 +830,16 @@ export default class EditorialistPlugin extends Plugin {
 			isEditorialismSaved: async (rawText) => this.isEditorialismSavedFromText(rawText),
 			onReadClipboardText: async () => this.batchProcessor.readClipboardText(),
 			onImportBatch: (batch, startReview, afterImport) => this.batchProcessor.importReviewBatch(batch, startReview, afterImport),
+			onLinkWordThreads: async (batchId, conversion) => {
+				const threads = studioThreads(this.app);
+				if (!threads || !scope.sourceFolder) return;
+				const saved = await this.collectBatchScenes(batchId);
+				const rows = wordTurns(batchId, conversion.placements, saved?.scenes ?? []);
+				const count = rows.length ? await threads.receive(scope.sourceFolder, rows) : 0;
+				const total = conversion.placements.filter(p => p.studioReply).length;
+				new Notice(count === total ? `Linked ${count} ${count === 1 ? "reply" : "replies"} in Writing Studio.` :
+					`Linked ${count} of ${total} ${total === 1 ? "reply" : "replies"}. Check unmatched passages in the Editorialist review panel.`);
+			},
 			onKeepWordFile: (batchId, fileName, editor, bytes) => this.keepWordFile(batchId, fileName, editor, bytes),
 			onImportRawToActiveNote: async (rawText, startReview) => {
 				await this.batchProcessor.importReviewBatchToActiveNote(rawText, startReview);
@@ -1457,52 +1468,62 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	/** Local, versioned handoff. Writing Studio remains usable without this plugin. */
-	readonly writingStudioV1 = createStudioBridge({
-		previewWord: file => this.openEditorialistModal(file),
-		refresh: () => this.refreshActiveBookScope(),
-		scope: () => this.getActiveBookScopeInfo(),
-		paths: () => new Set(this.getManuscriptFiles().map(file => file.path)),
-		sceneId: path => this.registry.getSceneIdForNotePath(path),
-		// The import saves the directory; a send that stops before it discards
-		// the contributors this inspection added.
-		// Each undo is saved at once: an earlier save may have written the
-		// tentative contributor, and a restart would otherwise bring it back.
-		inspect: async raw => {
-			try {
-				const { value: batch, discard, keep } = await this.reviewerDirectory.tentatively(() => this.importEngine.inspectBatch(raw));
-				return { batch, keep, discard: async () => { discard(); await this.persistContributorProfilesIfNeeded(); } };
-			} catch (error) {
-				// tentatively() has already undone the inspection's changes.
+	readonly writingStudioV1 = {
+		replyToWord: async (folder: string, batch: string, key: string) => {
+			await this.refreshActiveBookScope();
+			const active = () => folder && this.getActiveBookScopeInfo().sourceFolder?.replace(/\/$/, "") === folder.replace(/\/$/, "");
+			const response = active() ? await this.collectEditorResponse(batch) : null;
+			const items = response?.scenes.flatMap(scene => scene.items).filter(item => item.key === key && item.kind === "comment");
+			if (!active() || !response || items?.length !== 1) throw new Error("Choose the matching book and check the original Word review in Editorialist.");
+			new EditorResponseModal(this.app, this, batch, response, key).open();
+		},
+		...createStudioBridge({
+			previewWord: file => this.openEditorialistModal(file),
+			refresh: () => this.refreshActiveBookScope(),
+			scope: () => this.getActiveBookScopeInfo(),
+			paths: () => new Set(this.getManuscriptFiles().map(file => file.path)),
+			sceneId: path => this.registry.getSceneIdForNotePath(path),
+			// The import saves the directory; a send that stops before it discards
+			// the contributors this inspection added.
+			// Each undo is saved at once: an earlier save may have written the
+			// tentative contributor, and a restart would otherwise bring it back.
+			inspect: async raw => {
+				try {
+					const { value: batch, discard, keep } = await this.reviewerDirectory.tentatively(() => this.importEngine.inspectBatch(raw));
+					return { batch, keep, discard: async () => { discard(); await this.persistContributorProfilesIfNeeded(); } };
+				} catch (error) {
+					// tentatively() has already undone the inspection's changes.
+					await this.persistContributorProfilesIfNeeded();
+					throw error;
+				}
+			},
+			importBatch: (batch, onWritten) => this.batchProcessor.importReviewBatch(batch, false, undefined, onWritten),
+			save: agenda => this.editorialismService.saveEditorialismFile(agenda, async () => false),
+			attribute: async (author, role) => {
+				this.reviewerDirectory.resolveContributor({ rawName: author, rawType: role ?? "author" });
 				await this.persistContributorProfilesIfNeeded();
-				throw error;
-			}
-		},
-		importBatch: (batch, onWritten) => this.batchProcessor.importReviewBatch(batch, false, undefined, onWritten),
-		save: agenda => this.editorialismService.saveEditorialismFile(agenda, async () => false),
-		attribute: async author => {
-			this.reviewerDirectory.resolveContributor({ rawName: author, rawType: "author" });
-			await this.persistContributorProfilesIfNeeded();
-		},
-		redraw: () => this.refreshReviewPanel(),
-		load: path => this.loadEditorialism(path),
-		candidates: () => this.app.vault.getMarkdownFiles().filter(file =>
-			file.path.startsWith("Editorialist/") || this.app.metadataCache.getFileCache(file)?.frontmatter?.type === "editorialism"
-		).map(file => file.path),
-		decision: (path, batch, id) => this.registry.getStudioDecision(path, batch, id),
-		batchStatus: batch => this.getSweepRegistryEntry(batch)?.status,
-		suggestions: async path => {
-			const file = this.app.vault.getAbstractFileByPath(path);
-			if (!(file instanceof TFile)) return [];
-			const text = this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
-			if (!text.includes("BatchId:")) return [];
-			return this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null)).suggestions;
-		},
-		openDirective: (path, line) => this.openEditorialismItem(path, String(line)),
-		openEdit: async (path, id) => {
-			if (!this.isManuscriptTargetPath(path)) throw new Error("Select the matching book in Editorialist.");
-			await this.openReviewSuggestion(path, id, "studio");
-		},
-	});
+			},
+			redraw: () => this.refreshReviewPanel(),
+			load: path => this.loadEditorialism(path),
+			candidates: () => this.app.vault.getMarkdownFiles().filter(file =>
+				file.path.startsWith("Editorialist/") || this.app.metadataCache.getFileCache(file)?.frontmatter?.type === "editorialism"
+			).map(file => file.path),
+			decision: (path, batch, id) => this.registry.getStudioDecision(path, batch, id),
+			batchStatus: batch => this.getSweepRegistryEntry(batch)?.status,
+			suggestions: async path => {
+				const file = this.app.vault.getAbstractFileByPath(path);
+				if (!(file instanceof TFile)) return [];
+				const text = this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
+				if (!text.includes("BatchId:")) return [];
+				return this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null)).suggestions;
+			},
+			openDirective: (path, line) => this.openEditorialismItem(path, String(line)),
+			openEdit: async (path, id) => {
+				if (!this.isManuscriptTargetPath(path)) throw new Error("Select the matching book in Editorialist.");
+				await this.openReviewSuggestion(path, id, "studio");
+			},
+		}),
+	};
 
 	// True when the editorialism in pasted text is already saved and unchanged,
 	// so the launcher can show that part of a two-part paste as done.

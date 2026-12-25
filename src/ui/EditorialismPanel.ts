@@ -1,3 +1,4 @@
+import { threadButton } from "./StudioThreadButton";
 import { t } from "../i18n";
 import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { bindMenuAction } from "./util/bindMenuAction";
@@ -540,6 +541,7 @@ export class EditorialismPanel extends ItemView {
 			chip.createSpan({ text: tag });
 		}
 
+		if (item.studioId) threadButton(chips, this.plugin, item.studioId);
 		this.renderAnchors(main, editorialism, item);
 	}
 

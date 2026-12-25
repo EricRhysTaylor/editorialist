@@ -56,6 +56,9 @@ export interface WordConversion {
 // cut with its tracked changes and the editor's comments on them, or a
 // comment imported as a memo, whose original is the memo's text.
 export interface WordPlacement {
+	// Full range for local matching. The printed memo and preview use an excerpt.
+	studioPassage?: string;
+	studioParentText?: string;
 	studioReply?: { prompt: string; reply: string; passage: string };
 	operation: "edit" | "cut" | "memo";
 	// The scene heading it sits under, when the document has them.
@@ -374,10 +377,13 @@ export function convertWordTrackedChanges(document: WordDocument, options: { aut
 		}
 		const quote = general ? "" : (commentQuote.get(anchor) ?? "").replace(/\s+/g, " ").trim();
 		const prompt = parent && document.comments.get(parent)?.text;
+		const previous = prompt && comment.parentId && comment.parentId !== parent ? document.comments.get(comment.parentId)?.text : undefined;
 		const message = prompt ? `${prompt} — Reply: ${comment.text}` : comment.text;
 		const body = quote ? `On “${truncate(quote, QUOTE_LENGTH)}”: ${message}` : message;
 		blocks.push(["=== MEMO ===", ...(scene ? [`SceneId: ${scene}`] : []), `Body: ${body}`].join("\n"));
 		placements.push({ operation: "memo", sceneId: scene, original: body, revised: "", commentIds: [id], changes: [],
+			...(previous ? { studioParentText: previous } : {}),
+			...(prompt && quote.length > QUOTE_LENGTH ? { studioPassage: quote } : {}),
 			...(prompt ? { studioReply: { prompt, reply: comment.text, passage: truncate(quote, QUOTE_LENGTH) } } : {}),
 		});
 		memos++;
