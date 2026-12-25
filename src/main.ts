@@ -2241,6 +2241,7 @@ export default class EditorialistPlugin extends Plugin {
 				],
 			});
 			if (choice !== "end" || !(await this.confirmClearingAnsweredPass(selected.map((entry) => entry.batchId)))) return;
+			await this.recordEditDecisions();
 			if (selected.some((entry) => JSON.stringify(entry.importedNotePaths) !== JSON.stringify(this.getSweepRegistryEntry(entry.batchId)?.importedNotePaths))) {
 				throw new Error("The selected scenes changed. Choose Clear feedback from scenes again.");
 			}
@@ -2314,6 +2315,14 @@ export default class EditorialistPlugin extends Plugin {
 			.map((entry) => entry.batchId);
 	}
 
+	// The book's record of edits learns each edit's decision when its grid is
+	// gathered, and no grid is on screen during a review. So every action that
+	// takes feedback out of a scene gathers first; without that, an edit decided
+	// in the review just open would stay "to do" once its block is gone.
+	private async recordEditDecisions(): Promise<void> {
+		await this.collectEditMatrix();
+	}
+
 	// Every clean-up confirms here. The notes are read before the question and
 	// again right after the last answer. If what would be cleaned has changed, it
 	// asks again. Null when the author chose to keep the feedback.
@@ -2330,6 +2339,7 @@ export default class EditorialistPlugin extends Plugin {
 		let plan = await readPlan();
 		for (;;) {
 			if (!(await ask(plan.items))) return null;
+			await this.recordEditDecisions();
 			const current = await readPlan();
 			if (current.key === plan.key) return current.items;
 			plan = current;

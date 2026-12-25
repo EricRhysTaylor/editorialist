@@ -104,6 +104,14 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 			confirmPassCleanup: (...args: Parameters<ReviewBatchProcessorHost["confirmPassCleanup"]>) => plugin["confirmPassCleanup"](...args),
 		} as unknown as ReviewBatchProcessorHost),
 	});
+	// Whether every scene still held its feedback each time the book's record of edits was gathered.
+	const gatheredWithFeedback: boolean[] = [];
+	Object.assign(plugin, {
+		collectEditMatrix: async () => {
+			gatheredWithFeedback.push([...texts.values()].every((text) => noteContainsReviewBlock(text)));
+			return { scenes: [], startedAt: 0, rounds: [] };
+		},
+	});
 	const dialogs: EditorialistChoiceModalOptions<string>[] = [];
 	vi.mocked(openEditorialistChoiceModal).mockImplementation(async (_app, options) => {
 		dialogs.push(options);
@@ -119,6 +127,7 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 		untouched: [...texts.values()].every((text) => noteContainsReviewBlock(text)),
 		stillHeld: [...texts].filter(([, text]) => noteContainsReviewBlock(text)).map(([path]) => path),
 		response: () => plugin.collectEditorResponse("pass-1"),
+		gatheredWithFeedback,
 	};
 }
 
@@ -170,6 +179,21 @@ describe.each(EVERY_COMMAND)("%s", (command) => {
 		const { warnings, cleared } = await run(command, [pass]);
 		expect(warnings).toEqual([]);
 		expect(cleared).toBe(true);
+	});
+
+	// The record of edits keeps an edit's last gathered decision once its block is
+	// gone, and nothing gathers during a review. Without this an edit accepted in
+	// the review just open stays "to do" on the Line edits strip.
+	it("gathers the edits' decisions after the last answer, while the feedback is still in the scenes", async () => {
+		const { cleared, gatheredWithFeedback } = await run(command, [{ reviewer: EDITOR }], { [WARNING]: "clear" });
+		expect(cleared).toBe(true);
+		expect(gatheredWithFeedback).toEqual([true]);
+	});
+
+	it("does not gather when the author keeps the feedback", async () => {
+		const { untouched, gatheredWithFeedback } = await run(command, [{ reviewer: EDITOR }], { [WARNING]: "cancel" });
+		expect(untouched).toBe(true);
+		expect(gatheredWithFeedback).toEqual([]);
 	});
 
 	it("does not warn about an editor's pass that is not finished", async () => {
