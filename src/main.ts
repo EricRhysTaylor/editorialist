@@ -4089,6 +4089,13 @@ export default class EditorialistPlugin extends Plugin {
 			return confirm();
 		});
 		if (!notePaths) return null;
+		// The edit grid was gathered for the active manuscript only. Never
+		// strip another book's evidence before its decisions are recorded.
+		const active = new Set(this.getSceneReviewRecords({ activeBookOnly: true }).map(record => record.notePath));
+		if (notePaths.some(path => !active.has(path))) {
+			new Notice("Nothing was cleared. Choose the active book in Settings and clean one book at a time.");
+			return null;
+		}
 		let removedCount = 0;
 		let skippedUnfencedCount = 0;
 		for (const notePath of notePaths) {

@@ -62,12 +62,13 @@ export class MatchEngine {
 	}
 
 	private resolveEditSuggestion(noteText: string, suggestion: EditSuggestion): EditSuggestion {
-		// Before import, an acceptance is only known for this session. On
-		// restart don't offer a second automatic insertion of the same paragraph.
-		if (!suggestion.source.batchId && suggestion.status !== "accepted") {
+		const rewritten = this.rewriteForAnchorDirective(noteText, suggestion);
+		// A restart can lose the acceptance of a pasted block. Even after
+		// import, avoid automatically inserting the same passage twice.
+		if (suggestion.status !== "accepted") {
 			const { original, revised } = suggestion.payload;
 			const body = anchorEditBody(original, revised);
-			if (body && noteText.split(/\n\s*\n/).some(line => line.trim() === body)) {
+			if (body && additionPresent(noteText, body, revised, suggestion.source.batchId ? rewritten?.payload.revised : undefined)) {
 				return {
 					...suggestion,
 					status: this.preserveTerminalStatus(suggestion.status, "unresolved"),
@@ -75,7 +76,6 @@ export class MatchEngine {
 				};
 			}
 		}
-		const rewritten = this.rewriteForAnchorDirective(noteText, suggestion);
 		const effective = rewritten ?? suggestion;
 
 		if (effective.payload.original === effective.payload.revised) {
@@ -628,4 +628,17 @@ export class MatchEngine {
 	normalizeText(value: string): string {
 		return normalizeMatchText(value);
 	}
+}
+
+// A repeated sentence elsewhere in an imported scene can be deliberate.
+// Check the entire passage at its destination. Without a pass, be conservative
+// because the author may have continued writing after the original insertion.
+function additionPresent(note: string, body: string, revised: string, anchored: string | undefined): boolean {
+	const paragraphs = (text: string) => text.replace(/\r\n/g, "\n").split(/\n\s*\n/).map(line => line.trim()).filter(Boolean).join("\n\n");
+	const scene = "\n\n" + paragraphs(note) + "\n\n";
+	const passage = "\n\n" + paragraphs(body) + "\n\n";
+	if (!anchored) return scene.includes(passage);
+	if (/^\s*\(\s*append\s*\)/i.test(revised)) return scene.endsWith(passage);
+	if (/^\s*\(\s*prepend\s*\)/i.test(revised)) return scene.startsWith(passage);
+	return scene.includes("\n\n" + paragraphs(anchored) + "\n\n");
 }

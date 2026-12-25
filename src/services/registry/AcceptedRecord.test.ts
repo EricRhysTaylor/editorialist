@@ -769,14 +769,19 @@ describe("an accepted suggestion after a restart", () => {
 			}
 		});
 
-		it.each(["append", "prepend", "insert after rain", "insert before left"])("guards a repeated %s after restart before import", async directive => {
-			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added(directive))}` };
-			const run = start(note);
-			await run.machine.applySuggestionById(run.first().id);
-			expect(run.first().status).toBe("accepted");
-			const restarted = start(note, run.save());
-			expect(restarted.first().status).not.toBe("pending");
-			expect(note.text.split("```")[0]!.match(/The door closed\./g)).toHaveLength(1);
+		it.each(["append", "prepend", "insert after rain", "insert before left"])("guards a repeated %s after restart and import", async directive => {
+			for (const body of ["The door closed.", "The door closed.\n\nHe was gone."]) {
+				const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added(directive, body))}` };
+				const run = start(note);
+				await run.machine.applySuggestionById(run.first().id);
+				expect(run.first().status).toBe("accepted");
+				const restarted = start(note, run.save());
+				expect(restarted.first().status).not.toBe("pending");
+				await formalize(note, restarted);
+				expect(note.text).toContain("BatchId: b7");
+				expect(start(note, restarted.save()).first().status).not.toBe("pending");
+				expect(note.text.split("```")[0]!.match(/The door closed\./g)).toHaveLength(1);
+			}
 		});
 
 		it("does not offer added text a second time once it is formalized", async () => {
@@ -1130,9 +1135,20 @@ describe("an accepted suggestion after a restart", () => {
 		expect(target?.startOffset).toBe(note.text.lastIndexOf(wording));
 	});
 
+	it("prevents a duplicate at the end but still locates an earlier release's accepted repeat", async () => {
+		const end = "The door closed.";
+		const note = { text: `The rain fell.\n\n${end}\n\n${block(added("append"))}` };
+		const run = start(note);
+		expect(run.first().status).toBe("unresolved");
+		const before = note.text;
+		write(note, prose => `${prose}\n\n${end}`);
+		await run.service.persistReviewDecision(PATH, run.first(), "accepted", { sessionId: "b1", change: { before, after: note.text } });
+		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
+		expect(target?.startOffset).toBe(note.text.indexOf(end + "\n\n" + end) + end.length + 2);
+	});
+
 	it.each([
 		["added at the end", "The door closed.\n\nThe rain fell.\n\nShe left.", added("append"), "She left.\n\nThe door closed."],
-		["added after the same words", "The rain fell.\n\nThe door closed.", added("append"), "The door closed.\n\nThe door closed."],
 		["put in place of others", "She smiled. The rain fell. She grinned widely.", EDIT, "The rain fell. She smiled."],
 	])("points at its own wording when the same words stand earlier: %s", async (_name, prose, entry, end) => {
 		const { note, run } = await acceptFirst(prose, entry);
