@@ -6,9 +6,9 @@ On Obsidian 1.13 or later, the search box in Obsidian's settings finds Editorial
 
 ## Core tab
 
-**Core · Editorial review** — the dashboard for the active book's revision state.
+**Core** — the dashboard for the active book's revision state. Its header names the book and links to the **Core guide**.
 
-<p align="center"><img src="images/settings-core.png" alt="Core settings tab: the overview and the progress of the current revision pass" width="620"></p>
+<p align="center"><img src="images/settings-core.png" alt="Core settings tab: the book name with the Core guide link, and the progress of the current revision pass" width="620"></p>
 
 ### Radial Timeline card
 

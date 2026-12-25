@@ -230,7 +230,7 @@ Paste the reply into the review launcher: when it contains an editorialism file,
 
 ## Importing feedback
 
-<p align="center"><img src="images/panel-import.png" alt="The review launcher: Your editor's Word file with Choose Word file first, then Or work with an AI with two numbered steps, Send your scenes out and Bring the notes back" width="560"></p>
+<p align="center"><img src="images/panel-import.png" alt="The review launcher: Your editor's Word file with Choose Word file first, then Or work with an AI with two numbered steps: Send your scenes out, with the scene choice and Prepare for AI, and Bring the notes back, with Paste AI feedback" width="560"></p>
 
 Run **Open review launcher** (command palette). The launcher modal:
 

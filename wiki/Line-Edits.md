@@ -4,7 +4,7 @@ The Line edits mode is traditional Editorialist: scene-level passes with line ed
 
 ## Idle state
 
-<p align="center"><img src="images/panel-review.png" alt="Line edits view with the manuscript target, the next scene in the pass, the other scenes with pending changes, and the reviewed scene ready to clean" width="460"></p>
+<p align="center"><img src="images/panel-review.png" alt="Line edits view with the manuscript target, the next scene in the pass, the edit grid, the other scenes with pending changes, and the reviewed scene ready to clean" width="460"></p>
 
 Between sessions the panel shows:
 
