@@ -42,6 +42,6 @@ Each item in the queue gets its own toolbar in the editor, titled **Pending edit
 | **Next (leave item in pending edits)** | Moves to the next item without resolving this one — it stays in the queue for later |
 | **Complete and remove from pending edits** | Marks this item resolved and removes it from the queue |
 | **Copy to cut file** | Copies the current Cut or Condense passage or selected text to the scene's [cut file](Settings-Reference#configuration-tab) |
-| **Open cut file for this scene** (Shift + click Backup) | Opens the scene's cut file instead of archiving to it |
+| **Open cut file for this scene** (Shift + click Copy to cut file) | Opens the scene's cut file instead of archiving to it |
 
 The distinction between **Next** and **Complete** matters: **Next** is a pass-through that keeps the item queued for a later pass, while **Complete** is the only action that resolves the item and removes it from the pending-edits queue.

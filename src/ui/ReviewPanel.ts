@@ -1,3 +1,4 @@
+import { anchorEditBody } from "../core/AnchorDirective";
 import { t } from "../i18n";
 import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { formatRelativeTime } from "../core/RelativeTime";
@@ -72,6 +73,15 @@ import {
 	renderWorkflowsDisclosure,
 	type IdleSectionsHost,
 } from "./panels/ReviewPanelIdleSections";
+
+/** Keep the panel and the manuscript bar in sync, including edits whose
+ * anchor directive was resolved to an entire paragraph by the matcher. */
+export function lineEditOperationLabel(suggestion: ReviewSuggestion): string {
+	const op = suggestion.operation;
+	if (op !== "edit") return op.charAt(0).toUpperCase() + op.slice(1);
+	const [original, revised] = suggestion.parsedParts ?? [];
+	return original && revised && anchorEditBody(original, revised) ? "Insert" : "Replace";
+}
 
 export const REVIEW_PANEL_VIEW_TYPE = "editorialist-review-panel";
 
@@ -1737,7 +1747,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		const card = parent.createDiv({
 			cls: `editorialist-suggestion editorialist-suggestion--${statusName}${selected ? " is-selected" : ""}${panelPrimary ? " is-panel-primary" : ""}${isCollapsed ? " is-collapsed" : ""}`,
 		});
-		const operation = suggestion.operation === "edit" ? "Replace" : this.toSentenceCase(suggestion.operation);
+		const operation = lineEditOperationLabel(suggestion);
 		const status = this.getStatusLabel(suggestion);
 		const select = () => void this.plugin.reviewActions.selectSuggestion(suggestion.id);
 		if (isCollapsed) {
@@ -1747,7 +1757,8 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			});
 			const preview = this.getCollapsedPreview(suggestion);
 			setAccessibleLabel(row, `${operation}, ${status}. ${preview}`);
-			setIcon(row.createSpan({ cls: "editorialist-suggestion__label-icon" }), this.getOperationIcon(suggestion));
+			const manual = suggestion.executionMode === "advisory" && suggestion.status === "pending";
+			setIcon(row.createSpan({ cls: "editorialist-suggestion__label-icon" }), manual ? "pencil" : this.getOperationIcon(suggestion));
 			row.createSpan({ cls: "editorialist-suggestion__status", text: status === "Pending" ? operation : status });
 			row.createSpan({ cls: "editorialist-suggestion__summary-preview", text: preview });
 			this.bindImmediateAction(row, select);
@@ -1917,10 +1928,14 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		const footer = parent.createDiv({ cls: "editorialist-suggestion__footer" });
 		const hasReviewerMenu = this.needsReviewerMenu(suggestion);
 		if (hasReviewerMenu) {
-			this.renderControlButton(footer, this.getSourceLabel(suggestion), () => this.toggleReviewerMenu(suggestion), {
+			const open = this.reviewerMenuSuggestionId === suggestion.id;
+			const reviewer = this.renderControlButton(footer, this.getSourceLabel(suggestion), () => this.toggleReviewerMenu(suggestion), {
 				icon: "user",
-				trailingIcon: this.reviewerMenuSuggestionId === suggestion.id ? "chevron-up" : "chevron-down",
-			}).addClass("editorialist-suggestion__control--source");
+				active: open,
+				trailingIcon: open ? "chevron-up" : "chevron-down",
+			});
+			reviewer.addClass("editorialist-suggestion__control--source");
+			reviewer.setAttribute("aria-expanded", String(open));
 		} else {
 			footer.createSpan({ cls: "editorialist-suggestion__contributor", text: this.getSourceLabel(suggestion) });
 		}
@@ -2144,20 +2159,25 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 	}
 
 	private getSuggestionReason(suggestion: ReviewSuggestion): string {
-		if (this.isImplicitlyAcceptedSuggestion(suggestion) && getSuggestionPrimaryTarget(suggestion)?.matchType !== "already_applied") {
-			return "Passage not found. This cut is counted as complete.";
+		const target = getSuggestionPrimaryTarget(suggestion);
+		if (this.isImplicitlyAcceptedSuggestion(suggestion)) {
+			if (target?.matchType === "already_applied") return "Already reflected in the manuscript.";
+			return [target?.reason, "This cut is counted as complete."].filter(Boolean).join(" ");
 		}
 		if (this.isOtherTextSuggestion(suggestion) && !isMoveSuggestion(suggestion)) {
-			return "Passage not found. Check the original wording before deciding.";
+			return target?.reason ?? "Passage not found. Check the original wording before deciding.";
 		}
-		if (suggestion.executionMode === "advisory" && suggestion.status === "pending" && getSuggestionPrimaryTarget(suggestion)?.matchType === "exact") {
-			return "Edit the passage yourself, then mark it as rewritten or reject the suggestion.";
+		// An applicable match may still be tolerant, carry emphasis, or insert
+		// beside an anchor. Keep the matcher's explanation with the action.
+		const explain = (action: string): string => [target?.reason, action].filter(Boolean).join(" ");
+		if (suggestion.executionMode === "advisory" && suggestion.status === "pending" && target?.matchType === "exact") {
+			return explain("Edit the passage yourself, then mark it as rewritten or reject the suggestion.");
 		}
 		if (this.plugin.getSelectedSuggestionId() === suggestion.id && this.plugin.canAcceptSuggestion(suggestion.id)) {
 			switch (suggestion.operation) {
 				case "move": return "Both passages matched. Use Apply in the editor bar to move the text.";
-				case "cut": return "Apply removes this passage. Copy to cut file saves it without cutting.";
-				default: return "Exact match. Use Apply in the editor bar to replace the original.";
+				case "cut": return explain("Apply removes this passage. Copy to cut file saves it without cutting.");
+				default: return explain("Use Apply in the editor bar.");
 			}
 		}
 		return getOperationSuggestionReason(suggestion);
@@ -2387,7 +2407,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			// have been handled"). The implicit case gets the "Already X" framing
 			// the author asked for; the explicit case keeps the active verb.
 			if (this.isImplicitlyAcceptedSuggestion(suggestion)) {
-				if (getSuggestionPrimaryTarget(suggestion)?.matchType !== "already_applied") return "Passage not found";
+				if (getSuggestionPrimaryTarget(suggestion)?.matchType !== "already_applied") return "Check cut";
 				switch (suggestion.operation) {
 					case "edit":
 						return "Already revised";
@@ -2424,7 +2444,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		}
 
 		if (this.isOtherTextSuggestion(suggestion)) {
-			return suggestion.operation === "move" ? "Source missing" : "Passage not found";
+			return suggestion.operation === "move" ? "Check move" : "Check passage";
 		}
 
 		// An advisory suggestion carries guidance, not replacement prose, so
@@ -2464,10 +2484,6 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 
 		const target = suggestion.location.primary ?? suggestion.location.target;
 		return target?.matchType === "none";
-	}
-
-	private toSentenceCase(value: string): string {
-		return value.charAt(0).toUpperCase() + value.slice(1);
 	}
 
 	private getOperationIcon(suggestion: ReviewSuggestion): string {

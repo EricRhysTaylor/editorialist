@@ -89,13 +89,13 @@ When the same fix appears in a later scene of the same import, such as *grey →
 
 ### Advisory suggestions
 
-**Condense** and **Expand** sometimes arrive as direction rather than replacement prose — there is nothing for Editorialist to write, so the card is labeled **Advisory** instead of Pending, and you resolve it by rewriting the passage yourself and clicking **Mark as rewritten**, or by rejecting it.
+**Condense** and **Expand** sometimes provide guidance without replacement prose. The panel labels these suggestions **Manual edit**. Rewrite the passage yourself and choose **Mark as rewritten**, or reject the suggestion.
 
 
 ### Navigation and filters
 
 - **Previous / next** moves through suggestions; the pass hands off to the next scene when the current one is resolved.
-- **Jump to** — each suggestion card has a jump menu: jump to the suggested text in the editor, to its source review block, or (for a move) to the destination anchor.
+- **Go to** opens the available links to **Passage**, **Review note** and, for a move, **Destination**. The **Jump** button beside the destination also takes you there without moving any text.
 - **Contributor filter** — appears only when a session contains suggestions from **more than one contributor**. A dropdown limits the view to one contributor, and a star button shows only [starred contributors](Settings-Reference#contributors-tab). With a single-reviewer pass the row stays hidden.
 - **Collapse controls** — fold away processed suggestions, pending edits, and comments to reduce noise.
 

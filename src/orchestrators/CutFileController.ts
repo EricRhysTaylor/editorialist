@@ -159,7 +159,7 @@ export class CutFileController {
 		const cutFilePath = this.cutArchive.resolveCutFilePathForScene(sceneFile);
 		const cutFile = this.host.app.vault.getAbstractFileByPath(cutFilePath);
 		if (!(cutFile instanceof TFile)) {
-			new Notice("No cut file for this scene yet. Back up a selection to create one.");
+			new Notice("No cut file for this scene yet. Copy a selection to create one.");
 			return;
 		}
 
@@ -283,7 +283,7 @@ export class CutFileController {
 	// while the same toolbar stays mounted.
 	describeCutCopy(): string {
 		const passage = this.resolveCutBackupSource(true);
-		if (!passage) return "Select text or choose a cut or condense suggestion to copy to the cut file.";
+		if (!passage) return "Select text or choose a cut or condense suggestion. Shift-click opens the cut file.";
 		const source = passage.source === "selection" ? "Selected text" : passage.savedWording ? "Saved passage" : "Original passage";
 		const preview = passage.text.trim().slice(0, 85).replace(/\s+/g, " ");
 		return `${source} · “${preview}${passage.text.trim().length > 85 ? "…" : ""}”\nManuscript unchanged. Shift-click opens the cut file.`;

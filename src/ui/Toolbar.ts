@@ -435,7 +435,8 @@ export function createReviewToolbarElement(
 	});
 
 	const actions = toolbar.createDiv({ cls: "editorialist-toolbar__actions" });
-	const applyOperationLabel = state.operationLabel.toLowerCase();
+	const applyOperationLabel = state.operationLabel === "REPLACE" ? "replacement"
+		: state.operationLabel === "INSERT" ? "insertion" : state.operationLabel.toLowerCase();
 	buildButton(actions, tracker, t("toolbar.previous"), "arrow-left", () => {
 		void plugin.reviewActions.selectPreviousSuggestion();
 	}, !state.canPrevious);

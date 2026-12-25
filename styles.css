@@ -3040,6 +3040,7 @@ button.editorialist-panel__review-state-sort:focus-visible {
 	color: var(--text-muted);
 }
 
+.editorialist-suggestion--unresolved .editorialist-suggestion__status,
 .editorialist-suggestion__reason--alert {
 	color: color-mix(in srgb, var(--color-orange) 76%, var(--text-normal));
 }

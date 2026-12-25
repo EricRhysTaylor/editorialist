@@ -193,6 +193,37 @@ describe("individual line edits", () => {
 		expect(panel.contentEl.querySelector(".editorialist-reviewer-picker")).toBeNull();
 	});
 
+	it.each([
+		"Match found once differences in quotes, dashes, spacing or italics were set aside.",
+		"Your italics and bold stay in place when you apply.",
+		"Anchored via (append) directive at scene end.",
+	])("preserves the matcher explanation for an applicable edit – %s", async (reason) => {
+		const edit = copyEdit("s1", 0, "She paused.", "She waited.");
+		edit.location.primary = { text: "She paused.", matchType: "exact", reason };
+		const { panel, plugin } = mount({ notePath: SCENE_8, hasReviewBlock: true, parsedAt: 0, memos: [], suggestions: [edit] }, "s1");
+		plugin.canAcceptSuggestion = () => true;
+		await panel.onOpen();
+		expect(panel.contentEl.textContent).toContain(reason);
+		expect(panel.contentEl.textContent).toContain("Use Apply");
+		expect(panel.contentEl.textContent).not.toContain("replace the original");
+	});
+
+	it("labels a resolved append as an insertion", async () => {
+		const edit = copyEdit("s1", 0, "She paused.", "She paused.\n\nHe left.");
+		edit.parsedParts = ["(end)", "(append) He left."];
+		const { root } = await render(edit);
+		expect(root.querySelector(".editorialist-suggestion__meta strong")?.textContent).toBe("Insert");
+	});
+
+	it("explains a failed check when the quotation is present", async () => {
+		const edit = copyEdit("s1", 0, "She paused.", "She paused.");
+		const reason = "Original and revised text are identical. Check this suggestion.";
+		edit.location.primary = { text: "She paused.", matchType: "none", reason };
+		const { root } = await render(edit);
+		expect(root.textContent).toContain(reason);
+		expect(root.textContent).not.toContain("Passage not found");
+	});
+
 	it("distinguishes a missing quotation from evidence of a prior revision", async () => {
 		const edit = copyEdit("s1", 0, "She paused.", "She waited.");
 		edit.location.primary = { text: "She paused.", matchType: "none" };
