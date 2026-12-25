@@ -887,6 +887,58 @@ describe("an accepted suggestion after a restart", () => {
 			expect(after(before)).toEqual(["pending", "pending"]);
 		});
 
+		// The second edit only takes a mark away, and the first stands right against it on the other side.
+		// So nothing is saved of the text before it.
+		it("opens a cut-down start again when its mark is put back right after another accepted edit", async () => {
+			const note = { text: `She ran?! The end.\n\n${block(`${edit("She ran?!", "She walked?!")}\n\n${edit("?!", "!")}`)}` };
+			const before = note.text;
+			const run = start(note);
+			await inTurn(run);
+			const applied = note.text;
+			expect(applied.startsWith("She walked! The end.\n")).toBe(true);
+			const saved = run.save();
+			const after = (text: string) => { note.text = text; return statuses(start(note, saved)); };
+			expect(after(applied)).toEqual(["accepted", "accepted"]);
+			expect(after(applied.replace("walked!", "walked?!"))).toEqual(["accepted", "pending"]);
+			// The first is open again. Its own words are not all there to find: the cut still stands.
+			expect(after(applied.replace("walked!", "ran!"))).toEqual(["unresolved", "accepted"]);
+			expect(after(before)).toEqual(["pending", "pending"]);
+		});
+
+		// The second edit only adds words, right before the mark the first one changed. Nothing of the
+		// note stands between the two. What is saved of the added words then reaches into the other edit.
+		describe("words added right before another accepted edit", () => {
+			const accepted = async (accept: (run: ReturnType<typeof start>) => Promise<unknown>) => {
+				const note = { text: `She ran. The end.\n\n${block(`${edit(". The end", "! The end")}\n\n${edit("She ran", "She ran fast")}`)}` };
+				const before = note.text;
+				const run = start(note);
+				await accept(run);
+				const applied = note.text;
+				expect(applied.startsWith("She ran fast! The end.\n")).toBe(true);
+				const saved = run.save();
+				return { before, applied, after: (text: string) => { note.text = text; return statuses(start(note, saved)); } };
+			};
+
+			// With both put back in this order, the added words stay accepted: a known limit.
+			it("open again when they alone are taken out, accepted after that edit", async () => {
+				const { applied, after } = await accepted(inTurn);
+				expect(after(applied)).toEqual(["accepted", "accepted"]);
+				expect(after(applied.replace("ran fast!", "ran!"))).toEqual(["accepted", "pending"]);
+				expect(after(applied.replace("fast!", "fast."))).toEqual(["pending", "accepted"]);
+				// Rewritten, not taken out.
+				expect(after(applied.replace("ran fast!", "ran quick!"))).toEqual(["accepted", "accepted"]);
+			});
+
+			// Taken out alone in this order, the added words stay accepted: a known limit.
+			it("open again with that edit when the scene is put back, accepted before it", async () => {
+				const { before, applied, after } = await accepted(lastFirst);
+				expect(after(applied)).toEqual(["accepted", "accepted"]);
+				expect(after(applied.replace("fast!", "fast."))).toEqual(["pending", "accepted"]);
+				expect(after(before)).toEqual(["pending", "pending"]);
+				expect(after(applied.replace("ran fast!", "ran quick!"))).toEqual(["accepted", "accepted"]);
+			});
+		});
+
 		// One edit is in a block an AI wrote, the other in a pass. The first is recorded again when its block is formalized.
 		it.each([
 			["the raw edit first", (run: ReturnType<typeof start>) => lastFirst(run)],
@@ -952,6 +1004,7 @@ describe("an accepted suggestion after a restart", () => {
 		["new figures that end the same as the old", "It was 2025 then.", edit("25", "20"), 9, "20"],
 		["a cut-down start right after the same figures", "It was 209920 then.", edit("9920", "20"), 9, "20"],
 		["a cut-down start right after the same words", "No, no, oh no, she said.", edit("oh no,", "no,"), 8, "no,"],
+		["a cut-down start that opens like what is left", "It was 202520 then.", edit("2520", "20"), 9, "20"],
 	])("shows its own place after a restart: %s", async (_name, prose, entry, at, wording) => {
 		const { note, run } = await acceptFirst(prose, entry);
 		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
