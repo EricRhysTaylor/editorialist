@@ -57,13 +57,27 @@ function looksReversed(first: string, between: string, second: string): boolean 
 	return between.trim() === between && ((!first && !second) || (/\s$/.test(first) && /^\s/.test(second)));
 }
 
+// What stands for other text when it is read, with what it reads as. Math, and code with a number in it,
+// can always be an amount.
+const READ_AS: ((text: string) => string)[] = [
+	(text) => text.replace(/<!--[^]*?-->/g, ""),
+	(text) => text.replace(/!\[\[[^[\]\n]*\]\]|!\[[^[\]\n]*\]\([^()\n]*\)|\[\^[^[\]\n]*\]/g, ""), // an embed, a picture, a footnote's number
+	(text) => text.replace(new RegExp(LITERAL[1]!, "g"), (code) => /\p{N}/u.test(code) ? "1" : "x"),
+	(text) => text.replace(new RegExp(LITERAL.slice(2, 4).join("|"), "g"), "1"),
+	(text) => text.replace(/\[\[(?:[^[\]\n]*\|)?([^[\]|\n]*)\]\]/g, "$1"),
+	(text) => text.replace(/\[([^[\]\n]*)\](?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^[\]\n]*\])/g, "$1"),
+	(text) => text.replace(new RegExp(LITERAL[6]!, "gi"), ""),
+	(text) => text.replace(/&(?:[a-z]\w*|#\d+|#x[\da-f]+);/gi, " "),
+];
 /**
- * A number, and what can stand between it and a percent sign. The signs of two percentages can pair with
- * the marks of a comment between them, so a mark that opens after a number and a later one that closes
- * after a number are never sure.
+ * Whether text reads as ending in a number, with nothing but spaces and marks after it, and no pause. The
+ * signs of two percentages can pair with the marks of a comment between them, so a mark that opens after a
+ * number and a later one that closes after a number are never sure.
  */
-const NUMBER_BEFORE = /\p{N}(?:[^\S\n]|[*_~=+)\]"'”’\p{Cf}]|&(?:[a-z]\w*|#\d+|#x[\da-f]+);|<\/?[a-z][^<>\n]*>)*$/iu;
-const endsInNumber = (text: string): boolean => NUMBER_BEFORE.test(text.slice(-200));
+function endsInNumber(text: string): boolean {
+	const line = text.slice(-1000).split("\n").pop()!;
+	return /\p{N}[^\p{L}\p{N}.,;:!?…\p{Pd}]*$/u.test(READ_AS.reduce((read, change) => change(read), line));
+}
 /** Whether a comment is a paragraph of its own, which is read right whatever came before it. */
 function isAlone(text: string, item: Removed): boolean {
 	return /(?:^|\n[ \t]*\n)[ \t]*$/.test(text.slice(Math.max(0, item.start - 200), item.start)) && /^[ \t]*(?:\n|$)/.test(text.slice(item.end, item.end + 200));
@@ -106,7 +120,13 @@ function commentsAreCertain(text: string, removed: Removed[]): boolean {
 	};
 	let previous = -1;
 	let percentage = false;
+	// The line up to a comment, without the comments in it.
+	let line = "";
+	let end = 0;
 	for (const [index, item] of removed.entries()) {
+		line = (line + text.slice(end, item.start)).slice(-1000);
+		end = item.end;
+		if (item.mark === "block") line = "";
 		const literalEnd = item.mark === "block" ? 0 : item.start < from ? from : literalOutside(from, item.start);
 		if (literalEnd && item.mark === "%%") return false;
 		// An HTML comment that only starts in literal text has no end of its own.
@@ -118,7 +138,7 @@ function commentsAreCertain(text: string, removed: Removed[]): boolean {
 		// "100%% sure" and "and 50%%" are percentages. "ch 12%%" can end a comment.
 		if (/\d/.test(text.charAt(item.start - 1)) || (/\d$/.test(content) && /^[^\p{L}\p{N}]/u.test(content))) return false;
 		if (isAlone(text, item)) percentage = false;
-		percentage ||= endsInNumber(text.slice(Math.max(0, item.start - 200), item.start));
+		percentage ||= endsInNumber(line);
 		if (percentage && endsInNumber(content)) return false;
 		if (content.lastIndexOf("<!--") > content.lastIndexOf("-->")) return false;
 		if (literalInside(item.start + 2, item.end - 2)) return false;

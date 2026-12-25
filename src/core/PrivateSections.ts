@@ -32,6 +32,7 @@ const FIRST_FIELD = new RegExp(`^${FIELD}${NAME_END}`, "iu");
 // After a mark that a sentence does not put before a word like "why".
 const SET_OFF_FIELD = new RegExp(String.raw`[^\p{L}\s,.!?'"‘’“”]\s*${FIELD}${NAME_END}`, "iu");
 const LAST_FIELD = new RegExp(String.raw`(?<!\p{L})${FIELD}[^\p{L}]*$`, "iu");
+const QUOTED_FIELD = new RegExp(String.raw`["“‘']\s*${FIELD}\s*["”’'][^\p{L}]*$`, "iu");
 const SENTENCE_MARK = /[\p{L},'"‘’“”]$/u;
 // A number, a time or a range, with the words that lead to it: "at 4:12", "line 4", "4:12-4:20".
 const REFERENCE = /(?:\b(?:at|from|in|on|to|lines?|pages?|pp?|para(?:graph)?|ch(?:apter)?)\b\.?\s*)*\d+(?:[:.\p{Pd}]\d+)*/giu;
@@ -48,25 +49,56 @@ function namesOf(line: string): string[] {
 	return (names ?? []).map(normalizeReviewFieldKey);
 }
 
+// Where a sentence can hold one of its names before the line's first colon. Nothing but words, commas and the
+// marks of speech stand there: a number, a bracket, a link or bold can belong to a label.
+const PROSE = String.raw`[\p{L}\s,.?!…'’"“”‘]`;
+// "Before 10:30 the street was empty.", "She stopped. “Why?” It was 10:30."
+const TIME_IN_PROSE = new RegExp(String.raw`^${PROSE}*?(?<=[\s,])\d{1,2}(?::\d{2})+(?=[,.?!’”"']|\s+\p{Ll})`, "u");
+// The names a sentence holds there: a question, or the word right before the time.
+const SAID_BEFORE_TIME = /(?<!\p{L})why\?|(?<!\p{L})(?:after|before|why)\s+(?=\d)/giu;
+// "Tom, note: it is late."
+const TOLD_TO_NOTE = /^(?!(?:editor|reviewer|author|reader|line|page|chapter)\b)(?:[\p{L}'’]+\s)*[\p{L}'’]+, note:\s/iu;
+// "“Why?” he asked her: “now?”"
+const SPOKEN = /^["“‘'](?:after|before|notes?|scene|why)[,.?!…]+["”’'] \p{Ll}+ \p{Ll}[\p{Ll} ]*:/iu;
+
+/**
+ * Where in a line the first colon that can end a label may stand: 0, unless the words before the line's
+ * first colon are surely a sentence's. Then it is after them.
+ */
+function proseEnd(line: string): number {
+	const start = LINE_START.exec(line)![0].length;
+	const text = line.slice(start);
+	const time = TIME_IN_PROSE.exec(text)?.[0];
+	if (time && !namesOf(time.replace(SAID_BEFORE_TIME, "")).some((name) => REVIEW_FIELDS.has(name))) return start + time.length;
+	return TOLD_TO_NOTE.test(text) || SPOKEN.test(text) ? line.indexOf(":") + 1 : 0;
+}
+
 /**
  * The review field a line has before one of its colons, with marks around it, a label before it or a
  * remark after it: `**Original:**`, `Editor · Notes:`, `Revised, line 4:`, `Before (at 4:12):`.
- * Numbers and remarks in brackets are read as one mark first, so a colon in a time ends no label.
- * A name that a sentence often holds counts at the start of the line, after a mark, or with a
- * capital right before the colon. After a comma or a space in small letters it is prose.
+ * Any field's name between two marks before the first colon counts, except in what is surely a sentence.
+ * Then numbers, and after them remarks in brackets, are read as one mark, so a colon in a time ends no
+ * label. A name that a sentence often holds counts there at the start of the line, after a mark, in
+ * quotes, or with a capital right before the colon.
  */
 function fieldOf(line: string): string {
+	const names = namesOf(line.slice(proseEnd(line))).filter((name) => REVIEW_FIELDS.has(name));
+	const named = names.find((name) => !SENTENCE_FIELDS.has(name)) ?? names[0];
+	if (named) return named;
 	const bare = line.replace(/<\/?[a-z][^<>]*>|&[a-z]+;/gi, " ");
 	const plain = bare.replace(/[*_~=\x60\\]/g, "").replace(LINE_START, "");
-	const marked = plain.replace(REFERENCE, "#").replace(BRACKETS, (all, inner: string) => REVIEW_FIELDS.has(normalizeReviewFieldKey(inner)) ? inner : "#");
+	const numbered = plain.replace(REFERENCE, "#");
+	const marked = numbered.replace(BRACKETS, (all, inner: string) => REVIEW_FIELDS.has(normalizeReviewFieldKey(inner)) ? inner : "#");
 	const field = [line, bare, marked].flatMap(namesOf).find((name) => REVIEW_FIELDS.has(name) && !SENTENCE_FIELDS.has(name));
 	if (field) return field;
-	for (const [index, label] of marked.split(":").slice(0, -1).entries()) {
-		const first = index === 0 && !TIMED_SENTENCE.test(plain) ? FIRST_FIELD.exec(label) : null;
-		const last = LAST_FIELD.exec(label);
-		const labelled = last && (!SENTENCE_MARK.test(label.slice(0, last.index).trimEnd()) || /^\p{Lu}/u.test(last[1]!));
-		const found = first ?? SET_OFF_FIELD.exec(label) ?? (labelled ? last : null);
-		if (found) return normalizeReviewFieldKey(found[1]!);
+	for (const text of [numbered, marked]) {
+		for (const [index, label] of text.split(":").slice(0, -1).entries()) {
+			const first = index === 0 && !TIMED_SENTENCE.test(plain) ? FIRST_FIELD.exec(label) : null;
+			const last = LAST_FIELD.exec(label);
+			const labelled = last && (!SENTENCE_MARK.test(label.slice(0, last.index).trimEnd()) || /^\p{Lu}/u.test(last[1]!));
+			const found = first ?? SET_OFF_FIELD.exec(label) ?? QUOTED_FIELD.exec(label) ?? (labelled ? last : null);
+			if (found) return normalizeReviewFieldKey(found[1]!);
+		}
 	}
 	return "";
 }

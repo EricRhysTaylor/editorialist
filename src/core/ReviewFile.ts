@@ -30,18 +30,50 @@ const LINK_START = String.raw`(?:\[[^[\]\n]+\]:(?:${BREAK}|[ \t]*)(?:#|<#?>)|\[(
 const linkTitle = (open: string, close: string): string =>
 	String.raw`${open}(?:.*|[^${open}${close}\n]*(?:\n(?![ \t]*\n)[^${open}${close}\n]*)+)${close}`;
 const LINK_TITLES = [linkTitle('"', '"'), linkTitle("'", "'"), linkTitle("\\(", "\\)")].join("|");
-// A title on the next line ends at its first closing mark. With words after a quote there, the line is prose.
+// A title on the next line ends at its first closing mark. With words after speech there, as in
+// "Go," she said, the line is prose.
 const nextTitle = (open: string, close: string): string =>
 	String.raw`${open}(?:\\[^\n]|[^\\${open}${close}\n]|\n(?![ \t]*\n))*${close}`;
 const NEXT_QUOTE = nextTitle('"', '"') + "|" + nextTitle("'", "'");
 const NEXT_TITLES = NEXT_QUOTE + "|" + nextTitle("\\(", "\\)");
 const MARKS = String.raw`(?:[ \t]*(?:>|[-+*](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)))*`;
 const LINK_COMMENT = new RegExp(String.raw`^(${MARKS})[ \t]*${LINK_START}(?:[ \t]+(?:${LINK_TITLES})|${BREAK}(?:${NEXT_TITLES}))[ \t]*$`, "gim");
-const OPEN_LINK_COMMENT = new RegExp(String.raw`${LINK_START}(?:[ \t]+|${BREAK}(?!(?:${NEXT_QUOTE})[ \t]*\S))["'(]`, "i");
+const OPEN_LINK_COMMENT = new RegExp(String.raw`${LINK_START}(?:[ \t]+|${BREAK}(?!(?:${NEXT_QUOTE})(?<=[,.?!…—-]["'])[ \t]+["'“‘*_]*[a-z\u00c0-\u1fff\u2c00-\ud7ff]))["'(]`, "i");
 const LINE_MARKS = new RegExp("^" + MARKS);
 const LIST_MARK = /^(?:[-+*]|(\d{1,9})[.)])(?:[ \t]+|$)/;
 const HEADING_OR_BREAK = /^(?:#{1,6}(?:[ \t].*)?|([-*_])(?:[ \t]*\1){2,})[ \t]*$/;
-const LINK = /^\[(?!\^)[^[\]\n]+\]:[ \t]*\S/;
+const DEFINITION = /^\[(?!\^)(?=[^\]]*[^\s\]])[^[\]\\\n]+\]:\s*(<(?:\\.|[^<>\\\n])*>|[^\s<]\S*)(?:\s+(\S[^]*))?$/;
+/**
+ * Whether `text` is a link's definition from its first mark to its last. Obsidian shows anything else as text.
+ * In a comment, a title can hold its own marks in pairs, as in `(a (b) c)` or `"She said "no" here"`.
+ */
+function isDefinition(text: string, comment = false): boolean {
+	const [, address = "", title] = DEFINITION.exec(text.trimEnd()) ?? [];
+	if (!address) return false;
+	if (!address.startsWith("<")) {
+		let depth = 0;
+		for (const [each] of address.matchAll(/\\.|[()]/g)) if ((depth += each === "(" ? 1 : each === ")" ? -1 : 0) < 0) return false;
+		if (depth) return false;
+	}
+	if (title === undefined) return true;
+	const open = title[0]!;
+	const close = open === "(" ? ")" : open;
+	if (!/["'(]/.test(open)) return false;
+	let depth = 1;
+	for (let at = 1; at < title.length; at++) {
+		const each = title[at]!;
+		if (each === "\\") at++;
+		else if (each === open || each === close) {
+			const opens = open === "(" ? each === "(" : /\s/.test(title[at - 1]!);
+			// "didn't" holds no mark.
+			if (!opens && open !== "(" && /[\p{L}\p{N}]/u.test(title[at + 1] ?? "")) continue;
+			depth += opens && at < title.length - 1 ? 1 : -1;
+			if (!depth) return at === title.length - 1;
+			if (!comment) return false;
+		}
+	}
+	return false;
+}
 const widthOf = (space: string): number => space.replace(/\t/g, "    ").length;
 
 /**
@@ -109,7 +141,7 @@ function isInParagraph(text: string, at: number, linkEnd: number): boolean {
 		else if (HEADING_OR_BREAK.test(rest)) open = false;
 		// A line under a paragraph makes it a heading. On its own, or under a list item, it is text.
 		else if (/^(?:=+|-+)[ \t]*$/.test(rest)) open = !open || lazy;
-		else if (!LINK.test(rest)) open = true;
+		else if (!isDefinition(rest)) open = true;
 	}
 	return open;
 }
@@ -178,7 +210,7 @@ function extractProse(raw: string, passage: boolean) {
 	const whole = text;
 	text = cut(whole, LINK_COMMENT, questions, (match, marks, at) => {
 		// Obsidian shows this line, but it is written as a comment. Only the author knows which it is.
-		if (isInParagraph(whole, at, linkEnd) || runsIntoBlock(match)) throw new Error(UNCLOSED_COMMENT);
+		if (!isDefinition(match.slice(marks.length).replace(/\n[ \t>]*/g, "\n").trimStart(), true) || isInParagraph(whole, at, linkEnd) || runsIntoBlock(match)) throw new Error(UNCLOSED_COMMENT);
 		linkEnd = at + match.length;
 		return marks;
 	}, true);
