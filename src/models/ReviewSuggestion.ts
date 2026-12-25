@@ -104,16 +104,6 @@ export interface ReviewSuggestionRouting {
 	scene?: string;
 }
 
-/** Where an edit that adds text next to a paragraph goes, as the note stood before it went in. */
-export interface InsertionRecord {
-	/** The paragraph it goes next to. */
-	original: string;
-	/** That paragraph with the added text. */
-	revised: string;
-	/** How often the added text already stood in the note. */
-	copies: number;
-}
-
 export interface ReviewSuggestionBase<T extends SupportedReviewOperationType, P> {
 	id: string;
 	operation: T;
@@ -132,7 +122,6 @@ export interface ReviewSuggestionBase<T extends SupportedReviewOperationType, P>
 	// found in the note. A saved acceptance is filed under these words: once the
 	// edit is in, the same entry no longer finds that passage.
 	parsedParts?: string[];
-	insertion?: InsertionRecord;
 	payload: P;
 }
 

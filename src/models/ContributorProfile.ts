@@ -1,9 +1,10 @@
 import type { ManuscriptTarget } from "../core/ManuscriptTarget";
+import type { AppliedChange } from "../core/AppliedChange";
 import type { EditLedgerStore } from "../core/review/EditLedger";
 import type { EditorialDeliveryStore } from "../core/EditorialDeliveries";
 import type { RevisionPlanStore } from "../core/planning/RevisionPlan";
 import type { ReviewSweepRegistryEntry } from "./ReviewImport";
-import type { InsertionRecord, SupportedReviewOperationType } from "./ReviewSuggestion";
+import type { SupportedReviewOperationType } from "./ReviewSuggestion";
 import type { ReviewStatusTally } from "../core/review/SweepCompletion";
 
 export type ReviewerResolutionStatus = "exact" | "alias" | "suggested" | "unresolved" | "new";
@@ -98,8 +99,8 @@ export interface PersistedReviewDecisionRecord {
 	updatedAt: number;
 	sessionId?: string;
 	sessionStartedAt?: number;
-	/** For an accepted edit that adds text next to a paragraph: where it went in. */
-	insertion?: InsertionRecord;
+	/** For an accepted suggestion: what it changed in the note, to tell when that was undone. */
+	applied?: AppliedChange;
 }
 
 export interface SceneReviewRecord {

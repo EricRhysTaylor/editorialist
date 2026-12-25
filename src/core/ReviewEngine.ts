@@ -1,4 +1,4 @@
-import type { InsertionRecord, ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
+import type { ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
 import { getLegacyContributorSignatureKind } from "./ContributorIdentity";
 import { getSuggestionSignatureParts } from "./OperationSupport";
 import type { MatchEngine } from "./MatchEngine";
@@ -6,8 +6,11 @@ import { maskNonProse } from "./TextMatching";
 import type { SuggestionParser } from "./SuggestionParser";
 
 export class ReviewEngine {
-	/** The author's acceptance of a suggestion, from the saved data. The registry, which owns that data, sets it. */
-	savedAcceptance: ((notePath: string, suggestion: ReviewSuggestion) => { insertion?: InsertionRecord } | null) | null = null;
+	/**
+	 * What the saved data says of a suggestion the author accepted: "accepted", or "pending" once the
+	 * change was undone in the note. The registry, which owns that data, sets it.
+	 */
+	savedAcceptance: ((notePath: string, noteText: string, suggestion: ReviewSuggestion) => "accepted" | "pending" | null) | null = null;
 
 	constructor(
 		private readonly parser: SuggestionParser,
@@ -17,8 +20,14 @@ export class ReviewEngine {
 	buildSession(notePath: string, noteText: string, previousSession?: ReviewSession | null): ReviewSession {
 		const parsedDocument = this.parser.parse(noteText);
 		const reconciledSuggestions = this.reconcileSuggestions(parsedDocument.suggestions, previousSession);
-		const prose = this.maskReviewBlocks(noteText, parsedDocument.blocks);
-		const resolvedSuggestions = reconciledSuggestions.map((suggestion) => this.matchWithSavedAcceptance(notePath, prose, suggestion));
+		const resolvedSuggestions = this.matchEngine.matchSuggestions(
+			this.maskReviewBlocks(noteText, parsedDocument.blocks),
+			// Once a change is in the note, matching alone often can't tell it was made.
+			reconciledSuggestions.map((suggestion) => {
+				const status = this.savedAcceptance?.(notePath, noteText, suggestion);
+				return status ? { ...suggestion, status } : suggestion;
+			}),
+		);
 
 		return {
 			notePath,
@@ -27,21 +36,6 @@ export class ReviewEngine {
 			suggestions: this.finalizeStatuses(resolvedSuggestions),
 			memos: parsedDocument.memos,
 		};
-	}
-
-	// Once an accepted change is in the note, matching alone often cannot tell it
-	// was made: the new wording can stand elsewhere too, and a cut leaves nothing
-	// to find. So the saved acceptance decides, unless the old text is back, as
-	// after an undo in the editor.
-	private matchWithSavedAcceptance(notePath: string, prose: string, suggestion: ReviewSuggestion): ReviewSuggestion {
-		const matched = this.matchEngine.matchSuggestion(prose, suggestion);
-		const isOpen = matched.status === "pending" || matched.status === "unresolved";
-		if (!isOpen && matched.status !== "accepted") return matched;
-		const saved = this.savedAcceptance?.(notePath, matched);
-		if (!saved || (isOpen ? this.matchEngine.hasOriginalText(prose, suggestion, matched, saved.insertion) : !saved.insertion)) {
-			return matched;
-		}
-		return this.matchEngine.matchSuggestion(prose, { ...suggestion, status: "accepted", insertion: saved.insertion });
 	}
 
 	refreshSuggestions(noteText: string, suggestions: ReviewSuggestion[]): ReviewSuggestion[] {

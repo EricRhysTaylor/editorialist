@@ -1,3 +1,4 @@
+import { isChangeUndone, type AppliedChange } from "../core/AppliedChange";
 import { knownManuscriptFolders } from "../core/ManuscriptReassociation";
 import { resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
 import { saveOpenEditors } from "./SaveOpenEditors";
@@ -143,9 +144,10 @@ export class ReviewRegistryService {
 		// layer.
 		private readonly openNoteTextResolver: (notePath: string) => string | null,
 	) {
-		this.reviewEngine.savedAcceptance = (notePath, suggestion) => {
+		this.reviewEngine.savedAcceptance = (notePath, noteText, suggestion) => {
 			const record = this.decisionIndex.getRecord(this.reviewDecisionIndex, notePath, suggestion);
-			return record?.status === "accepted" ? record : null;
+			if (record?.status !== "accepted") return null;
+			return record.applied && isChangeUndone(noteText, record.applied) ? "pending" : "accepted";
 		};
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
@@ -766,11 +768,12 @@ export class ReviewRegistryService {
 		notePath: string,
 		suggestion: ReviewSuggestion,
 		status: PersistedReviewDecisionRecord["status"],
-		options?: { persist?: boolean; sessionId?: string; sessionStartedAt?: number },
+		options?: { persist?: boolean; sessionId?: string; sessionStartedAt?: number; applied?: AppliedChange },
 	): Promise<void> {
 		const changed = this.decisionIndex.persist(this.reviewDecisionIndex, notePath, suggestion, status, {
 			sessionId: options?.sessionId,
 			sessionStartedAt: options?.sessionStartedAt,
+			applied: options?.applied,
 		});
 		if (changed && options?.persist !== false) {
 			await this.persistData();
@@ -808,7 +811,7 @@ export class ReviewRegistryService {
 		// bring it back.
 		let acceptanceEnded = false;
 		for (const suggestion of session.suggestions) {
-			if (suggestion.status === "pending" && this.decisionIndex.getRecord(this.reviewDecisionIndex, session.notePath, suggestion)?.status === "accepted") {
+			if ((suggestion.status === "pending" || suggestion.status === "unresolved") && this.decisionIndex.getRecord(this.reviewDecisionIndex, session.notePath, suggestion)?.status === "accepted") {
 				acceptanceEnded = this.decisionIndex.clear(this.reviewDecisionIndex, session.notePath, suggestion) || acceptanceEnded;
 			}
 		}

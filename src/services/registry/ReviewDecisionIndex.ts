@@ -16,6 +16,7 @@
 // load->build->load round-trip), the state-machine golden traces, plus
 // direct unit tests in ReviewDecisionIndex.test.ts.
 
+import type { AppliedChange } from "../../core/AppliedChange";
 import { getLegacyContributorSignatureKind } from "../../core/ContributorIdentity";
 import { getSuggestionSignatureParts } from "../../core/OperationSupport";
 import { resolveSuggestionBatchId } from "../../core/review/BatchAttribution";
@@ -186,7 +187,7 @@ export class ReviewDecisionIndex {
 		notePath: string,
 		suggestion: ReviewSuggestion,
 		status: PersistedReviewDecisionRecord["status"],
-		options?: { sessionId?: string; sessionStartedAt?: number },
+		options?: { sessionId?: string; sessionStartedAt?: number; applied?: AppliedChange },
 	): boolean {
 		const keys = this.keysFor(notePath, suggestion);
 		// An acceptance has to be found again once its passage is gone from the note.
@@ -199,19 +200,19 @@ export class ReviewDecisionIndex {
 		const existing = keys
 			.map((candidate) => index[candidate])
 			.find((record): record is PersistedReviewDecisionRecord => Boolean(record));
-		const insertion = status === "accepted" ? suggestion.insertion : undefined;
 		if (existing?.status === status) {
 			if (existing.key !== key) {
 				delete index[existing.key];
 				index[key] = {
 					...existing,
 					key,
-					...(insertion ? { insertion } : {}),
+					applied: options?.applied,
 				};
 				return true;
 			}
-			if (!insertion || JSON.stringify(existing.insertion) === JSON.stringify(insertion)) return false;
-			existing.insertion = insertion;
+			// Accepted again after an undo: only the latest change can be undone.
+			if (JSON.stringify(existing.applied) === JSON.stringify(options?.applied)) return false;
+			index[key] = { ...existing, applied: options?.applied };
 			return true;
 		}
 
@@ -227,7 +228,7 @@ export class ReviewDecisionIndex {
 			updatedAt: this.now(),
 			sessionId: resolveSuggestionBatchId(suggestion, options?.sessionId),
 			sessionStartedAt: options?.sessionStartedAt,
-			...(insertion ? { insertion } : {}),
+			...(options?.applied ? { applied: options.applied } : {}),
 		};
 		return true;
 	}

@@ -184,7 +184,7 @@ describe("parse-time batch attribution", () => {
 });
 
 describe("two batches in one scene report their own counts", () => {
-	it("rewriting in one batch and rejecting in the other keeps the counts apart", async () => {
+	it("accepting in one batch and rejecting in the other keeps the counts apart", async () => {
 		const noteText = twoBatchNote();
 		const { service, engine } = makeStack(noteText);
 		const parsed = buildSession(service, engine, noteText);
@@ -193,7 +193,7 @@ describe("two batches in one scene report their own counts", () => {
 			throw new Error("fixture must parse one suggestion per batch");
 		}
 
-		await service.persistReviewDecision(NOTE_PATH, fromA, "rewritten", { persist: false });
+		await service.persistReviewDecision(NOTE_PATH, fromA, "accepted", { persist: false });
 		await service.persistReviewDecision(NOTE_PATH, fromB, "rejected", { persist: false });
 
 		// The note-level tracking context resolves to the FIRST block's batch —
@@ -204,10 +204,10 @@ describe("two batches in one scene report their own counts", () => {
 		});
 
 		expect(service.getBatchDecisionStats("batch-a")).toEqual({
-			accepted: 0,
+			accepted: 1,
 			deferred: 0,
 			rejected: 0,
-			rewritten: 1,
+			rewritten: 0,
 		});
 		expect(service.getBatchDecisionStats("batch-b")).toEqual({
 			accepted: 0,
@@ -228,7 +228,7 @@ describe("re-syncing under a different current batch does not move counts", () =
 			throw new Error("fixture must parse one suggestion per batch");
 		}
 
-		await service.persistReviewDecision(NOTE_PATH, fromA, "rewritten", { persist: false });
+		await service.persistReviewDecision(NOTE_PATH, fromA, "accepted", { persist: false });
 		await service.persistReviewDecision(NOTE_PATH, fromB, "rejected", { persist: false });
 		await service.syncReviewerSignalsForSession(buildSession(service, engine, noteText), {
 			persist: false,
@@ -249,10 +249,10 @@ describe("re-syncing under a different current batch does not move counts", () =
 		});
 
 		expect(service.getBatchDecisionStats("batch-a")).toEqual({
-			accepted: 0,
+			accepted: 1,
 			deferred: 0,
 			rejected: 0,
-			rewritten: 1,
+			rewritten: 0,
 		});
 		expect(service.getBatchDecisionStats("batch-b")).toEqual({
 			accepted: 0,

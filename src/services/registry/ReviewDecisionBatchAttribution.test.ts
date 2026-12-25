@@ -234,7 +234,7 @@ describe("resetBatchHistory erases exactly one batch's decisions", () => {
 			throw new Error("fixture must parse one suggestion per batch");
 		}
 
-		await service.persistReviewDecision(NOTE_PATH, fromA, "rewritten", {
+		await service.persistReviewDecision(NOTE_PATH, fromA, "accepted", {
 			persist: false,
 			sessionId: "batch-a",
 		});
@@ -242,7 +242,7 @@ describe("resetBatchHistory erases exactly one batch's decisions", () => {
 			persist: false,
 			sessionId: "batch-a",
 		});
-		expect(hydratedStatuses(service, engine, noteText)).toEqual(["rewritten", "rejected"]);
+		expect(hydratedStatuses(service, engine, noteText)).toEqual(["accepted", "rejected"]);
 
 		const result = await service.resetBatchHistory("batch-a");
 
@@ -259,7 +259,7 @@ describe("resetBatchHistory erases exactly one batch's decisions", () => {
 			throw new Error("fixture must parse one suggestion per batch");
 		}
 
-		await service.persistReviewDecision(NOTE_PATH, fromA, "rewritten", {
+		await service.persistReviewDecision(NOTE_PATH, fromA, "accepted", {
 			persist: false,
 			sessionId: "batch-a",
 		});
@@ -271,7 +271,7 @@ describe("resetBatchHistory erases exactly one batch's decisions", () => {
 		const result = await service.resetBatchHistory("batch-b");
 
 		expect(result.removedDecisions).toBe(1);
-		expect(hydratedStatuses(service, engine, noteText)).toEqual(["rewritten", "pending"]);
+		expect(hydratedStatuses(service, engine, noteText)).toEqual(["accepted", "pending"]);
 	});
 
 	it("keeps a decision whose suggestion never belonged to any batch", async () => {

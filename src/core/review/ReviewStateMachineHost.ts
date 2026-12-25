@@ -15,6 +15,7 @@
 // "ReviewStateMachineScaffold" file; it now lives in
 // tests/scaffolds/ReviewStateMachineScaffold.ts.
 
+import type { AppliedChange } from "../AppliedChange";
 import type { ReviewSuggestion } from "../../models/ReviewSuggestion";
 
 // ── Host contract ────────────────────────────────────────────────────────
@@ -44,7 +45,7 @@ export interface ReviewStateMachineHost {
 			notePath: string,
 			suggestion: ReviewSuggestion,
 			status: "accepted" | "rejected" | "rewritten" | "deferred",
-			options: { persist: false; sessionId?: string; sessionStartedAt?: number },
+			options: { persist: false; sessionId?: string; sessionStartedAt?: number; applied?: AppliedChange },
 		): Promise<void>;
 		clearPersistedReviewDecision(
 			notePath: string,
