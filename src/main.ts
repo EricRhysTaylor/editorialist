@@ -4217,16 +4217,38 @@ export default class EditorialistPlugin extends Plugin {
 		if (batchIds.length === 0) {
 			return;
 		}
-		const sceneCount = countPassScenes(this.getSweepRegistryEntries().filter((entry) => batchIds.includes(entry.batchId)));
-		const scenes = `${sceneCount} ${sceneCount === 1 ? "scene" : "scenes"}`;
-		const prompt =
-			batchIds.length === 1
-				? `This removes this pass's imported review blocks from ${scenes}.`
-				: `This removes the imported review blocks of ${batchIds.length} passes from ${scenes}.`;
-		if (!(await this.confirmReviewBlockRemoval(prompt)) || !(await this.confirmClearingAnsweredPass(batchIds))) {
-			return;
+		// The passes that can be cleaned now and their scenes, read from the notes.
+		const readPlan = async () => {
+			await this.registry.syncSceneInventory();
+			const passes = this.getSweepRegistryEntries()
+				.filter((entry) => batchIds.includes(entry.batchId) && isBatchReadyToClean(entry, this.getBatchDecisionStats(entry.batchId)));
+			return {
+				batchIds: passes.map((entry) => entry.batchId),
+				sceneCount: countPassScenes(passes),
+				key: JSON.stringify(passes.map((entry) => [entry.batchId, ...[...entry.importedNotePaths].sort()].join("\n")).sort()),
+			};
+		};
+		let plan = await readPlan();
+		for (;;) {
+			if (plan.batchIds.length === 0) {
+				this.refreshReviewPanel();
+				new Notice("No resolved passes are ready to clean.");
+				return;
+			}
+			const scenes = `${plan.sceneCount} ${plan.sceneCount === 1 ? "scene" : "scenes"}`;
+			const prompt =
+				plan.batchIds.length === 1
+					? `This removes this pass's imported review blocks from ${scenes}.`
+					: `This removes the imported review blocks of ${plan.batchIds.length} passes from ${scenes}.`;
+			if (!(await this.confirmReviewBlockRemoval(prompt)) || !(await this.confirmClearingAnsweredPass(plan.batchIds))) {
+				return;
+			}
+			// Clean only what the confirmation described; if it changed while open, ask again.
+			const current = await readPlan();
+			if (current.key === plan.key) break;
+			plan = current;
 		}
-		for (const batchId of batchIds) {
+		for (const batchId of plan.batchIds) {
 			await this.batchProcessor.cleanupReviewBatchById(batchId);
 		}
 		// Refresh so the Recent Reviews row that triggered this (and its Clean

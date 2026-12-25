@@ -29,6 +29,7 @@ import { createReviewBlock, findImportedReviewBlocks } from "../core/ReviewBlock
 import type { ReviewEngine } from "../core/ReviewEngine";
 import type { ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
 import type { ReviewImportBatch, ReviewImportNoteGroup } from "../models/ReviewImport";
+import { endReviewRound } from "../orchestrators/EndReviewRound";
 import { isBatchReadyToClean } from "../core/review/SweepCompletion";
 import type {
 	ContributorProfile,
@@ -912,6 +913,56 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 	const group = (filePath: string): ReviewImportNoteGroup => ({
 		filePath, fileName: filePath, suggestions: [], memos: [],
 		exactCount: 0, declaredCount: 0, inferredCount: 0, exactInferredCount: 0, advisoryCount: 0, unresolvedCount: 0, mismatchCount: 0, isReady: true,
+	});
+
+	it("keeps a cleared pass's full counts when a scene it shares with an open pass is read again", async () => {
+		const from = (batchId: string, blockIndex: number) => ({ source: { blockIndex, entryIndex: 0, batchId } });
+		const shared = [suggestion("r1", "accepted", from("a", 0)), suggestion("r2", "pending", from("b", 1))];
+		const other = [suggestion("r1", "rejected", from("a", 0))];
+		const texts = new Map([
+			["1.md", `Prose.\n\n${reviewNote("a")}\n\n${reviewNote("b")}\n`],
+			["2.md", `Prose.\n\n${reviewNote("a")}\n`],
+		]);
+		const app = mutableApp(texts);
+		const { service } = makeService({ app, engine: makeEngine({ "1.md": shared, "2.md": other }) });
+		await service.recordImportedBatch(batch("a", 2), [group("1.md"), group("2.md")], "in_progress", "1.md");
+		await service.recordImportedBatch(batch("b", 1), [group("1.md")], "in_progress", "1.md");
+		await service.syncReviewerSignalsForSession(session("1.md", shared), { persist: false });
+		await service.syncReviewerSignalsForSession(session("2.md", other), { persist: false });
+		await service.syncSceneInventory();
+		expect(service.getSweepRegistryEntry("a")?.status).toBe("completed");
+
+		Object.assign(app.vault, {
+			read: async (file: TFile) => texts.get(file.path)!,
+			process: async (file: TFile, change: (text: string) => string) => { texts.set(file.path, change(texts.get(file.path)!)); },
+		});
+		await endReviewRound({
+			app, getNoteContextByPath: () => null, getScopeFolder: () => null,
+			getEntry: (id) => service.getSweepRegistryEntry(id),
+			getDecisionStats: (id) => service.getBatchDecisionStats(id),
+			updateEntry: (id, updates) => service.updateSweepRegistry(id, updates, { persist: false }),
+			sync: () => service.syncSceneInventory(), clearNavigation: () => {},
+		}, ["a"], null);
+		expect(service.getSweepRegistryEntry("a")?.status).toBe("cleaned");
+
+		await service.syncReviewerSignalsForSession(session("1.md", [shared[1]!]), { persist: false });
+		expect(service.getBatchDecisionStats("a")).toEqual({ accepted: 1, rejected: 1, rewritten: 0, deferred: 0 });
+	});
+
+	it("keeps the full counts of a pass cleaned one scene at a time", async () => {
+		const first = [suggestion("r1", "accepted")], second = [suggestion("r1", "rejected")];
+		const texts = new Map([["1.md", `Prose.\n\n${reviewNote("a")}\n`], ["2.md", `Prose.\n\n${reviewNote("a")}\n`]]);
+		const { service } = makeService({ app: mutableApp(texts), engine: makeEngine({ "1.md": first, "2.md": second }) });
+		await service.recordImportedBatch(batch("a", 2), [group("1.md"), group("2.md")], "in_progress", "1.md");
+		await service.syncReviewerSignalsForSession(session("1.md", first), { persist: false, sessionId: "a" });
+		await service.syncReviewerSignalsForSession(session("2.md", second), { persist: false, sessionId: "a" });
+		await service.syncSceneInventory();
+		for (const path of ["1.md", "2.md"]) {
+			texts.set(path, "Prose.\n");
+			await service.syncSceneInventory();
+		}
+		expect(service.getSweepRegistryEntry("a")).toMatchObject({ status: "cleaned", acceptedCount: 0, rejectedCount: 1 });
+		expect(service.getBatchDecisionStats("a")).toEqual({ accepted: 1, rejected: 1, rewritten: 0, deferred: 0 });
 	});
 
 	it("a block deleted by hand retires the scene, cleans the sweep with frozen counts, and hides Clean", async () => {
