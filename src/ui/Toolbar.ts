@@ -117,12 +117,12 @@ export type ToolbarState =
 export function createReviewToolbarElement(
 	plugin: EditorialistPlugin,
 	state: ToolbarState,
+	doc: Document,
 ): HTMLElement {
 	const tracker = plugin.getToolbarKeyTracker();
-	// Created through `activeDocument.body` so the overlay belongs to the focused
-	// window's document: ToolbarOverlayController mounts it via
-	// `el.ownerDocument.body`, which is how popout windows get their own toolbar.
-	const overlay = activeDocument.body.createDiv({ cls: "editorialist-toolbar-overlay" });
+	// Focus can be in Settings or a floating panel. The highlight and the
+	// actions that affect it must live in the same editor document.
+	const overlay = doc.body.createDiv({ cls: "editorialist-toolbar-overlay" });
 	markAsNonEditorSurface(overlay);
 
 	const toolbar = overlay.createDiv({ cls: "editorialist-toolbar" });
@@ -320,7 +320,7 @@ export function createReviewToolbarElement(
 		buildButton(
 			actions,
 			tracker,
-			t("toolbar.backup"),
+			() => `${t("toolbar.backup")}\n\n${plugin.cutFiles.describeCutCopy()}`,
 			"archive",
 			() => {
 				void plugin.cutFiles.backupSelectionToCutFile({ preferDisplayedSuggestion: true });
@@ -482,7 +482,7 @@ export function createReviewToolbarElement(
 	buildButton(
 		actions,
 		tracker,
-		t("toolbar.backup"),
+		() => `${t("toolbar.backup")}\n\n${plugin.cutFiles.describeCutCopy()}`,
 		"archive",
 		() => {
 			void plugin.cutFiles.backupSelectionToCutFile({ preferDisplayedSuggestion: true });
@@ -633,7 +633,7 @@ function buildFlatIconButton(
 function buildButton(
 	parent: HTMLElement,
 	tracker: ToolbarKeyTracker,
-	label: string,
+	label: string | (() => string),
 	icon: string,
 	onClick: () => void,
 	disabled = false,
@@ -688,7 +688,7 @@ function buildButton(
 
 	const applyPresentation = (state: { modPressed: boolean; shiftPressed: boolean }): void => {
 		const activeAlternateAction = getActiveAlternateAction(state);
-		const nextLabel = activeAlternateAction?.label ?? label;
+		const nextLabel = activeAlternateAction?.label ?? (typeof label === "function" ? label() : label);
 		const nextIcon = activeAlternateAction?.icon ?? icon;
 		if (text && caption === "apply") {
 			text.setText(activeAlternateAction?.kind === "bulk" ? t("toolbar.applyAll")
@@ -699,6 +699,15 @@ function buildButton(
 		setIcon(iconEl, nextIcon);
 	};
 
+	if (typeof label === "function") {
+		const refresh = () => {
+			if (button.buttonEl.getAttribute("data-editorialist-modifier-mode") === "default") {
+				setHoverLabel(button.buttonEl, label());
+			}
+		};
+		button.buttonEl.addEventListener("pointerenter", refresh);
+		button.buttonEl.addEventListener("focus", refresh);
+	}
 	if (alternateActions && alternateActions.length > 0) {
 		unsubscribeShiftTracking = tracker.subscribe(applyPresentation);
 	}

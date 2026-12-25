@@ -73,6 +73,8 @@ Starting a workflow card (or importing feedback) begins a **guided review**. The
 | **Expand** | Add development, pacing, interiority, or connective tissue. |
 | **Memo** | Capture general scene thoughts, strengths, issues, or reviewer context without applying a line edit. |
 
+Choose a row to read the suggestion. **Copy** puts proposed prose on the clipboard. **Apply** in the editor bar changes the manuscript. For a move, **Place before** or **Place after** names the final position. The arrow beside **Jump** points to the destination in the current scene. A manual edit shows the passage and the editor’s guidance. After editing the scene yourself, choose **Mark as rewritten** to record that decision.
+
 ### Copy edits
 
 A copy edit is many small changes: a comma, a hyphen, a spelling. When a scene has two or more of them, they appear together in one list at the top of the panel instead of as a card each. Each row shows the change inside its sentence, the old words struck through and the new ones highlighted. Select a row to see that change in the scene.
@@ -112,8 +114,8 @@ Each highlighted suggestion gets an inline toolbar in the editor:
 | **Apply to all** | Shift + Cmd + click | Stage every eligible suggestion in this scene and show a Cancel/Confirm bar — see [Apply to all](#apply-to-all) below |
 | **Defer** | Click | Skip for now; the pass can finish later |
 | **Rewrite myself** | Click | Take the suggestion as a prompt and write your own version |
-| **Backup to cut file** | Click | Archive the target text to the [cut file](Settings-Reference#configuration-tab) before deciding |
-| **Open cut file** | Shift + click Backup to cut file | Open the scene's cut file |
+| **Copy to cut file** | Click | Archive the target text to the [cut file](Settings-Reference#configuration-tab) before deciding |
+| **Open cut file** | Shift + click Copy to cut file | Open the scene's cut file |
 | **Reject** | Click | Decline the suggestion |
 | **Undo** | Click | Replaces Reject once you've just applied a change — undoes that single applied edit (see [Undo](#undo)) |
 | **Hide toolbar** | Click | Dismiss the overlay without deciding |
@@ -140,7 +142,7 @@ The toolbar isn't only the per-suggestion editor above — it switches to a diff
 
 | Mode | When you see it | Title | Actions |
 |---|---|---|---|
-| **pending_edits_review** | Working the [Pending Edits](Pending-Edits) queue | "Pending edits" | Previous, Next (leave item in pending edits), Complete and remove from pending edits, Backup to cut file |
+| **pending_edits_review** | Working the [Pending Edits](Pending-Edits) queue | "Pending edits" | Previous, Next (leave item in pending edits), Complete and remove from pending edits, Copy to cut file |
 | **applied_review** | Reviewing changes just written by Apply to all | "Review applied changes" | Previous, Next, Undo |
 | **completed_review** | Every suggestion in the review you're in is decided | The same title as the panel's completion card: "Scene complete", "Pass complete", or "All revisions complete" | Previous, Next, Undo (if a change is still undoable) |
 | **accepted_review** | Nothing else needs a decision but you're looking back at what was accepted | "Review accepted changes" | Previous, Next, Undo (if available) |
@@ -225,7 +227,7 @@ It is a truth universally acknowledged, that a single man in possession of a goo
 ---
 ```
 
-When you use **Backup to cut file**, Editorialist writes the selected passage to the scene's cut file before you decide what to do with the suggestion. The cut file keeps the archived text with source metadata, while the review suggestion stays active until you accept, reject, rewrite, or defer it.
+**Copy to cut file** saves a passage without changing the scene. The editor bar uses the current Cut or Condense passage first, then selected text. The right-click menu and command palette prefer selected text. If the live passage has changed, the suggestion can supply the saved wording. The cut file keeps the archived text with source metadata, while the review suggestion stays active until you accept, reject, rewrite, or defer it.
 
 ### Suggestion statuses
 
@@ -241,7 +243,7 @@ pending ──→ accepted
 
 ### Undo
 
-On a suggestion card, **Undo** takes back the most recently applied change while you stay on that note. For copy edits, **Undo all** takes back everything accepted from the scene's list. Rejecting, deferring, and rewriting have no undo. Suggestions whose target text can't be found in the note (paraphrased targets, already-applied edits) are flagged by match type — exact, multiple matches, not found, or already applied — so nothing is ever applied against the wrong text. A suggestion that would break the italics or bold in its passage is shown but left for you to make by hand; see [Matching against the manuscript](Importing-Reviews#matching-against-the-manuscript).
+In the editor bar, **Undo** takes back the most recently applied change while you stay on that note. For copy edits, **Undo all** takes back everything accepted from the scene's list. Rejecting, deferring, and rewriting have no undo. Suggestions whose target text can't be found in the note (paraphrased targets, already-applied edits) are flagged by match type — exact, multiple matches, not found, or already applied — so nothing is ever applied against the wrong text. A suggestion that would break the italics or bold in its passage is shown but left for you to make by hand; see [Matching against the manuscript](Importing-Reviews#matching-against-the-manuscript).
 
 ### Pass completion
 

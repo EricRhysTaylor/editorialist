@@ -31,7 +31,7 @@ function copyEdit(id: string, entryIndex: number, original: string, revised: str
 	} as unknown as ReviewSuggestion;
 }
 
-function mount(session: ReviewSession | null) {
+function mount(session: ReviewSession | null, selected: string | null = null) {
 	let activePath = SCENE_8;
 	const leafChange: Array<() => void> = [];
 	const ticks = new Map<string, boolean>();
@@ -48,7 +48,14 @@ function mount(session: ReviewSession | null) {
 	};
 	const plugin = {
 		getCurrentReviewSession: () => session,
-		getSelectedSuggestionId: () => null,
+		getSelectedSuggestionId: () => selected,
+		getReviewNoteText: () => null,
+		canJumpToSuggestionTarget: () => false,
+		canJumpToSuggestionAnchor: () => false,
+		canJumpToSuggestionSource: () => true,
+		canMarkSuggestionRewritten: () => true,
+		canAcceptSuggestion: () => false,
+		copyTextToClipboard: vi.fn(),
 		getCompletedSweepPanelState: () => null,
 		getPostCompletionIdleState: () => null,
 		getNextLogicalReviewLaunchTarget: () => null,
@@ -65,7 +72,7 @@ function mount(session: ReviewSession | null) {
 		getSceneRelevanceContext: () => null,
 		canApplySuggestionInReviewAllMode: () => true,
 		pendingEdits: { getPendingEditsSummary: () => null },
-		contributors: { getProfiles: () => [] },
+		contributors: { getProfiles: () => [], canSaveReviewerAlias: () => false },
 		reviewActions: {
 			getUndoableCopyEdits: () => null,
 			getCopyEditTick: (key: string) => ticks.get(key),
@@ -81,7 +88,7 @@ function mount(session: ReviewSession | null) {
 		activePath = path;
 		focusLeaf();
 	};
-	return { panel, focusLeaf, openScene, setCopyEditTick };
+	return { panel, plugin, focusLeaf, openScene, setCopyEditTick };
 }
 
 beforeEach(() => document.body.replaceChildren());
@@ -128,5 +135,70 @@ describe("the review panel taking focus", () => {
 
 		expect(importButton?.isConnected).toBe(false);
 		expect(panel.contentEl.querySelector(".editorialist-panel__import")).not.toBeNull();
+	});
+});
+
+describe("individual line edits", () => {
+	async function render(...suggestions: ReviewSuggestion[]) {
+		const result = mount({ notePath: SCENE_8, hasReviewBlock: true, parsedAt: 0, memos: [], suggestions }, "s1");
+		await result.panel.onOpen();
+		return { root: result.panel.contentEl, plugin: result.plugin };
+	}
+
+	it("copies the proposed text without selecting the row or writing prose", async () => {
+		const { root, plugin } = await render(copyEdit("s1", 0, "a favourable view", "a favorable view"));
+		const button = root.querySelector<HTMLButtonElement>(".editorialist-suggestion__passage-action");
+		expect(button?.textContent).toBe("Copy");
+		button!.click();
+		expect(plugin.copyTextToClipboard).toHaveBeenCalledWith("a favorable view", expect.any(String), expect.any(String));
+		expect(plugin.reviewActions.selectSuggestion).not.toHaveBeenCalled();
+	});
+
+	it.each(["expand", "condense"] as const)("renders %s advice without placeholder prose or a copy button", async operation => {
+		const { root } = await render({
+			...copyEdit("s1", 0, "", ""), operation, executionMode: "advisory",
+			payload: { target: "Darcy nodded." }, why: "Give him a moment.",
+			location: { target: { text: "Darcy nodded.", matchType: "exact", startOffset: 0, endOffset: 13 } },
+		});
+		expect(root.querySelectorAll(".editorialist-suggestion__prose")).toHaveLength(1);
+		expect(root.querySelector(".editorialist-suggestion__passage-action")).toBeNull();
+		expect(root.textContent).toContain("Give him a moment.");
+		expect(root.textContent).toContain("Mark as rewritten");
+	});
+
+	it("keeps the destination legible when it cannot be located and other rows closed until chosen", async () => {
+		const { root, plugin } = await render({
+			...copyEdit("s1", 0, "", ""), operation: "move", status: "unresolved",
+			payload: { target: "She waited.", placement: "after", anchor: "The bell rang." },
+			location: { target: { text: "She waited.", matchType: "exact", startOffset: 0, endOffset: 11 } },
+		}, { ...copyEdit("s2", 1, "", ""), operation: "cut", payload: { target: "He left." } });
+		expect(root.textContent).toContain("Place after");
+		expect(root.textContent).toContain("The bell rang.");
+		expect(root.querySelector(".editorialist-suggestion__passage-action")).toBeNull();
+		const row = root.querySelector<HTMLButtonElement>(".editorialist-suggestion__summary");
+		row!.focus();
+		expect(root.querySelectorAll(".editorialist-suggestion__footer")).toHaveLength(1);
+		row!.click();
+		expect(plugin.reviewActions.selectSuggestion).toHaveBeenCalledWith("s2");
+	});
+
+	it("closes the navigation menu across scenes with matching local ids", async () => {
+		const scene = { notePath: SCENE_8, hasReviewBlock: true, parsedAt: 0, memos: [], suggestions: [copyEdit("s1", 0, "a", "b")] };
+		const { panel } = mount(scene, "s1");
+		await panel.onOpen();
+		panel.contentEl.querySelector<HTMLButtonElement>(".editorialist-suggestion__footer-actions [aria-expanded]")!.click();
+		expect(panel.contentEl.querySelector(".editorialist-reviewer-picker")).not.toBeNull();
+		scene.notePath = "Book/9 Elizabeth at Netherfield.md";
+		panel.render();
+		expect(panel.contentEl.querySelector(".editorialist-reviewer-picker")).toBeNull();
+	});
+
+	it("distinguishes a missing quotation from evidence of a prior revision", async () => {
+		const edit = copyEdit("s1", 0, "She paused.", "She waited.");
+		edit.location.primary = { text: "She paused.", matchType: "none" };
+		const { root } = await render(edit);
+		expect(root.textContent).toContain("Passage not found");
+		expect(root.textContent).not.toContain("Already revised");
+		expect(root.querySelector(".editorialist-panel__reconcile")).toBeNull();
 	});
 });

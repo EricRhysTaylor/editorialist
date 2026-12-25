@@ -4,7 +4,7 @@ import type EditorialistPlugin from "../main";
 import { registerCommands } from "./Commands";
 
 describe("localized command registration preserves the command contract", () => {
-	it("keeps command IDs, English names, ordering and delegation unchanged", () => {
+	it("registers the expected command IDs, English names, order and delegation", () => {
 		const commands: Command[] = [];
 		const invoked: string[] = [];
 		const host = {
@@ -35,7 +35,7 @@ describe("localized command registration preserves the command contract", () => 
 			["review-pending-edits", "Review pending edits in active book"],
 			["end-current-review-round", "Clear feedback from scenes"],
 			["rescan-review-blocks", "Rescan review blocks for cleanup"],
-			["backup-selection-to-cut-file", "Backup selection to cut file"],
+			["backup-selection-to-cut-file", "Copy selection to cut file"],
 			["insert-author-query", "Insert author query"],
 			["respond-to-editor", "Write your response to the editor"],
 			["anchor-selection-to-editorialism", "Anchor selection to editorialism directive"],

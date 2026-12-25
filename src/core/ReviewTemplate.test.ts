@@ -104,8 +104,8 @@ describe("buildReviewTemplate — direct vs advisory", () => {
 	});
 
 	it("names what the author actually sees for an advisory entry", () => {
-		expect(out).toContain("Develop this beat");
-		expect(out).toContain("Condense this paragraph");
+		expect(out).toContain("original passage and your");
+		expect(out).toContain("without a proposed version to copy");
 	});
 
 	it("tells the reviewer advisory is a legitimate answer, not a failure", () => {

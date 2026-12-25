@@ -11,9 +11,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ToolbarOverlayController } from "./ToolbarOverlayController";
 import type { ToolbarState } from "../ui/Toolbar";
 
-function fakeEditorView() {
+function fakeEditorView(ownerDocument?: Document) {
 	return {
 		scrollDOM: {
+			ownerDocument,
 			addEventListener: vi.fn(),
 			removeEventListener: vi.fn(),
 			getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, bottom: 200 }),
@@ -78,6 +79,19 @@ function makeController(selectedId: string | null = null) {
 const panel = { mode: "panel" } as ToolbarState;
 
 describe("ToolbarOverlayController", () => {
+	it("builds in the manuscript document even when another window has focus", () => {
+		const createToolbarElement = vi.fn(() => fakeToolbarEl());
+		const controller = new ToolbarOverlayController({
+			getActiveHighlightRange: () => null,
+			getSelectedSuggestionId: () => null,
+			createToolbarElement,
+		});
+		// SAFE: the controller only forwards this object to the renderer.
+		const manuscript = {} as Document;
+		controller.sync(fakeEditorView(manuscript), panel, null);
+		expect(createToolbarElement).toHaveBeenCalledWith(panel, manuscript);
+	});
+
 	it("renders for an overlay state and rAF-dedupes position updates", () => {
 		const { controller, getEl } = makeController();
 		controller.sync(fakeEditorView(), panel, null);

@@ -363,7 +363,7 @@ export default class EditorialistPlugin extends Plugin {
 	private readonly toolbarOverlay = new ToolbarOverlayController({
 		getActiveHighlightRange: () => this.activeHighlightRange,
 		getSelectedSuggestionId: () => this.store.getState().selectedSuggestionId ?? null,
-		createToolbarElement: (state) => createReviewToolbarElement(this, state),
+		createToolbarElement: (state, doc) => createReviewToolbarElement(this, state, doc),
 	});
 	private readonly batchProcessor = new ReviewBatchProcessor({
 		app: this.app,
