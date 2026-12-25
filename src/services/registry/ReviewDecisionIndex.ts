@@ -93,15 +93,18 @@ export class ReviewDecisionIndex {
 
 	// An acceptance belongs to one entry of one review pass, so its key adds both
 	// to the entry's own words: another pass, or a second entry with the same
-	// words, has its own. A Studio mark's key already names one entry.
+	// words, has its own. A Studio mark's key already names one entry. A raw
+	// block belongs to no pass, so nothing says later whose acceptance it was:
+	// it has no key.
 	private acceptanceKeys(notePath: string, suggestion: ReviewSuggestion): string[] {
 		const { studioId, batchId, twin } = suggestion.source;
-		if (studioId && batchId) return this.studioKeys(notePath, batchId, studioId);
+		if (!batchId) return [];
+		if (studioId) return this.studioKeys(notePath, batchId, studioId);
 		return this.keysForParts(notePath, suggestion, suggestion.parsedParts ?? getSuggestionSignatureParts(suggestion))
 			.map((key) => this.acceptanceKey(key, batchId, twin));
 	}
 
-	private acceptanceKey(key: string, batchId = "", twin = 0): string {
+	private acceptanceKey(key: string, batchId: string | undefined, twin = 0): string {
 		return [key, "accepted", batchId, twin].join("::");
 	}
 
@@ -206,6 +209,7 @@ export class ReviewDecisionIndex {
 	// Mutates `index` in place; returns whether the caller should persist.
 	// Three branches preserved exactly:
 	//   - no key derivable -> no-op (false)
+	//   - an entry of a raw block accepted -> only its earlier decision goes
 	//   - same status already at the canonical key -> no-op (false)
 	//   - same status at a stale (legacy) key -> migrate to canonical (true)
 	//   - real change -> drop legacy variants, write canonical record (true)
@@ -217,6 +221,11 @@ export class ReviewDecisionIndex {
 		status: PersistedReviewDecisionRecord["status"],
 		options?: { sessionId?: string; sessionStartedAt?: number; applied?: AppliedChange },
 	): boolean {
+		if (status === "accepted" && !suggestion.source.batchId) {
+			const earlier = this.keysFor(notePath, suggestion).filter((each) => index[each]);
+			for (const each of earlier) delete index[each];
+			return earlier.length > 0;
+		}
 		const key = (status === "accepted" ? this.acceptanceKeys(notePath, suggestion) : this.keysFor(notePath, suggestion))[0];
 		if (!key) {
 			return false;
@@ -276,23 +285,6 @@ export class ReviewDecisionIndex {
 		const accepted = this.acceptanceKeys(notePath, suggestion).filter((key) => index[key]?.status === "accepted");
 		for (const key of accepted) delete index[key];
 		return accepted.length > 0;
-	}
-
-	// Files the acceptances of a raw review block's entries under the batch the
-	// block is about to be stamped with. Mutates `index` in place; returns
-	// whether the caller should persist.
-	moveAcceptancesToBatch(index: Index, notePath: string, suggestions: ReviewSuggestion[], batchId: string): boolean {
-		let moved = false;
-		for (const suggestion of suggestions) {
-			if (suggestion.source.batchId) continue;
-			const record = this.getRecord(index, notePath, suggestion);
-			const [key] = this.acceptanceKeys(notePath, { ...suggestion, source: { ...suggestion.source, batchId } });
-			if (record?.status !== "accepted" || !key) continue;
-			this.clearAcceptance(index, notePath, suggestion);
-			index[key] = { ...record, key, sessionId: batchId };
-			moved = true;
-		}
-		return moved;
 	}
 
 	/** Capture only this suggestion's records so a failed decision restores its exact prior state. */

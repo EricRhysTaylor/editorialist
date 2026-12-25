@@ -1,5 +1,11 @@
 import { computeNoteTextFingerprint } from "./review/SessionAxis";
 
+/** The whole note right before and after an accepted suggestion went in. */
+export interface NoteChange {
+	before: string;
+	after: string;
+}
+
 /** A stretch of the note: its first characters, and the length and fingerprint of all of it. */
 export interface NoteExcerpt {
 	start: string;

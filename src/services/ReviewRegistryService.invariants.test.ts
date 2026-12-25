@@ -675,7 +675,7 @@ describe("invariant: reset/cleanup paths remove stale registry data", () => {
 		const { service } = makeService();
 		const keep = suggestion("r1", "accepted");
 		const drop = suggestion("r2", "rejected");
-		await service.persistReviewDecision("k.md", keep, "accepted", {
+		await service.persistReviewDecision("k.md", keep, "rewritten", {
 			persist: false,
 			sessionId: "KEEP",
 		});
@@ -704,7 +704,7 @@ describe("invariant: reset/cleanup paths remove stale registry data", () => {
 
 	it("resetAllRevisionHistory empties every index and zeroes reviewer stats", async () => {
 		const { service, directory } = makeService();
-		await service.persistReviewDecision("n.md", suggestion("r1", "pending"), "accepted", {
+		await service.persistReviewDecision("n.md", suggestion("r1", "pending"), "rewritten", {
 			persist: false,
 		});
 		await service.syncReviewerSignalsForSession(

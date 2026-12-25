@@ -90,6 +90,7 @@ async function acceptFirst(prose: string, entry: string) {
 
 const EDIT = "=== EDIT ===\nOriginal: She grinned widely.\nRevised: She smiled.";
 
+const CUT = "=== CUT ===\nTarget: The rain fell.";
 const MOVE = "=== MOVE ===\nTarget: She left.\nAfter: He sat.";
 const edit = (original: string, revised: string) => `=== EDIT ===\nOriginal: ${original}\nRevised: ${revised}`;
 const added = (directive: string, body = "The door closed.") => edit("(scene)", `(${directive}) ${body}`);
@@ -402,7 +403,7 @@ describe("an accepted suggestion after a restart", () => {
 				persistContributorProfilesIfNeeded: async () => undefined,
 				findDuplicateSweep: () => null,
 				recordImportedBatch: async () => undefined,
-				moveAcceptancesToBatch: (path: string, text: string, batchId: string) => run.service.moveAcceptancesToBatch(path, text, batchId),
+				saveRawAcceptances: (...args: Parameters<typeof run.service.saveRawAcceptances>) => run.service.saveRawAcceptances(...args),
 			} as unknown as ReviewBatchProcessorHost).formalizeAuthoredReviewBlockInActiveNote(false);
 			expect(note.text).toContain("BatchId: b7");
 		}
@@ -422,38 +423,103 @@ describe("an accepted suggestion after a restart", () => {
 			await expectAccepted(note, run.save());
 		});
 
+		const SMILED = "She smiled. The rain fell on the town all day, and no one came to the door.";
+		const statuses = (run: ReturnType<typeof start>) => run.all().map((item) => item.status);
+		const decisions = (run: ReturnType<typeof start>) => Object.keys(run.service.buildPluginData([]).reviewDecisionIndex);
+
+		it("saves no acceptance, and drops an earlier decision, before it is formalized", async () => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${raw(EDIT)}` };
+			const run = start(note);
+			await run.service.persistReviewDecision(PATH, run.first(), "rejected");
+			await run.machine.applySuggestionById(run.first().id);
+			expect(run.first().status).toBe("accepted");
+			expect(decisions(run)).toEqual([]);
+		});
+
+		it("does not mark the same edit in a raw block that replaced it", async () => {
+			const note = { text: `She grinned widely. The rain fell.\n\n${raw(EDIT)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			note.text = `She smiled. The rain fell. Later, at dusk, she sat by the fire and then: She grinned widely.\n\n${raw(`${EDIT}\nWhy: Again.`)}`;
+			expect(statuses(start(note, run.save()))).toEqual(["pending"]);
+			note.text = note.text.replace("\nWhy: Again.", "");
+			expect(statuses(start(note, run.save()))).toEqual(["pending"]);
+			run.rebuild();
+			note.text = note.text.replace(raw(EDIT), raw(`${EDIT}\n\n${CUT}`));
+			await formalize(note, run);
+			expect(statuses(run)[0]).toBe("pending");
+			expect(statuses(start(note, run.save()))[0]).toBe("pending");
+		});
+
+		it("does not mark the second of two raw blocks once the first is deleted", async () => {
+			for (const second of [raw(EDIT), raw(`${EDIT}\n\n${CUT}`)]) {
+				const note = { text: `She grinned widely. The rain fell.\n\n${raw(EDIT)}\n\n${second}` };
+				const run = start(note);
+				await run.machine.applySuggestionById(run.first().id);
+				note.text = `She smiled. The rain fell. Later, at dusk, she sat by the fire and then: She grinned widely.\n\n${second}`;
+				expect(statuses(start(note, run.save()))[0]).toBe("pending");
+				await formalize(note, run);
+				expect(statuses(start(note, run.save()))[0]).toBe("pending");
+			}
+		});
+
+		it("does not offer added text a second time once it is formalized", async () => {
+			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append"))}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			await formalize(note, run);
+			for (const each of [run, start(note, run.save())]) {
+				await each.machine.applySuggestionsAsBatch(each.all().filter((item) => item.status === "pending").map((item) => item.id));
+				expect(note.text.split("```")[0]!.match(/The door closed\./g)).toHaveLength(1);
+			}
+		});
+
+		it.each([["right before the block", "The rain fell. She smiled."], ["farther from it", SMILED]])("opens again when an edit %s is undone after formalizing", async (_name, end) => {
+			const prose = end.replace("She smiled.", "She grinned widely.");
+			const note = { text: `${prose}\n\n${raw(EDIT)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			await formalize(note, run);
+			await expectAccepted(note, run.save());
+			note.text = note.text.replace(end, prose);
+			run.rebuild();
+			expect(run.first().status).toBe("pending");
+			expect(start(note, run.save()).first().status).toBe("pending");
+		});
+
+		it("saves every acceptance of the block before the panel is rebuilt", async () => {
+			const note = { text: `She smiled. The rain fell. She grinned widely.\n\nShe left.\n\n${raw(`${EDIT}\n\n${added("append")}`)}` };
+			const run = start(note);
+			await run.machine.applySuggestionsAsBatch(run.all().map((item) => item.id));
+			await formalize(note, run);
+			for (const each of [run, start(note, run.save())]) expect(statuses(each)).toEqual(["accepted", "accepted"]);
+		});
+
+		it("is not saved by formalizing after Undo", async () => {
+			const note = { text: `She smiled. The rain fell. She grinned widely.\n\n${raw(EDIT)}` };
+			const run = start(note);
+			const batch = await run.machine.applySuggestionsAsBatch([run.first().id]);
+			expect(await run.machine.undoAppliedBatch(batch!)).toBe(true);
+			await formalize(note, run);
+			expect(decisions(run)).toEqual([]);
+			expect(run.first().status).not.toBe("accepted");
+		});
+
+		it("saves an acceptance made after formalizing as usual", async () => {
+			const note = { text: `She smiled. The rain fell. She grinned widely.\n\n${raw(EDIT)}` };
+			const run = start(note);
+			await formalize(note, run);
+			await run.machine.applySuggestionById(run.first().id);
+			await expectAccepted(note, run.save());
+		});
+
 		it("keeps which of two equal entries was accepted, and leaves another pass alone", async () => {
 			const note = { text: `The rain fell. She grinned widely.\n\n${block(EDIT)}\n\n${raw(`${EDIT}\n\n${EDIT}`)}` };
 			const run = start(note);
 			await run.machine.applySuggestionById(run.all()[2]!.id);
 			write(note, (prose) => `${prose} He sat and waited a long while by the cold door. She grinned widely.`);
-			const next = start(note, run.save());
-			await formalize(note, next);
-			for (const each of [next, start(note, next.save())]) expect(each.all().map((item) => item.status)).toEqual(["pending", "pending", "accepted"]);
-		});
-
-		it("opens again when the change is undone after the block is formalized", async () => {
-			const prose = "She grinned widely. The rain fell on the town all day, and no one came to the door.";
-			const note = { text: `${prose}\n\n${raw(EDIT)}` };
-			const run = start(note);
-			await run.machine.applySuggestionById(run.first().id);
 			await formalize(note, run);
-			note.text = note.text.replace("She smiled.", "She grinned widely.");
-			expect(start(note, run.save()).first().status).toBe("pending");
-		});
-
-		it("stays accepted when it was accepted before an acceptance named its pass", async () => {
-			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append"))}` };
-			const run = start(note);
-			await run.machine.applySuggestionById(run.first().id);
-			const data = run.save() as { reviewDecisionIndex: Record<string, { key: string; sessionId?: string; applied?: unknown }> };
-			const [record] = Object.values(data.reviewDecisionIndex);
-			const key = record!.key.replace(/::accepted::::0$/, "");
-			data.reviewDecisionIndex = { [key]: { ...record!, key, sessionId: "b1", applied: undefined } };
-			const next = start(note, data);
-			await formalize(note, next);
-			expect(next.first().status).toBe("accepted");
-			await expectAccepted(note, next.save());
+			expect(statuses(start(note, run.save()))).toEqual(["pending", "pending", "accepted"]);
 		});
 	});
 

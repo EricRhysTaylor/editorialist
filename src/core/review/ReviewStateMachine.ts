@@ -13,7 +13,7 @@ import {
 	getAdjacentRevealableSuggestionId as getAdjacentRevealableSuggestionIdShared,
 	hasLiveActionableSuggestions as hasLiveActionableSuggestionsShared,
 } from "./SuggestionTraversal";
-import { recordAppliedChange, type AppliedChange } from "../AppliedChange";
+import type { NoteChange } from "../AppliedChange";
 import { ReviewMutationScope } from "./ReviewMutationScope";
 import { computeNoteTextFingerprint } from "./SessionAxis";
 import type { ReviewSuggestion } from "../../models/ReviewSuggestion";
@@ -342,10 +342,10 @@ export class ReviewStateMachine {
 			return null;
 		}
 
-		const applied = recordAppliedChange(
-			context.text,
-			context.text.slice(0, applyPlan.from) + applyPlan.text + context.text.slice(applyPlan.to),
-		);
+		const change = {
+			before: context.text,
+			after: context.text.slice(0, applyPlan.from) + applyPlan.text + context.text.slice(applyPlan.to),
+		};
 		const editor = (context.view as { editor: EditorLike }).editor;
 		const from = editor.offsetToPos(applyPlan.from);
 		const to = editor.offsetToPos(applyPlan.to);
@@ -370,7 +370,7 @@ export class ReviewStateMachine {
 				persist: false,
 				sessionId,
 				sessionStartedAt,
-				applied,
+				change,
 			});
 			await this.host.refreshSessionAfterAcceptedEdit(session, suggestion.id);
 			await this.host.registry.syncReviewerSignalsForSession(this.host.store.getSession(), {
@@ -399,7 +399,7 @@ export class ReviewStateMachine {
 			await this.repairFailedAcceptedEdit(context.filePath, suggestion, {
 				start: appliedStartOffset,
 				end: appliedEndOffset,
-			}, applied);
+			}, change);
 		}
 
 		return {
@@ -589,7 +589,7 @@ export class ReviewStateMachine {
 		notePath: string,
 		suggestion: ReviewSuggestion,
 		appliedRange: { start: number; end: number },
-		applied: AppliedChange | undefined,
+		noteChange: NoteChange,
 	): Promise<void> {
 		const change = this.host.getLastAppliedChange();
 		if (!change || change.suggestionId !== suggestion.id || change.notePath !== notePath) {
@@ -616,7 +616,7 @@ export class ReviewStateMachine {
 				persist: false,
 				sessionId,
 				sessionStartedAt,
-				applied,
+				change: noteChange,
 			});
 			await this.host.registry.syncSceneInventoryForSession(this.host.store.getSession());
 		} catch {

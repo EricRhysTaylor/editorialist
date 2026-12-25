@@ -1,11 +1,11 @@
-import { isChangeUndone, type AppliedChange } from "../core/AppliedChange";
+import { isChangeUndone, recordAppliedChange, type NoteChange } from "../core/AppliedChange";
 import { knownManuscriptFolders } from "../core/ManuscriptReassociation";
 import { resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
 import { saveOpenEditors } from "./SaveOpenEditors";
 import { normalizeEditorialDeliveries, updateDelivery, type EditorialDelivery } from "../core/EditorialDeliveries";
 import { normalizeRevisionPlans, emptyRevisionPlan, type RevisionPlan, type RevisionPlanStore } from "../core/planning/RevisionPlan";
 import { TFile, TFolder, type App } from "obsidian";
-import { findImportedReviewBlocks } from "../core/ReviewBlockFormat";
+import { extractReviewBlocks, findImportedReviewBlocks } from "../core/ReviewBlockFormat";
 import type { ReviewEngine } from "../core/ReviewEngine";
 import {
 	isSceneNoteForScope,
@@ -131,6 +131,9 @@ export class ReviewRegistryService {
 	private readonly sweepManager: SweepRegistryManager;
 	private readonly inventoryBuilder: SceneInventoryBuilder;
 	private readonly decisionIndex: ReviewDecisionIndex;
+	// What was accepted in raw review blocks since the plugin started. It is only
+	// saved once the block is formalized and so belongs to a pass.
+	private readonly rawAcceptances = new Map<string, { notePath: string; block: string; entryIndex: number; change: NoteChange }>();
 
 	constructor(
 		private readonly app: App,
@@ -768,25 +771,44 @@ export class ReviewRegistryService {
 		notePath: string,
 		suggestion: ReviewSuggestion,
 		status: PersistedReviewDecisionRecord["status"],
-		options?: { persist?: boolean; sessionId?: string; sessionStartedAt?: number; applied?: AppliedChange },
+		options?: { persist?: boolean; sessionId?: string; sessionStartedAt?: number; change?: NoteChange },
 	): Promise<void> {
+		const { change } = options ?? {};
+		const { batchId, blockIndex, entryIndex } = suggestion.source;
+		const rawKey = `${notePath}::${suggestion.id}`;
+		this.rawAcceptances.delete(rawKey);
+		if (status === "accepted" && !batchId && change) {
+			const blocks = extractReviewBlocks(change.before, { stopAtFence: false }).map((each) => change.before.slice(each.startOffset, each.endOffset));
+			const block = blocks[blockIndex];
+			// Two blocks that read the same can't be told apart later.
+			if (block && blocks.indexOf(block) === blocks.lastIndexOf(block)) this.rawAcceptances.set(rawKey, { notePath, block, entryIndex, change });
+		}
 		const changed = this.decisionIndex.persist(this.reviewDecisionIndex, notePath, suggestion, status, {
 			sessionId: options?.sessionId,
 			sessionStartedAt: options?.sessionStartedAt,
-			applied: options?.applied,
+			applied: change && recordAppliedChange(change.before, change.after),
 		});
 		if (changed && options?.persist !== false) {
 			await this.persistData();
 		}
 	}
 
-	// A raw review block in `noteText` is about to be stamped with `batchId`.
-	// Call it before the note changes: the next session is built from the note.
-	async moveAcceptancesToBatch(notePath: string, noteText: string, batchId: string): Promise<void> {
-		const { suggestions } = this.reviewEngine.buildSession(notePath, noteText, null);
-		if (this.decisionIndex.moveAcceptancesToBatch(this.reviewDecisionIndex, notePath, suggestions, batchId)) {
-			await this.persistData();
+	// The raw block with `rawBlock` for its text was given a batch: `stamp` does
+	// that to a note, and `stampedNote` is the open one. What the author accepted
+	// in it since the plugin started is saved under that batch. Call it before the
+	// open note changes: the next session is built from the note.
+	async saveRawAcceptances(notePath: string, rawBlock: string, stampedNote: string, batchId: string, stamp: (noteText: string) => string): Promise<void> {
+		const { suggestions } = this.reviewEngine.buildSession(notePath, stampedNote, null);
+		let saved = false;
+		for (const [key, { block, entryIndex, change, ...accepted }] of this.rawAcceptances) {
+			if (accepted.notePath !== notePath || block !== rawBlock) continue;
+			this.rawAcceptances.delete(key);
+			const suggestion = suggestions.find(({ source }) => source.batchId === batchId && source.entryIndex === entryIndex);
+			if (!suggestion) continue;
+			const applied = recordAppliedChange(stamp(change.before), stamp(change.after));
+			saved = this.decisionIndex.persist(this.reviewDecisionIndex, notePath, suggestion, "accepted", { applied }) || saved;
 		}
+		if (saved) await this.persistData();
 	}
 
 	// Ends the acceptance of a suggestion whose change was undone.
@@ -795,6 +817,7 @@ export class ReviewRegistryService {
 		suggestion: ReviewSuggestion,
 		options?: { persist?: boolean },
 	): Promise<void> {
+		this.rawAcceptances.delete(`${notePath}::${suggestion.id}`);
 		const removed = this.decisionIndex.clearAcceptance(this.reviewDecisionIndex, notePath, suggestion);
 		if (removed && options?.persist !== false) {
 			await this.persistData();

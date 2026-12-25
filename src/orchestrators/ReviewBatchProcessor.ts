@@ -72,8 +72,8 @@ export interface ReviewBatchProcessorHost {
 		status: ReviewSweepStatus,
 		currentNotePath?: string,
 	): Promise<void>;
-	/** Files the acceptances of the note's raw review block under the batch it is about to be stamped with. */
-	moveAcceptancesToBatch(notePath: string, noteText: string, batchId: string): Promise<void>;
+	/** Saves what was accepted in a raw review block, under the batch it is about to be stamped with. */
+	saveRawAcceptances(notePath: string, rawBlock: string, stampedNote: string, batchId: string, stamp: (noteText: string) => string): Promise<void>;
 	getSweepRegistryEntry(batchId?: string): ReviewSweepRegistryEntry | null;
 	updateSweepRegistry(
 		batchId: string,
@@ -319,7 +319,8 @@ export class ReviewBatchProcessor {
 		);
 		const nextText =
 			liveText.slice(0, liveBlock.startOffset) + stampedBlock + liveText.slice(liveBlock.endOffset);
-		const acceptancesSaved = this.host.moveAcceptancesToBatch(context.filePath, liveText, batch.batchId);
+		const acceptancesSaved = this.host.saveRawAcceptances(context.filePath, rawBlockText, nextText, batch.batchId,
+			(noteText) => noteText.replace(rawBlockText, () => stampedBlock));
 		context.view.editor.setValue(nextText);
 		await acceptancesSaved;
 
