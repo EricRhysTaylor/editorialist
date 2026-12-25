@@ -98,7 +98,7 @@ function isInParagraph(text: string, at: number, linkEnd: number): boolean {
 	for (const [index, line] of lines.entries()) {
 		const marks = LINE_MARKS.exec(line)![0];
 		const quote = /^(?:[ \t]*>)*/.exec(line)![0];
-		const body = line.slice(quote.length).replace(quote ? /^ / : /^/, "");
+		const body = quote ? line.slice(quote.length).replace(/^ /, "") : line;
 		const indent = widthOf(/^[ \t]*/.exec(body)![0]);
 		const content = body.trimStart();
 		const deeper = marks.split(">").length - 1;

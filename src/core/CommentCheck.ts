@@ -60,7 +60,7 @@ function looksReversed(first: string, between: string, second: string): boolean 
 // What stands for other text when it is read, with what it reads as. Math, and code with a number in it,
 // can always be an amount.
 const READ_AS: ((text: string) => string)[] = [
-	(text) => text.replace(/<!--[^]*?-->/g, ""),
+	(text) => text.replace(/<!--[^]*?-->/g, " "),
 	(text) => text.replace(/!\[\[[^[\]\n]*\]\]|!\[[^[\]\n]*\]\([^()\n]*\)|\[\^[^[\]\n]*\]/g, ""), // an embed, a picture, a footnote's number
 	(text) => text.replace(new RegExp(LITERAL[1]!, "g"), (code) => /\p{N}/u.test(code) ? "1" : "x"),
 	(text) => text.replace(new RegExp(LITERAL.slice(2, 4).join("|"), "g"), "1"),
