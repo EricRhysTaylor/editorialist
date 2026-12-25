@@ -16,6 +16,7 @@
 // load->build->load round-trip), the state-machine golden traces, plus
 // direct unit tests in ReviewDecisionIndex.test.ts.
 
+import type { AppliedChange } from "../../core/AppliedChange";
 import { getLegacyContributorSignatureKind } from "../../core/ContributorIdentity";
 import { getSuggestionSignatureParts } from "../../core/OperationSupport";
 import { resolveSuggestionBatchId } from "../../core/review/BatchAttribution";
@@ -44,9 +45,16 @@ export class ReviewDecisionIndex {
 	// Duplicate shapes are collapsed (some suggestions produce identical
 	// canonical+legacy strings); preserves the original `filter(indexOf)` dedupe.
 	// (was ReviewRegistryService.createPersistedReviewDecisionKeys)
+	// A suggestion whose payload matching replaced also has the keys of its own
+	// words (`parsedParts`).
 	keysFor(notePath: string, suggestion: ReviewSuggestion): string[] {
 		const { studioId, batchId } = suggestion.source;
 		if (studioId && batchId) return this.studioKeys(notePath, batchId, studioId);
+		const keys = this.keysForParts(notePath, suggestion, getSuggestionSignatureParts(suggestion));
+		return suggestion.parsedParts ? [...new Set([...keys, ...this.keysForParts(notePath, suggestion, suggestion.parsedParts)])] : keys;
+	}
+
+	private keysForParts(notePath: string, suggestion: ReviewSuggestion, parts: string[]): string[] {
 		const keys: string[] = [];
 		for (const noteIdentity of this.deps.noteIdentitiesOf(notePath)) {
 			keys.push(
@@ -58,7 +66,7 @@ export class ReviewDecisionIndex {
 					suggestion.contributor.raw.rawType ?? "",
 					suggestion.contributor.raw.rawProvider ?? "",
 					suggestion.contributor.raw.rawModel ?? "",
-					...getSuggestionSignatureParts(suggestion),
+					...parts,
 					suggestion.why ?? "",
 				].join("::"),
 			);
@@ -69,7 +77,7 @@ export class ReviewDecisionIndex {
 					suggestion.executionMode,
 					suggestion.contributor.displayName,
 					getLegacyContributorSignatureKind(suggestion.contributor),
-					...getSuggestionSignatureParts(suggestion),
+					...parts,
 					suggestion.why ?? "",
 				].join("::"),
 			);
@@ -83,13 +91,44 @@ export class ReviewDecisionIndex {
 		return this.deps.noteIdentitiesOf(notePath).map(note => [note, "studio", batchId, studioId].join("::"));
 	}
 
+	// An acceptance belongs to one entry of one review pass, so its key adds both
+	// to the entry's own words: another pass, or a second entry with the same
+	// words, has its own. A Studio mark's key already names one entry. A raw
+	// block belongs to no pass, so nothing says later whose acceptance it was:
+	// it has no key.
+	private acceptanceKeys(notePath: string, suggestion: ReviewSuggestion): string[] {
+		const { studioId, batchId, twin } = suggestion.source;
+		if (!batchId) return [];
+		if (studioId) return this.studioKeys(notePath, batchId, studioId);
+		return this.keysForParts(notePath, suggestion, suggestion.parsedParts ?? getSuggestionSignatureParts(suggestion))
+			.map((key) => this.acceptanceKey(key, batchId, twin));
+	}
+
+	private acceptanceKey(key: string, batchId: string | undefined, twin = 0): string {
+		return [key, "accepted", batchId, twin].join("::");
+	}
+
+	// An acceptance saved without its pass and entry in the key still says its
+	// pass when it has a sessionId. One without is taken as it always was.
+	private isOwn(record: PersistedReviewDecisionRecord, { studioId, batchId, twin }: ReviewSuggestion["source"]): boolean {
+		return record.status !== "accepted" || Boolean(studioId) || !record.sessionId || !batchId || (record.sessionId === batchId && !twin);
+	}
+
+	private ownKeys(index: Index, notePath: string, suggestion: ReviewSuggestion): string[] {
+		const shared = this.keysFor(notePath, suggestion).filter((key) => {
+			const record = index[key];
+			return !record || this.isOwn(record, suggestion.source);
+		});
+		return [...new Set([...this.acceptanceKeys(notePath, suggestion), ...shared])];
+	}
+
 	// (was ReviewRegistryService.getPersistedReviewDecisionRecord)
 	getRecord(
 		index: Index,
 		notePath: string,
 		suggestion: ReviewSuggestion,
 	): PersistedReviewDecisionRecord | undefined {
-		for (const key of this.keysFor(notePath, suggestion)) {
+		for (const key of this.ownKeys(index, notePath, suggestion)) {
 			const record = index[key];
 			if (record) {
 				return record;
@@ -105,7 +144,10 @@ export class ReviewDecisionIndex {
 			...session,
 			suggestions: session.suggestions.map((suggestion) => {
 				const record = this.getRecord(index, session.notePath, suggestion);
-				if (!record) {
+				// The engine has already weighed an acceptance against the note's text.
+				// One made in a raw block has no record, but it names its change.
+				const isRawAccepted = !suggestion.source.batchId && suggestion.status === "accepted" && suggestion.acceptedChange;
+				if (!record || record.status === "accepted" || isRawAccepted) {
 					return suggestion;
 				}
 
@@ -169,6 +211,7 @@ export class ReviewDecisionIndex {
 	// Mutates `index` in place; returns whether the caller should persist.
 	// Three branches preserved exactly:
 	//   - no key derivable -> no-op (false)
+	//   - an entry of a raw block accepted -> only its earlier decision goes
 	//   - same status already at the canonical key -> no-op (false)
 	//   - same status at a stale (legacy) key -> migrate to canonical (true)
 	//   - real change -> drop legacy variants, write canonical record (true)
@@ -178,13 +221,25 @@ export class ReviewDecisionIndex {
 		notePath: string,
 		suggestion: ReviewSuggestion,
 		status: PersistedReviewDecisionRecord["status"],
-		options?: { sessionId?: string; sessionStartedAt?: number },
+		options?: { sessionId?: string; sessionStartedAt?: number; applied?: AppliedChange },
 	): boolean {
-		const keys = this.keysFor(notePath, suggestion);
-		const key = keys[0];
+		if (status === "accepted" && !suggestion.source.batchId) {
+			const earlier = this.keysFor(notePath, suggestion).filter((each) => index[each]);
+			for (const each of earlier) delete index[each];
+			return earlier.length > 0;
+		}
+		const key = (status === "accepted" ? this.acceptanceKeys(notePath, suggestion) : this.keysFor(notePath, suggestion))[0];
 		if (!key) {
 			return false;
 		}
+		// Another pass's acceptance may hold this key. It moves to its own.
+		const held = index[key];
+		if (held && !this.isOwn(held, suggestion.source)) {
+			const own = this.acceptanceKey(key, held.sessionId);
+			index[own] ??= { ...held, key: own };
+			delete index[key];
+		}
+		const keys = this.ownKeys(index, notePath, suggestion);
 		const existing = keys
 			.map((candidate) => index[candidate])
 			.find((record): record is PersistedReviewDecisionRecord => Boolean(record));
@@ -194,14 +249,21 @@ export class ReviewDecisionIndex {
 				index[key] = {
 					...existing,
 					key,
+					applied: options?.applied,
 				};
 				return true;
 			}
-			return false;
+			// Accepted again after an undo: only the latest change can be undone.
+			if (JSON.stringify(existing.applied) === JSON.stringify(options?.applied)) return false;
+			index[key] = { ...existing, applied: options?.applied };
+			return true;
 		}
 
 		for (const candidate of keys) {
-			if (candidate !== key) {
+			const record = index[candidate];
+			// Accepting here does not end another pass's decision on the same words.
+			const isOthers = status === "accepted" && record?.status !== "accepted" && record?.sessionId && record.sessionId !== suggestion.source.batchId;
+			if (candidate !== key && !isOthers) {
 				delete index[candidate];
 			}
 		}
@@ -212,30 +274,35 @@ export class ReviewDecisionIndex {
 			updatedAt: this.now(),
 			sessionId: resolveSuggestionBatchId(suggestion, options?.sessionId),
 			sessionStartedAt: options?.sessionStartedAt,
+			...(options?.applied ? { applied: options.applied } : {}),
 		};
 		return true;
 	}
 
+	// Saves what was accepted in a raw block under the batch the block is given,
+	// and touches nothing else: what is filed under the words alone may be
+	// another entry's. Returns the record's key.
+	saveAcceptance(index: Index, notePath: string, suggestion: ReviewSuggestion, batchId: string, applied?: AppliedChange): string | undefined {
+		const key = this.acceptanceKeys(notePath, suggestion)[0];
+		if (key) index[key] = { key, status: "accepted", updatedAt: this.now(), sessionId: batchId, ...(applied ? { applied } : {}) };
+		return key;
+	}
+
+	// Ends an acceptance whose change was undone, an older one filed under the
+	// entry's words alone included. Any other decision there stays: it may be
+	// another pass's. What was accepted in a raw block has no record to end.
 	// Mutates `index` in place; returns whether anything was removed (so the
 	// caller knows to persist).
-	// (was ReviewRegistryService.clearPersistedReviewDecision body)
-	clear(index: Index, notePath: string, suggestion: ReviewSuggestion): boolean {
-		const keys = this.keysFor(notePath, suggestion);
-		let removed = false;
-		for (const key of keys) {
-			if (!index[key]) {
-				continue;
-			}
-
-			delete index[key];
-			removed = true;
-		}
-		return removed;
+	clearAcceptance(index: Index, notePath: string, suggestion: ReviewSuggestion): boolean {
+		if (!suggestion.source.batchId) return false;
+		const accepted = this.ownKeys(index, notePath, suggestion).filter((key) => index[key]?.status === "accepted");
+		for (const key of accepted) delete index[key];
+		return accepted.length > 0;
 	}
 
 	/** Capture only this suggestion's records so a failed decision restores its exact prior state. */
 	captureRollback(index: Index, notePath: string, suggestion: ReviewSuggestion): () => void {
-		const keys = this.keysFor(notePath, suggestion);
+		const keys = [...new Set([...this.acceptanceKeys(notePath, suggestion), ...this.keysFor(notePath, suggestion)])];
 		const before = keys.map((key) => ({ key, record: index[key] ? { ...index[key] } : undefined }));
 		return () => {
 			for (const { key, record } of before) {

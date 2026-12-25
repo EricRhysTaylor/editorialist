@@ -9,9 +9,9 @@ import type {
 	ReviewSuggestion,
 	ReviewTargetRef,
 } from "../models/ReviewSuggestion";
-import { rewriteAnchorEdit } from "./AnchorDirective";
+import { anchorEditBody, rewriteAnchorEdit } from "./AnchorDirective";
 import { FORMATTING_CONFLICT_REASON, FORMATTING_KEPT_REASON, planEmphasisReplacement } from "./EmphasisCarry";
-import { createSuggestionApplyPlan } from "./OperationSupport";
+import { createSuggestionApplyPlan, getSuggestionSignatureParts } from "./OperationSupport";
 import { findApproximateMatch, findExactMatches, findFuzzyMatches, normalizeMatchText } from "./TextMatching";
 
 interface TextResolution {
@@ -103,17 +103,19 @@ export class MatchEngine {
 		noteText: string,
 		suggestion: EditSuggestion,
 	): (EditSuggestion & { directiveReason: string }) | null {
-		const rewrite = rewriteAnchorEdit(
-			noteText,
-			suggestion.payload.original,
-			suggestion.payload.revised,
-		);
+		const { original, revised } = suggestion.payload;
+		// Once the text is in, the directive could point at a paragraph written since.
+		const added = suggestion.status === "accepted" ? anchorEditBody(original, revised) : null;
+		const rewrite = added === null
+			? rewriteAnchorEdit(noteText, original, revised)
+			: { original, revised: added, reason: "" };
 		if (!rewrite) {
 			return null;
 		}
 
 		return {
 			...suggestion,
+			parsedParts: suggestion.parsedParts ?? getSuggestionSignatureParts(suggestion),
 			payload: {
 				original: rewrite.original,
 				revised: rewrite.revised,
@@ -257,6 +259,7 @@ export class MatchEngine {
 		return {
 			...suggestion,
 			status: this.preserveTerminalStatus(suggestion.status, "pending"),
+			parsedParts: suggestion.parsedParts ?? getSuggestionSignatureParts(suggestion),
 			payload: {
 				...suggestion.payload,
 				target: resolvedText,

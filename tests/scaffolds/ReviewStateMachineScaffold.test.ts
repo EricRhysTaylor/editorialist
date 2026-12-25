@@ -91,7 +91,7 @@ describe("ReviewStateMachine scaffold — ordering invariants", () => {
 			idx(t, "registry.syncSceneInventoryForSession"),
 		);
 		// editor mutation precedes persistence bookkeeping
-		expect(idx(t, "editor.replaceRange")).toBeLessThan(idx(t, "registry.clearPersistedReviewDecision"));
+		expect(idx(t, "editor.replaceRange")).toBeLessThan(idx(t, "registry.persistReviewDecision"));
 	});
 
 	it("no decision path carries the findPreferredSuggestionId fallback any more", () => {

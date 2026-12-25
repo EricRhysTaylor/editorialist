@@ -124,7 +124,7 @@ class StatefulHost implements ReviewStateMachineHost {
 		persistReviewDecision: async (
 			_notePath: string,
 			suggestion: ReviewSuggestion,
-			status: "rejected" | "rewritten" | "deferred",
+			status: "accepted" | "rejected" | "rewritten" | "deferred",
 		): Promise<void> => {
 			this.maybeFail("registry.persistReviewDecision");
 			this.persistedDecisions.set(suggestion.id, status);
@@ -291,7 +291,7 @@ describe("ReviewStateMachine — transaction safety on partial failure", () => {
 		expectRolledBackToPending(host);
 	});
 
-	it("accepted-edit refresh failure -> edit stays undoable, decision cleared, user notified", async () => {
+	it("accepted-edit refresh failure -> edit stays undoable, acceptance recorded, user notified", async () => {
 		const host = new StatefulHost({ failOnceAt: "refreshSessionAfterAcceptedEdit" });
 		const sm = new ReviewStateMachine(host);
 		const result = await sm.applySuggestionById("s1", { highlightMode: "muted" });
@@ -299,8 +299,8 @@ describe("ReviewStateMachine — transaction safety on partial failure", () => {
 		expect(result).toEqual({ start: 0, end: 5, suggestionId: "s1" });
 		expect(host.getLastAppliedChange()?.suggestionId).toBe("s1");
 		expect(host.getLastAppliedChange()?.notePath).toBe("n.md");
-		// An accepted edit must not carry a stale pending decision.
-		expect(host.persistedDecisions.has("s1")).toBe(false);
+		// The edit is in the note, so its record must say accepted, not an earlier decision.
+		expect(host.persistedDecisions.get("s1")).toBe("accepted");
 		expect(host.notices.length).toBeGreaterThan(0);
 	});
 

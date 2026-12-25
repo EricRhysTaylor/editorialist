@@ -72,6 +72,8 @@ export interface ReviewBatchProcessorHost {
 		status: ReviewSweepStatus,
 		currentNotePath?: string,
 	): Promise<void>;
+	/** Saves what was accepted in a raw review block, under the batch it is about to be stamped with. `undo` forgets the batch again. */
+	saveRawAcceptances(notePath: string, rawBlock: string, stampedBlock: string, noteText: string, batchId: string): { saved: Promise<void>; undo: () => void };
 	getSweepRegistryEntry(batchId?: string): ReviewSweepRegistryEntry | null;
 	updateSweepRegistry(
 		batchId: string,
@@ -320,14 +322,23 @@ export class ReviewBatchProcessor {
 		);
 		const nextText =
 			liveText.slice(0, liveBlock.startOffset) + stampedBlock + liveText.slice(liveBlock.endOffset);
+		const acceptances = this.host.saveRawAcceptances(context.filePath, rawBlockText, stampedBlock, liveText, batch.batchId);
 		context.view.editor.setValue(nextText);
-
-		await this.host.recordImportedBatch(
-			batch,
-			[this.buildActiveNoteGroup(batch, context)],
-			"in_progress",
-			context.filePath,
-		);
+		try {
+			await acceptances.saved;
+			await this.host.recordImportedBatch(
+				batch,
+				[this.buildActiveNoteGroup(batch, context)],
+				"in_progress",
+				context.filePath,
+			);
+		} catch (error) {
+			// Without its batch the block can be imported again, acceptances included.
+			console.error("Editorialist: a review block's import could not be saved", error);
+			if (!(await this.unstamp(context.filePath, stampedBlock, rawBlockText, acceptances.undo))) throw error;
+			new Notice("The import could not be saved. The review block is as it was. Try again.");
+			return;
+		}
 
 		if (startReview) {
 			await this.host.startGuidedSweep(batch.batchId, batch.createdAt, [context.filePath]);
@@ -335,6 +346,27 @@ export class ReviewBatchProcessor {
 		}
 
 		new Notice("Formalized the review block in the active note.");
+	}
+
+	// Puts the raw block back in place of the stamped one. `undo` runs right
+	// before the note changes, and not at all when the stamped block is gone.
+	private async unstamp(notePath: string, stampedBlock: string, rawBlock: string, undo: () => void): Promise<boolean> {
+		let done = false;
+		const restore = (text: string): string => {
+			if (!text.includes(stampedBlock)) return text;
+			undo();
+			done = true;
+			return text.replace(stampedBlock, () => rawBlock);
+		};
+		const open = this.host.getNoteContextByPath(notePath);
+		const file = this.host.app.vault.getAbstractFileByPath(notePath);
+		if (open) {
+			const text = restore(open.view.editor.getValue());
+			if (done) open.view.editor.setValue(text);
+		} else if (file instanceof TFile) {
+			await this.host.app.vault.process(file, restore);
+		}
+		return done;
 	}
 
 	// True when the batch resolves ANY ready destination outside the active note.

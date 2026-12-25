@@ -13,6 +13,7 @@ import {
 	getAdjacentRevealableSuggestionId as getAdjacentRevealableSuggestionIdShared,
 	hasLiveActionableSuggestions as hasLiveActionableSuggestionsShared,
 } from "./SuggestionTraversal";
+import type { NoteChange } from "../AppliedChange";
 import { ReviewMutationScope } from "./ReviewMutationScope";
 import { computeNoteTextFingerprint } from "./SessionAxis";
 import type { ReviewSuggestion } from "../../models/ReviewSuggestion";
@@ -341,6 +342,10 @@ export class ReviewStateMachine {
 			return null;
 		}
 
+		const change = {
+			before: context.text,
+			after: context.text.slice(0, applyPlan.from) + applyPlan.text + context.text.slice(applyPlan.to),
+		};
 		const editor = (context.view as { editor: EditorLike }).editor;
 		const from = editor.offsetToPos(applyPlan.from);
 		const to = editor.offsetToPos(applyPlan.to);
@@ -360,11 +365,14 @@ export class ReviewStateMachine {
 		// (undoable) and the registry projections cannot silently diverge
 		// from the applied document state.
 		try {
-			await this.host.registry.clearPersistedReviewDecision(context.filePath, suggestion, {
+			const { sessionId, sessionStartedAt } = this.host.getCurrentSessionTrackingContext();
+			await this.host.registry.persistReviewDecision(context.filePath, suggestion, "accepted", {
 				persist: false,
+				sessionId,
+				sessionStartedAt,
+				change,
 			});
 			await this.host.refreshSessionAfterAcceptedEdit(session, suggestion.id);
-			const { sessionId, sessionStartedAt } = this.host.getCurrentSessionTrackingContext();
 			await this.host.registry.syncReviewerSignalsForSession(this.host.store.getSession(), {
 				persist: false,
 				sessionId,
@@ -391,7 +399,7 @@ export class ReviewStateMachine {
 			await this.repairFailedAcceptedEdit(context.filePath, suggestion, {
 				start: appliedStartOffset,
 				end: appliedEndOffset,
-			});
+			}, change);
 		}
 
 		return {
@@ -581,6 +589,7 @@ export class ReviewStateMachine {
 		notePath: string,
 		suggestion: ReviewSuggestion,
 		appliedRange: { start: number; end: number },
+		noteChange: NoteChange,
 	): Promise<void> {
 		const change = this.host.getLastAppliedChange();
 		if (!change || change.suggestionId !== suggestion.id || change.notePath !== notePath) {
@@ -597,11 +606,17 @@ export class ReviewStateMachine {
 			});
 		}
 		try {
-			await this.host.registry.clearPersistedReviewDecision(notePath, suggestion, {
-				persist: false,
-			});
 			await this.host.registry.syncReviewerSignalsForSession(this.host.store.getSession(), {
 				persist: false,
+			});
+			// The edit is in the note, so the record says so, after the sync above:
+			// the session may still hold the suggestion as open.
+			const { sessionId, sessionStartedAt } = this.host.getCurrentSessionTrackingContext();
+			await this.host.registry.persistReviewDecision(notePath, suggestion, "accepted", {
+				persist: false,
+				sessionId,
+				sessionStartedAt,
+				change: noteChange,
 			});
 			await this.host.registry.syncSceneInventoryForSession(this.host.store.getSession());
 		} catch {
