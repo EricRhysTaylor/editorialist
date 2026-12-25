@@ -18,6 +18,7 @@ import type {
 	ReviewerSignalRecord,
 	SceneReviewRecord,
 } from "../../models/ContributorProfile";
+import { isAppliedChange } from "../../core/AppliedChange";
 import type { ReviewSweepRegistryEntry } from "../../models/ReviewImport";
 import {
 	normalizeReviewDecisionStatus,
@@ -56,6 +57,7 @@ export function normalizeReviewDecisionIndex(
 					updatedAt: record?.updatedAt ?? Date.now(),
 					sessionId: record?.sessionId,
 					sessionStartedAt: record?.sessionStartedAt,
+					...(isAppliedChange(record?.applied) ? { applied: record.applied } : {}),
 				},
 			];
 		}),

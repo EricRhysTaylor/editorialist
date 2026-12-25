@@ -1,4 +1,5 @@
 import type { ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
+import { findAppliedChange, type AppliedChange } from "./AppliedChange";
 import { getLegacyContributorSignatureKind } from "./ContributorIdentity";
 import { getSuggestionSignatureParts } from "./OperationSupport";
 import type { MatchEngine } from "./MatchEngine";
@@ -6,6 +7,12 @@ import { maskNonProse } from "./TextMatching";
 import type { SuggestionParser } from "./SuggestionParser";
 
 export class ReviewEngine {
+	/**
+	 * What the saved data says of a suggestion the author accepted: "accepted", or "pending" once the
+	 * change was undone in the note, with the change itself. The registry, which owns that data, sets it.
+	 */
+	savedAcceptance: ((notePath: string, noteText: string, suggestion: ReviewSuggestion) => { status: "accepted" | "pending"; change?: AppliedChange } | null) | null = null;
+
 	constructor(
 		private readonly parser: SuggestionParser,
 		private readonly matchEngine: MatchEngine,
@@ -14,9 +21,14 @@ export class ReviewEngine {
 	buildSession(notePath: string, noteText: string, previousSession?: ReviewSession | null): ReviewSession {
 		const parsedDocument = this.parser.parse(noteText);
 		const reconciledSuggestions = this.reconcileSuggestions(parsedDocument.suggestions, previousSession);
-		const resolvedSuggestions = this.matchEngine.matchSuggestions(
-			this.maskReviewBlocks(noteText, parsedDocument.blocks),
-			reconciledSuggestions,
+		const resolvedSuggestions = this.match(
+			noteText,
+			parsedDocument.blocks,
+			// Once a change is in the note, matching alone often can't tell it was made.
+			reconciledSuggestions.map((suggestion) => {
+				const saved = this.savedAcceptance?.(notePath, noteText, suggestion);
+				return saved ? { ...suggestion, status: saved.status, acceptedChange: saved.change } : suggestion;
+			}),
 		);
 
 		return {
@@ -30,9 +42,29 @@ export class ReviewEngine {
 
 	refreshSuggestions(noteText: string, suggestions: ReviewSuggestion[]): ReviewSuggestion[] {
 		const parsedDocument = this.parser.parse(noteText);
-		return this.finalizeStatuses(
-			this.matchEngine.matchSuggestions(this.maskReviewBlocks(noteText, parsedDocument.blocks), suggestions),
-		);
+		return this.finalizeStatuses(this.match(noteText, parsedDocument.blocks, suggestions));
+	}
+
+	private match(
+		noteText: string,
+		blocks: Array<{ startOffset: number; endOffset: number }>,
+		suggestions: ReviewSuggestion[],
+	): ReviewSuggestion[] {
+		const prose = this.maskReviewBlocks(noteText, blocks);
+		return this.matchEngine.matchSuggestions(prose, suggestions).map((suggestion) => {
+			// Matching points at the first place that has the new wording. The saved
+			// change says which one the author accepted.
+			const { status, acceptedChange, location } = suggestion;
+			const found = location.primary ?? location.target;
+			if (status !== "accepted" || !acceptedChange || found?.matchType !== "already_applied" || found.startOffset === undefined || found.endOffset === undefined) return suggestion;
+			const at = findAppliedChange(noteText, acceptedChange);
+			if (at === -1) return suggestion;
+			const wording = prose.slice(found.startOffset, found.endOffset);
+			const startOffset = prose.indexOf(wording, Math.max(0, at - wording.length + 1));
+			if (startOffset === -1) return suggestion;
+			const target = { ...found, startOffset, endOffset: startOffset + wording.length };
+			return { ...suggestion, location: location.primary ? { ...location, primary: target } : { ...location, target } } as ReviewSuggestion;
+		});
 	}
 
 	private reconcileSuggestions(parsedSuggestions: ReviewSuggestion[], previousSession?: ReviewSession | null): ReviewSuggestion[] {
@@ -168,11 +200,14 @@ export class ReviewEngine {
 
 	private getSuggestionSignature(suggestion: ReviewSuggestion): string {
 		return [
+			suggestion.source.batchId ?? "",
+			suggestion.source.twin ?? 0,
 			suggestion.operation,
 			suggestion.executionMode,
 			suggestion.contributor.displayName,
 			getLegacyContributorSignatureKind(suggestion.contributor),
-			...getSuggestionSignatureParts(suggestion),
+			// Matching can replace the payload, so the entry's own words identify it.
+			...(suggestion.parsedParts ?? getSuggestionSignatureParts(suggestion)),
 			suggestion.why ?? "",
 		].join("\u0000");
 	}

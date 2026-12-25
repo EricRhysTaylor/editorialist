@@ -146,6 +146,14 @@ export class SuggestionParser {
 			});
 		});
 
+		const seen = new Map<string, number>();
+		for (const { operation, contributor: { raw }, payload, why, source } of suggestions) {
+			const words = JSON.stringify([source.batchId, operation, raw.rawName, raw.rawType, raw.rawProvider, raw.rawModel, payload, why]);
+			const twin = seen.get(words) ?? 0;
+			if (twin) source.twin = twin;
+			seen.set(words, twin + 1);
+		}
+
 		return {
 			blockCount: blocks.length,
 			blocks: blocks.map((block): ParsedReviewBlock => ({

@@ -1,11 +1,13 @@
-import { knownManuscriptFolders } from "../core/ManuscriptReassociation";
+import { findAppliedChange, isChangeUndone, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
+import { knownManuscriptFolders, moveFolderPath } from "../core/ManuscriptReassociation";
 import { resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
 import { saveOpenEditors } from "./SaveOpenEditors";
 import { normalizeEditorialDeliveries, updateDelivery, type EditorialDelivery } from "../core/EditorialDeliveries";
 import { normalizeRevisionPlans, emptyRevisionPlan, type RevisionPlan, type RevisionPlanStore } from "../core/planning/RevisionPlan";
 import { TFile, TFolder, type App } from "obsidian";
-import { findImportedReviewBlocks } from "../core/ReviewBlockFormat";
+import { extractReviewBlocks, findImportedReviewBlocks } from "../core/ReviewBlockFormat";
 import type { ReviewEngine } from "../core/ReviewEngine";
+import { getSuggestionSignatureParts } from "../core/OperationSupport";
 import {
 	isSceneNoteForScope,
 	getBookHintForPath,
@@ -103,6 +105,14 @@ interface TrackingIdentitySummary {
 	trackedCount: number;
 }
 
+/** `entry` is the entry's own words and which of the entries with those words it is. */
+interface RawAcceptance { change: NoteChange; applied?: AppliedChange; entry: string }
+
+function rawEntryOf({ operation, executionMode, contributor: { raw }, why, source, ...suggestion }: ReviewSuggestion): string {
+	const parts = suggestion.parsedParts ?? getSuggestionSignatureParts({ operation, ...suggestion } as ReviewSuggestion);
+	return JSON.stringify([operation, executionMode, raw.rawName, raw.rawType, raw.rawProvider, raw.rawModel, parts, why, source.twin ?? 0]);
+}
+
 export class ReviewRegistryService {
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
@@ -130,6 +140,9 @@ export class ReviewRegistryService {
 	private readonly sweepManager: SweepRegistryManager;
 	private readonly inventoryBuilder: SceneInventoryBuilder;
 	private readonly decisionIndex: ReviewDecisionIndex;
+	// What was accepted in raw review blocks since the plugin started, by
+	// `rawKeyOf`. It is only saved once the block is formalized and so belongs to a pass.
+	private rawAcceptances = new Map<string, RawAcceptance>();
 
 	constructor(
 		private readonly app: App,
@@ -143,6 +156,12 @@ export class ReviewRegistryService {
 		// layer.
 		private readonly openNoteTextResolver: (notePath: string) => string | null,
 	) {
+		this.reviewEngine.savedAcceptance = (notePath, noteText, suggestion) => {
+			const record = this.decisionIndex.getRecord(this.reviewDecisionIndex, notePath, suggestion);
+			const raw = this.rawAcceptances.size > 0 ? this.rawAcceptances.get(this.findRawKey(notePath, noteText, suggestion)) : undefined;
+			const accepted = raw ?? (record?.status === "accepted" ? record : null);
+			return accepted && { status: accepted.applied && isChangeUndone(noteText, accepted.applied) ? "pending" : "accepted", change: accepted.applied };
+		};
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
 			getSceneReviewIndex: () => this.sceneReviewIndex,
@@ -178,6 +197,7 @@ export class ReviewRegistryService {
 			return false;
 		}
 
+		this.moveRawAcceptances(oldPath, newPath);
 		let changed = false;
 		const moveIndex = <T extends { key: string }>(index: Record<string, T>): Record<string, T> => {
 			const next = { ...index };
@@ -762,23 +782,102 @@ export class ReviewRegistryService {
 		notePath: string,
 		suggestion: ReviewSuggestion,
 		status: PersistedReviewDecisionRecord["status"],
-		options?: { persist?: boolean; sessionId?: string; sessionStartedAt?: number },
+		options?: { persist?: boolean; sessionId?: string; sessionStartedAt?: number; change?: NoteChange },
 	): Promise<void> {
+		const { change } = options ?? {};
+		const applied = change && recordAppliedChange(change.before, change.after);
+		const noteText = change?.before ?? this.openNoteTextResolver(notePath);
+		this.rawAcceptances.delete(this.findRawKey(notePath, noteText, suggestion));
+		const rawKey = this.rawKeyOf(notePath, noteText, suggestion);
+		if (status === "accepted" && change && rawKey) this.rawAcceptances.set(rawKey, { change, applied, entry: rawEntryOf(suggestion) });
 		const changed = this.decisionIndex.persist(this.reviewDecisionIndex, notePath, suggestion, status, {
 			sessionId: options?.sessionId,
 			sessionStartedAt: options?.sessionStartedAt,
+			applied,
 		});
 		if (changed && options?.persist !== false) {
 			await this.persistData();
 		}
 	}
 
+	// Names an entry of a raw block by its note, the block's text and its place
+	// in the block. Empty for any other entry, and when two blocks in the note
+	// read the same: those can't be told apart later.
+	private rawKeyOf(notePath: string, noteText: string | null, { source }: ReviewSuggestion): string {
+		if (source.batchId || noteText === null) return "";
+		const blocks = extractReviewBlocks(noteText, { stopAtFence: false }).map((each) => noteText.slice(each.startOffset, each.endOffset));
+		const block = blocks[source.blockIndex];
+		return block && blocks.indexOf(block) === blocks.lastIndexOf(block) ? JSON.stringify([notePath, block, source.entryIndex]) : "";
+	}
+
+	// The key in `rawAcceptances` for an entry of a raw block, or empty. When the
+	// block's text has changed since, the same entry of the same note keeps its
+	// acceptance, as long as the note still shows the change made or undone.
+	private findRawKey(notePath: string, noteText: string | null, suggestion: ReviewSuggestion, exact = this.rawKeyOf(notePath, noteText, suggestion)): string {
+		if (this.rawAcceptances.has(exact)) return exact;
+		if (suggestion.source.batchId || noteText === null) return "";
+		for (const [key, { applied, entry }] of this.rawAcceptances) {
+			const [acceptedPath, block] = JSON.parse(key) as [string, string, number];
+			// A block that is still there keeps its own acceptances.
+			if (acceptedPath !== notePath || noteText.includes(block) || !applied || entry !== rawEntryOf(suggestion)) continue;
+			if (findAppliedChange(noteText, applied) !== -1 || isChangeUndone(noteText, applied)) return key;
+		}
+		return "";
+	}
+
+	/** What was accepted in raw blocks follows a renamed note, or every note of a renamed folder. */
+	moveRawAcceptances(oldPath: string, newPath: string): void {
+		this.rawAcceptances = new Map([...this.rawAcceptances].map(([key, accepted]) => {
+			const [notePath, ...entry] = JSON.parse(key) as [string, string, number];
+			return [JSON.stringify([moveFolderPath(notePath, oldPath, newPath), ...entry]), accepted];
+		}));
+	}
+
+	// The raw block `rawBlock` of the open note becomes `stampedBlock`, which has
+	// a batch. What the author accepted in it since the plugin started is saved
+	// under that batch. Call it before the open note changes: the next session is built from the note. When the block
+	// loses its batch again because saving failed, `undo` takes all of it back.
+	saveRawAcceptances(notePath: string, rawBlock: string, stampedBlock: string, noteText: string, batchId: string): { saved: Promise<void>; undo: () => void } {
+		const stamp = (text: string, block: string): string => text.replace(block, () => stampedBlock);
+		const entries = this.reviewEngine.buildSession(notePath, noteText, null).suggestions;
+		const { suggestions } = this.reviewEngine.buildSession(notePath, stamp(noteText, rawBlock), null);
+		const moved: Array<{ rawKey: string; accepted: RawAcceptance; key: string }> = [];
+		for (const suggestion of suggestions.filter(({ source }) => source.batchId === batchId)) {
+			const { blockIndex, entryIndex } = suggestion.source;
+			const entry = entries.find(({ source }) => source.blockIndex === blockIndex && source.entryIndex === entryIndex);
+			const rawKey = entry ? this.findRawKey(notePath, noteText, entry, JSON.stringify([notePath, rawBlock, entryIndex])) : "";
+			const accepted = this.rawAcceptances.get(rawKey);
+			if (!accepted) continue;
+			const { before, after } = accepted.change;
+			// The note as it read then has the block as it read then.
+			const [, block] = JSON.parse(rawKey) as [string, string, number];
+			const key = this.decisionIndex.saveAcceptance(this.reviewDecisionIndex, notePath, suggestion, batchId, recordAppliedChange(stamp(before, block), stamp(after, block)));
+			if (!key) continue;
+			this.rawAcceptances.delete(rawKey);
+			moved.push({ rawKey, accepted, key });
+		}
+		return {
+			saved: moved.length > 0 ? this.persistData() : Promise.resolve(),
+			undo: () => {
+				for (const { rawKey, accepted, key } of moved) {
+					// Undone or decided otherwise since.
+					if (this.reviewDecisionIndex[key]?.status !== "accepted") continue;
+					delete this.reviewDecisionIndex[key];
+					this.rawAcceptances.set(rawKey, accepted);
+				}
+				delete this.sweepRegistry[batchId];
+			},
+		};
+	}
+
+	// Ends the acceptance of a suggestion whose change was undone.
 	async clearPersistedReviewDecision(
 		notePath: string,
 		suggestion: ReviewSuggestion,
 		options?: { persist?: boolean },
 	): Promise<void> {
-		const removed = this.decisionIndex.clear(this.reviewDecisionIndex, notePath, suggestion);
+		this.rawAcceptances.delete(this.findRawKey(notePath, this.openNoteTextResolver(notePath), suggestion));
+		const removed = this.decisionIndex.clearAcceptance(this.reviewDecisionIndex, notePath, suggestion);
 		if (removed && options?.persist !== false) {
 			await this.persistData();
 		}
@@ -799,8 +898,26 @@ export class ReviewRegistryService {
 			{ sessionId: options?.sessionId, sessionStartedAt: options?.sessionStartedAt },
 		);
 
-		// Unlike reject/defer/rewrite, applying a change intentionally clears its
-		// override. Mirror the live result without forcing acceptance on undo.
+		// An accepted suggestion whose old text was put back in the note is open
+		// again. Its acceptance ends there, so a later rewrite by hand does not
+		// bring it back.
+		let acceptanceEnded = false;
+		const undone = session.suggestions.filter((suggestion) => suggestion.status === "pending" || suggestion.status === "unresolved")
+			.map((suggestion) => ({ suggestion, record: this.decisionIndex.getRecord(this.reviewDecisionIndex, session.notePath, suggestion) }))
+			.filter(({ suggestion, record }) => (record?.status === "accepted" && record.applied) || (!suggestion.source.batchId && this.rawAcceptances.size > 0));
+		if (undone.length > 0) {
+			const file = this.app.vault.getAbstractFileByPath(session.notePath);
+			const noteText = this.openNoteTextResolver(session.notePath) ?? (file instanceof TFile ? await this.app.vault.cachedRead(file) : null);
+			for (const { suggestion, record } of undone) {
+				if (noteText === null) break;
+				const rawKey = this.findRawKey(session.notePath, noteText, suggestion);
+				const raw = this.rawAcceptances.get(rawKey)?.applied;
+				if (raw && isChangeUndone(noteText, raw)) this.rawAcceptances.delete(rawKey);
+				if (!record?.applied || !isChangeUndone(noteText, record.applied)) continue;
+				acceptanceEnded = this.decisionIndex.clearAcceptance(this.reviewDecisionIndex, session.notePath, suggestion) || acceptanceEnded;
+			}
+		}
+
 		let studioChanged = false;
 		for (const suggestion of session.suggestions) {
 			const { batchId, studioId } = suggestion.source;
@@ -813,7 +930,7 @@ export class ReviewRegistryService {
 			entry.studioAcceptedIds = accepted ? [...ids, studioId] : ids.filter(id => id !== studioId);
 			studioChanged = true;
 		}
-		if (didChange || studioChanged) {
+		if (didChange || studioChanged || acceptanceEnded) {
 			this.reviewerSignalIndex = nextIndex;
 			if (options?.persist !== false) {
 				await this.persistData();
@@ -1282,6 +1399,7 @@ export class ReviewRegistryService {
 		this.reviewerSignalIndex = {};
 		this.sceneReviewIndex = {};
 		this.sweepRegistry = {};
+		this.rawAcceptances.clear();
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
 
