@@ -444,8 +444,13 @@ export class ReviewActionsOrchestrator {
 		this.host.refreshReviewPanel();
 	}
 
+	// Offered only while every change in it is still accepted. A change put back
+	// by hand opens its suggestion again, and the batch can't be undone together
+	// after that, so its line would name changes that are no longer accepted.
 	getUndoableCopyEdits(notePath: string): AppliedSuggestionBatch | null {
-		return this.copyEditBatch?.notePath === notePath ? this.copyEditBatch : null;
+		const batch = this.copyEditBatch;
+		if (batch?.notePath !== notePath) return null;
+		return batch.suggestionIds.every((id) => this.host.getSuggestionById(id)?.status === "accepted") ? batch : null;
 	}
 
 	async undoCopyEdits(): Promise<void> {
