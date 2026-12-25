@@ -56,8 +56,12 @@ const PROSE = String.raw`[\p{L}\s,.?!…'’"“”‘]`;
 const TIME_IN_PROSE = new RegExp(String.raw`^${PROSE}*?(?<=[\s,])\d{1,2}(?::\d{2})+(?=[,.?!’”"']|\s+\p{Ll})`, "u");
 // The names a sentence holds there: a question, or the word right before the time.
 const SAID_BEFORE_TIME = /(?<!\p{L})why\?|(?<!\p{L})(?:after|before|why)\s+(?=\d)/giu;
-// "Tom, note: it is late."
-const TOLD_TO_NOTE = /^(?!(?:editor|reviewer|author|reader|line|page|chapter)\b)(?:[\p{L}'’]+\s)*[\p{L}'’]+, note:\s/iu;
+// Who a note is from, or what kind it is or what it is about: "Copyeditor, note:", "Editor notes:".
+const EDITORIAL = /(?<!\p{L})(?:\p{L}*(?:editors?|editorial|reviewers?|proofreaders?)|(?:beta|critique|developmental|line|copy|margin|story|scene|chapter|page|paragraph|draft|revision|general|overall|private|personal)|authors?|writers?|readers?|agents?|publishers?|feedback|comments?|review|reviews)(?!\p{L})/iu;
+// A small-letter name right after one of those, or after a person's name, is a label too.
+const NOTE_LABEL = new RegExp(String.raw`(?:^|\s)(\p{L}+(?:(['’])s)?),?\s+${FIELD}$`, "iu");
+// "Tom, note: it is late." One name, and a sentence that goes on.
+const TOLD_TO_NOTE = /^\p{Lu}[\p{Ll}'’]+, note:\s+\p{Ll}/u;
 // "“Why?” he asked her: “now?”"
 const SPOKEN = /^["“‘'](?:after|before|notes?|scene|why)[,.?!…]+["”’'] \p{Ll}+ \p{Ll}[\p{Ll} ]*:/iu;
 
@@ -68,6 +72,7 @@ const SPOKEN = /^["“‘'](?:after|before|notes?|scene|why)[,.?!…]+["”’']
 function proseEnd(line: string): number {
 	const start = LINE_START.exec(line)![0].length;
 	const text = line.slice(start);
+	if (EDITORIAL.test(text.slice(0, text.indexOf(":")))) return 0;
 	const time = TIME_IN_PROSE.exec(text)?.[0];
 	if (time && !namesOf(time.replace(SAID_BEFORE_TIME, "")).some((name) => REVIEW_FIELDS.has(name))) return start + time.length;
 	return TOLD_TO_NOTE.test(text) || SPOKEN.test(text) ? line.indexOf(":") + 1 : 0;
@@ -79,7 +84,7 @@ function proseEnd(line: string): number {
  * Any field's name between two marks before the first colon counts, except in what is surely a sentence.
  * Then numbers, and after them remarks in brackets, are read as one mark, so a colon in a time ends no
  * label. A name that a sentence often holds counts there at the start of the line, after a mark, in
- * quotes, or with a capital right before the colon.
+ * quotes, with a capital right before the colon, or right after a word such as "editor".
  */
 function fieldOf(line: string): string {
 	const names = namesOf(line.slice(proseEnd(line))).filter((name) => REVIEW_FIELDS.has(name));
@@ -95,6 +100,8 @@ function fieldOf(line: string): string {
 		for (const [index, label] of text.split(":").slice(0, -1).entries()) {
 			const first = index === 0 && !TIMED_SENTENCE.test(plain) ? FIRST_FIELD.exec(label) : null;
 			const last = LAST_FIELD.exec(label);
+			const note = index === 0 ? NOTE_LABEL.exec(label.trim()) : null;
+			if (note && (EDITORIAL.test(note[1]!) || /^(?:my|our|your)$/i.test(note[1]!) || (note[2] && note.index === 0 && /^note/i.test(note[3]!)))) return normalizeReviewFieldKey(note[3]!);
 			const labelled = last && (!SENTENCE_MARK.test(label.slice(0, last.index).trimEnd()) || /^\p{Lu}/u.test(last[1]!));
 			const found = first ?? SET_OFF_FIELD.exec(label) ?? QUOTED_FIELD.exec(label) ?? (labelled ? last : null);
 			if (found) return normalizeReviewFieldKey(found[1]!);

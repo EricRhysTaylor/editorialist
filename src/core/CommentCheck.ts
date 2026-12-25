@@ -67,7 +67,7 @@ const READ_AS: ((text: string) => string)[] = [
 	(text) => text.replace(/\[\[(?:[^[\]\n]*\|)?([^[\]|\n]*)\]\]/g, "$1"),
 	(text) => text.replace(/\[([^[\]\n]*)\](?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^[\]\n]*\])/g, "$1"),
 	(text) => text.replace(new RegExp(LITERAL[6]!, "gi"), ""),
-	(text) => text.replace(/&(?:[a-z]\w*|#\d+|#x[\da-f]+);/gi, " "),
+	(text) => text.replace(/&(#?)\w+;/g, (code, number: string) => number || /\d/.test(code) ? "1" : " "),
 ];
 /**
  * Whether text reads as ending in a number, with nothing but spaces and marks after it, and no pause. The
@@ -76,7 +76,10 @@ const READ_AS: ((text: string) => string)[] = [
  */
 function endsInNumber(text: string): boolean {
 	const line = text.slice(-1000).split("\n").pop()!;
-	return /\p{N}[^\p{L}\p{N}.,;:!?…\p{Pd}]*$/u.test(READ_AS.reduce((read, change) => change(read), line));
+	const read = READ_AS.reduce((left, change) => change(left), line);
+	// A link or a tag that is still there was not read, so any number in it may be the amount.
+	if (/\]\(|\]\[|\[\[|<\/?[a-z]/i.test(read)) return /\p{N}/u.test(line);
+	return /\p{N}[^\p{L}\p{N}.,;:!?…\p{Pd}]*$/u.test(read);
 }
 /** Whether a comment is a paragraph of its own, which is read right whatever came before it. */
 function isAlone(text: string, item: Removed): boolean {

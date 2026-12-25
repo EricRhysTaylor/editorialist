@@ -65,8 +65,8 @@ function isDefinition(text: string, comment = false): boolean {
 		if (each === "\\") at++;
 		else if (each === open || each === close) {
 			const opens = open === "(" ? each === "(" : /\s/.test(title[at - 1]!);
-			// "didn't" holds no mark.
-			if (!opens && open !== "(" && /[\p{L}\p{N}]/u.test(title[at + 1] ?? "")) continue;
+			// "didn't" holds no mark, as far as the author of a comment is concerned.
+			if (comment && !opens && open === "'" && /[\p{L}\p{N}]/u.test(title[at + 1] ?? "")) continue;
 			depth += opens && at < title.length - 1 ? 1 : -1;
 			if (!depth) return at === title.length - 1;
 			if (!comment) return false;
@@ -146,14 +146,14 @@ function isInParagraph(text: string, at: number, linkEnd: number): boolean {
 	return open;
 }
 
-/** Whether a link comment's later lines could start a block of their own: a quote, a list, a heading, a break or HTML. */
+/** Whether a link comment's later lines could end it, or start a block of their own: a blank line in a quote, a quote, a list, a heading, a break or HTML. */
 function runsIntoBlock(match: string): boolean {
 	const [first = "", ...rest] = match.split("\n");
 	const depth = LINE_MARKS.exec(first)![0].split(">").length;
 	return rest.some((line) => {
 		const quote = /^[ \t>]*/.exec(line)![0];
 		const content = line.slice(quote.length);
-		return quote.split(">").length !== depth || LIST_MARK.test(content) || HEADING_OR_BREAK.test(content) || /^(?:=+[ \t]*$|<[a-z/!?])/i.test(content);
+		return !content.trim() || quote.split(">").length !== depth || LIST_MARK.test(content) || HEADING_OR_BREAK.test(content) || /^(?:=+[ \t]*$|<[a-z/!?])/i.test(content);
 	});
 }
 

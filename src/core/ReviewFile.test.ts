@@ -516,8 +516,18 @@ describe("variants", () => {
 	it.each(holders.map((holder) => [holder("NAME"), holder] as const))("stops at every review field written as %s", (_shape, holder) => {
 		for (const name of cases) expect([name, outcome(`Opening.\n\n## Cut\n${holder(name)}\n\nEnding.`)]).toEqual([name, expect.stringMatching(UNFENCED)]);
 	});
+	const roles = ["Editor", "editor", "Copyeditor", "Copy editor", "Line editor", "Developmental editor", "Reviewer", "Author", "Beta reader", "Proofreader", "Agent", "Publisher", "Margin", "My", "General"];
+	it.each(roles.map((role) => [role]))("stops at a small-letter field after an editorial label (%s)", (role) => {
+		for (const label of [`${role} notes`, `${role} note`, `The ${role} notes`, `${role}'s notes`, `${role}’s note`, `**${role} notes**`, `${role}, note`, `${role}, notes`, `${role}, before`, `${role}, why`]) {
+			for (const value of ["PRIVATE", "private words"]) expect([label, outcome(`Opening.\n\n## Cut\n${label}: ${value}\n\nEnding.`)]).toEqual([label, expect.stringMatching(UNFENCED)]);
+		}
+	});
+	it.each(["Jane's notes: PRIVATE", "Jane’s note: PRIVATE", "Jane, note: PRIVATE", "dear Jane, note: PRIVATE", "Jane, Note: private", "“Why,” line four: PRIVATE", "“Note,” the editor said: PRIVATE"])("stops at a line that may be someone's note (%s)", (line) => {
+		expect(outcome(`Opening.\n\n## Cut\n${line}\n\nEnding.`)).toMatch(UNFENCED);
+	});
 	it.each([
-		"She left, after 10:30, alone.", "“Why?” he asked. “It is 10:30.”", "“Why?” he asked her: “now?”", "She stopped. “Why?” It was 10:30.", "At last, before 10:30, she ran.",
+		"The editor knew why: he had read it.", "Nobody left any notes: they had fled.",
+		"She left, after 10:30, alone.", "“Why?” he asked. “It is 10:30.”", "“Why?” he asked her: “now?”", "“Why?” my mother asked: “now?”", "She stopped. “Why?” It was 10:30.", "At last, before 10:30, she ran.",
 	])("keeps ordinary prose with a time or a question in it (%s)", (line) => {
 		const raw = `Opening.\n\n*Cut.*\n\n${line}\n\nEnding.`;
 		expect(outcome(raw)).toBe(raw);
@@ -525,7 +535,8 @@ describe("variants", () => {
 
 	const numbers: ((number: string) => string)[] = [
 		(n) => `[${n}](https://a.b)`, (n) => `[${n}](https://a.b "c")`, (n) => `[**${n}**](https://a.b)`, (n) => `[[${n}]]`, (n) => `[[Page|${n}]]`, (n) => `[${n}][ref]`, (n) => `\x60${n}\x60`, (n) => `\x60\x60${n}\x60\x60`,
-		(n) => `$${n}$`, (n) => `$$${n}$$`, (n) => `$\\frac{${n}}{2}$`, (n) => `$${n}\\text{ or so}$`, (n) => `<b>${n}</b>`, (n) => `<span title="a > b">${n}</span>`, (n) => `${n}[^1]`, (n) => `${n}\\`, (n) => `==${n}==`, (n) => `~~${n}~~`,
+		(n) => `$${n}$`, (n) => `$$${n}$$`, (n) => `$\\frac{${n}}{2}$`, (n) => `$${n}\\text{ or so}$`, (n) => `<b>${n}</b>`, (n) => `<span title="a > b">${n}</span>`, (n) => `${n}[^1]`, (n) => `${n}\\`, (n) => `[${n}](https://a.b/c_(d_(e)))`, (n) => `[${n}](<https://a.b/c d>)`, (n) => `[${n}](https://a.b "c (d (e)) f")`, (n) => `[a [${n}] b](https://a.b)`,
+		(n) => [...n].map((digit) => `&#${digit.charCodeAt(0)};`).join(""), (n) => [...n].map((digit) => `&#x${digit.charCodeAt(0).toString(16)};`).join(""), (n) => `${n}&frac12;`, () => "&frac12;", (n) => `<span a=">${n}`, (n) => `==${n}==`, (n) => `~~${n}~~`,
 		(n) => `${n} <!-- a -->`, (n) => `[(${n})](https://a.b)`, (n) => `${n}°`, (n) => `${n}\u200b`, (n) => `“${n}”`, (n) => `${n} /`,
 	];
 	it.each(numbers.map((number) => [number("100"), number] as const))("stops when percentages written as %s could pair with a comment's marks", (_shape, number) => {
@@ -549,7 +560,7 @@ describe("variants", () => {
 
 	// A line that looks like a link's definition but isn't one is a paragraph, which goes on over the next line.
 	it.each([
-		"[1]: https://a.b extra words", "[1]: https://a.b \"title\" words", "[1]: https://a.b (title", "[1]: https://a.b 'a' 'b'", "[1]: <https://a.b", "[1]: <a b>c", "[1]: a(b", "[1]: a) b", "[ ]: https://a.b", "[a\\]: https://a.b", "[^1]: https://a.b",
+		"[1]: https://a.b extra words", "[1]: https://a.b \"title\" words", "[1]: https://a.b (title", "[1]: https://a.b \"bad\"words\"", "[1]: https://a.b 'bad'words'", "[1]: https://a.b 'didn't'", "[1]: https://a.b 'a' 'b'", "[1]: <https://a.b", "[1]: <a b>c", "[1]: a(b", "[1]: a) b", "[ ]: https://a.b", "[a\\]: https://a.b", "[^1]: https://a.b",
 	])("stops at a link comment under a line that only looks like a link's definition (%s)", (line) => {
 		expect(outcome(`${line}\n[//]: # (KEPT)\n\nEnding.`)).toMatch(/^Close the unfinished comment/);
 	});
@@ -557,7 +568,7 @@ describe("variants", () => {
 		expect(outcome(`${line}\n[//]: # (PRIVATE)\n\nEnding.`)).toBe(`${line}\n\nEnding.`);
 	});
 	it.each([
-		"[//]: # (a) KEPT (b)", "[//]: # \"a\" KEPT \"b\"", "[//]: # 'a' KEPT 'b'", "[//]: # (KEPT\\)", "[//]: # \"KEPT\\\"", "[^1]: # (KEPT)", "[a\\]: # (KEPT)", "[ ]: # (KEPT)", "[//]: a(b (KEPT)", "[//]: <a (KEPT)", "[//]: # (a) KEPT\n(b)", "[//]: #\n\"KEPT\".", "[//]: #\n'KEPT': a", "[//]: #\n\"KEPT\"(a)", "[//]: #\n\"KEPT\" a", "[//]: #\n\"KEPT,\" — ",
+		"[//]: # (a) KEPT (b)", "[//]: # \"a\" KEPT \"b\"", "[//]: # 'a' KEPT 'b'", "[//]: # \"a\"KEPT\"", "> [//]: # (a\n>\n> KEPT)", "> > [//]: # (a\n> > \n> > KEPT)", "- > [//]: # (a\n  >\n  > KEPT)", "[//]: # (KEPT\\)", "[//]: # \"KEPT\\\"", "[^1]: # (KEPT)", "[a\\]: # (KEPT)", "[ ]: # (KEPT)", "[//]: a(b (KEPT)", "[//]: <a (KEPT)", "[//]: # (a) KEPT\n(b)", "[//]: #\n\"KEPT\".", "[//]: #\n'KEPT': a", "[//]: #\n\"KEPT\"(a)", "[//]: #\n\"KEPT\" a", "[//]: #\n\"KEPT,\" — ",
 	])("stops at a line that is not wholly a link comment (%j)", (raw) => {
 		expect(outcome(`${raw}\n\nEnding.`)).toMatch(/^Close the unfinished comment/);
 	});
