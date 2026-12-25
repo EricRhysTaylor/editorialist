@@ -126,6 +126,46 @@ describe("ToolbarKeyTracker", () => {
 		expect(b).toHaveBeenCalledTimes(1);
 	});
 
+	describe("other windows (pop-out editors)", () => {
+		function keyIn(target: EventTarget, shiftKey: boolean): void {
+			const event = new Event("keydown");
+			Object.assign(event, { metaKey: false, ctrlKey: false, shiftKey });
+			target.dispatchEvent(event);
+		}
+
+		it("hears modifier keys in a tracked pop-out window", () => {
+			const tracker = new ToolbarKeyTracker();
+			const popout = new EventTarget();
+			const callback = vi.fn();
+			tracker.subscribe(callback);
+			tracker.trackWindow(popout as unknown as Window); // SAFE: EventTarget stands in for a pop-out Window in node tests
+			callback.mockClear();
+
+			keyIn(popout, true);
+			expect(tracker.getModifierState().shiftPressed).toBe(true);
+			expect(callback).toHaveBeenCalledTimes(1);
+		});
+
+		it("tracks a window once, and dispose removes its listeners too", () => {
+			const tracker = new ToolbarKeyTracker();
+			const popout = new EventTarget();
+			const callback = vi.fn();
+			tracker.subscribe(callback);
+			tracker.trackWindow(popout as unknown as Window); // SAFE: EventTarget stands in for a pop-out Window in node tests
+			tracker.trackWindow(popout as unknown as Window); // SAFE: as above
+			callback.mockClear();
+
+			keyIn(popout, true);
+			expect(callback).toHaveBeenCalledTimes(1);
+
+			tracker.dispose();
+			keyIn(popout, false);
+			keyIn(popout, true);
+			expect(tracker.getModifierState().shiftPressed).toBe(false);
+			expect(callback).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe("dispose lifecycle", () => {
 		it("dispose removes window listeners so subsequent events do not update state or notify", () => {
 			const tracker = new ToolbarKeyTracker();

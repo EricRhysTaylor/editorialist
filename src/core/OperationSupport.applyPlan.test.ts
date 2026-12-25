@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { createSuggestionApplyPlan } from "./OperationSupport";
+import { createSuggestionApplyPlan, isImplicitlyAcceptedSuggestion } from "./OperationSupport";
 import type {
 	CondenseSuggestion,
 	CutSuggestion,
@@ -357,5 +357,15 @@ describe("createSuggestionApplyPlan — move", () => {
 			focusStart: 0,
 			focusEnd: 10,
 		});
+	});
+});
+
+describe("isImplicitlyAcceptedSuggestion (cut) decides on the match type, not the reason text", () => {
+	it("treats a cut whose passage is gone (matchType none) as done, whatever the reason says", () => {
+		expect(isImplicitlyAcceptedSuggestion(cutSuggestion(target({ matchType: "none", reason: "Introuvable." }), "x"))).toBe(true);
+	});
+
+	it("does not treat a located cut as done just because its reason mentions \"not found\"", () => {
+		expect(isImplicitlyAcceptedSuggestion(cutSuggestion(target({ matchType: "multiple", reason: "Exact text not found once." }), "x"))).toBe(false);
 	});
 });

@@ -8,7 +8,7 @@ import { manuscriptScopeKey, createManuscriptTarget, normalizeManuscriptTarget, 
 import { ManuscriptTargetModal } from "./ui/ManuscriptTargetModal";
 import { t } from "./i18n";
 import { editorMenuEntries, type EditorMenuEntry } from "./core/EditorMenuEntries";
-import { ensureVaultFolderPath } from "./core/VaultFolders";
+import { ensureVaultFolderPath } from "./services/VaultFolders";
 import { saveOpenEditors } from "./services/SaveOpenEditors";
 import { AutoScheduleModal } from "./ui/AutoScheduleModal";
 import { FillDaysModal } from "./ui/FillDaysModal";

@@ -26,6 +26,7 @@ export class ToolbarKeyTracker {
 	private abort: AbortController | null = null;
 	private readonly subscribers = new Set<ToolbarModifierSubscriber>();
 	private disposed = false;
+	private trackedWindows = new WeakSet<Window>();
 
 	getModifierState(): ToolbarModifierState {
 		return { modPressed: this.modPressed, shiftPressed: this.shiftPressed };
@@ -53,6 +54,7 @@ export class ToolbarKeyTracker {
 		this.subscribers.clear();
 		this.abort?.abort();
 		this.abort = null;
+		this.trackedWindows = new WeakSet<Window>();
 		// Reset modifier state so any future re-instantiation (hot reload)
 		// starts from a clean slate. The tracker itself is not re-armable —
 		// dispose is terminal.
@@ -60,39 +62,38 @@ export class ToolbarKeyTracker {
 		this.modPressed = false;
 	}
 
-	private ensureTracking(): void {
-		if (this.abort) {
+	/**
+	 * Hear modifier keys in another window too. The toolbar is mounted in the
+	 * focused window's document, so in a pop-out editor the keys arrive at the
+	 * pop-out's window, not the main one. Idempotent per window; every listener
+	 * shares the tracker's abort signal, so dispose() removes them all.
+	 */
+	trackWindow(win: Window): void {
+		if (this.disposed || this.trackedWindows.has(win)) {
 			return;
 		}
-		this.abort = new AbortController();
+		this.abort ??= new AbortController();
+		this.trackedWindows.add(win);
 		const { signal } = this.abort;
-		window.addEventListener(
-			"keydown",
-			(event) => {
-				this.updateModifierState({
-					modPressed: event.metaKey || event.ctrlKey,
-					shiftPressed: event.shiftKey,
-				});
-			},
-			{ signal },
-		);
-		window.addEventListener(
-			"keyup",
-			(event) => {
-				this.updateModifierState({
-					modPressed: event.metaKey || event.ctrlKey,
-					shiftPressed: event.shiftKey,
-				});
-			},
-			{ signal },
-		);
-		window.addEventListener(
+		const onKey = (event: KeyboardEvent): void => {
+			this.updateModifierState({
+				modPressed: event.metaKey || event.ctrlKey,
+				shiftPressed: event.shiftKey,
+			});
+		};
+		win.addEventListener("keydown", onKey, { signal });
+		win.addEventListener("keyup", onKey, { signal });
+		win.addEventListener(
 			"blur",
 			() => {
 				this.updateModifierState({ modPressed: false, shiftPressed: false });
 			},
 			{ signal },
 		);
+	}
+
+	private ensureTracking(): void {
+		this.trackWindow(window);
 	}
 
 	private updateModifierState(next: ToolbarModifierState): void {
