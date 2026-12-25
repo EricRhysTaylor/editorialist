@@ -390,7 +390,7 @@ export class EditorialistModal extends Modal {
 					icon: "copy",
 					subtle: notesBack,
 					onClick: async () => {
-						const scope = this.reviewFile?.instructions();
+						const scope = await this.reviewFile?.instructions();
 						await this.options.onCopyTemplate(scope?.context, scope?.passage);
 					},
 				}),

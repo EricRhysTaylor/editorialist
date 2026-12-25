@@ -1,5 +1,5 @@
 import { DropdownComponent, Notice, setIcon } from "obsidian";
-import { buildReviewFile, reviewContext, type ReviewSource } from "../core/ReviewFile";
+import { buildReviewFile, reviewContext, reviewPassage, type ReviewSource } from "../core/ReviewFile";
 import type { ReviewTemplateContext } from "../core/ReviewTemplate";
 import { setAccessibleLabel } from "./primitives/AccessibleLabel";
 import { revealLabel } from "./primitives/DesktopFileActions";
@@ -21,6 +21,23 @@ interface Prepared {
 	context: ReviewTemplateContext;
 }
 
+function leftOut(blocks: number): string {
+	return blocks ? blocks + " fenced " + (blocks === 1 ? "block" : "blocks") + " left out" : "";
+}
+
+/** The selected passage for the copied instructions. When it can't be prepared, a notice says why and the instructions go without it. */
+export async function copyablePassage(title: string, read: () => Promise<string>, selection: string | undefined): Promise<string | undefined> {
+	if (!selection) return undefined;
+	try {
+		const passage = reviewPassage(title, await read(), selection);
+		if (passage.omittedBlocks) new Notice(leftOut(passage.omittedBlocks));
+		return passage.text;
+	} catch (error) {
+		new Notice(error instanceof Error ? error.message : "Could not prepare the review file.");
+		return undefined;
+	}
+}
+
 export class ReviewFileStep {
 	private readonly current?: ReviewSource;
 	private readonly checked = new Set<string>();
@@ -28,9 +45,6 @@ export class ReviewFileStep {
 	private ready?: Prepared;
 	private generation = 0;
 	private preparing = false;
-	// Whether the selected passage could not be prepared, by the newest try that has ended.
-	private refused = false;
-	private refusedTry = 0;
 	private root?: HTMLElement;
 
 	constructor(private input: ReviewSources, private book: string, private unit: string) {
@@ -58,11 +72,12 @@ export class ReviewFileStep {
 		return n + " " + this.unit + (n === 1 ? "" : "s");
 	}
 
-	instructions() {
-		return {
-			context: this.ready?.context ?? reviewContext(this.book, this.chosen()),
-			passage: !this.ready && !this.preparing && !this.refused && this.mode === "selection" ? this.input.selectedText : undefined,
-		};
+	/** What the copied instructions hold: the scenes and, until a file has it, the selected passage with only its scene text. */
+	async instructions(): Promise<{ context: ReviewTemplateContext; passage?: string }> {
+		const context = this.ready?.context ?? reviewContext(this.book, this.chosen());
+		const current = this.current;
+		if (this.ready || this.preparing || this.mode !== "selection" || !current) return { context };
+		return { context, passage: await copyablePassage(current.title, () => this.input.read(current), this.input.selectedText) };
 	}
 
 	mount(step: HTMLElement): void {
@@ -158,16 +173,7 @@ export class ReviewFileStep {
 		this.draw(root);
 		try {
 			const selection = this.mode === "selection" ? this.input.selectedText : undefined;
-			const settle = (refused: boolean): void => {
-				if (selection === undefined || version < this.refusedTry) return;
-				this.refusedTry = version;
-				this.refused = refused;
-			};
-			const result = await buildReviewFile(this.book, sources, source => this.input.read(source), selection).catch((error: unknown) => {
-				settle(true);
-				throw error;
-			});
-			settle(false);
+			const result = await buildReviewFile(this.book, sources, source => this.input.read(source), selection);
 			if (version !== this.generation || this.input.signal?.aborted) return;
 			const file = await createReviewAttachment(result, root.ownerDocument.win);
 			if (version !== this.generation || this.input.signal?.aborted) {
@@ -178,7 +184,7 @@ export class ReviewFileStep {
 			const size = bytes < 1024 ? bytes + " B" : Math.ceil(bytes / 1024) + " KB";
 			const detail = [this.mode === "selection" ? "Passage" : this.count(sources.length),
 				result.words.toLocaleString() + " words", size,
-				result.omittedBlocks ? result.omittedBlocks + " fenced " + (result.omittedBlocks === 1 ? "block" : "blocks") + " left out" : "",
+				leftOut(result.omittedBlocks),
 			].filter(Boolean).join(" · ");
 			this.ready = { file, name: result.name, context: result.context, detail };
 		} catch (error) {
