@@ -110,12 +110,18 @@ export function isChangeUndone(noteText: string, change: AppliedChange): boolean
 /** Where the change stands in the note, or -1 when the text around it is no longer as it was. */
 export function findAppliedChange(noteText: string, change: AppliedChange): number {
 	const at = placeOf(withEnds(noteText), change, change.after);
-	return at === -1 ? -1 : Math.max(0, at - 1);
+	// The two stretches of a change read from the earlier shape open with the same text before the change.
+	return at === -1 ? -1 : Math.max(0, at + sameStart(change.before.start, change.after.start) - 1);
 }
 
-export function isAppliedChange(value: unknown): value is AppliedChange {
-	const isExcerpt = (excerpt: Partial<NoteExcerpt> | undefined): boolean =>
+/**
+ * A saved change, or undefined when the value is not one. Builds of main from before the
+ * sides were kept apart saved no sides: each stretch had the text around it inside it.
+ * Such a change is read with empty sides, so it is found, and found undone, as it was then.
+ */
+export function readAppliedChange(value: unknown): AppliedChange | undefined {
+	const isExcerpt = (excerpt: Partial<NoteExcerpt> | undefined): excerpt is NoteExcerpt =>
 		typeof excerpt?.start === "string" && typeof excerpt.fingerprint === "string";
-	const change = value as Partial<AppliedChange> | null | undefined;
-	return typeof change?.left === "string" && typeof change.right === "string" && isExcerpt(change.before) && isExcerpt(change.after);
+	const { left = "", right = "", before, after } = (value ?? {}) as Partial<AppliedChange>;
+	return typeof left === "string" && typeof right === "string" && isExcerpt(before) && isExcerpt(after) ? { left, right, before, after } : undefined;
 }

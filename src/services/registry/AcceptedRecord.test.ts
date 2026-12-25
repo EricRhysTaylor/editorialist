@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { getSuggestionPrimaryTarget } from "../../core/OperationSupport";
 import { MatchEngine } from "../../core/MatchEngine";
 import { ReviewStateMachine } from "../../core/review/ReviewStateMachine";
+import { computeNoteTextFingerprint } from "../../core/review/SessionAxis";
 import type { ReviewStateMachineHost } from "../../core/review/ReviewStateMachineHost";
 import { createReviewBlock } from "../../core/ReviewBlockFormat";
 import { ReviewEngine } from "../../core/ReviewEngine";
@@ -832,6 +833,69 @@ describe("an accepted suggestion after a restart", () => {
 		const { note, run } = await acceptFirst(prose, entry);
 		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
 		expect([target?.startOffset, target?.endOffset]).toEqual([at, at + wording.length]);
+	});
+
+	// Builds of main from before the sides were kept apart saved each stretch with
+	// the text around it inside it. This writes a change the way they did.
+	function earlierShape(noteBefore: string, noteAfter: string): unknown {
+		const [before, after] = [`\u0002${noteBefore}\u0003`, `\u0002${noteAfter}\u0003`];
+		let same = 0;
+		while (same < Math.min(before.length, after.length) && before[same] === after[same]) same++;
+		let sameEnd = 0;
+		while (sameEnd < Math.min(before.length, after.length) - same && before.at(-1 - sameEnd) === after.at(-1 - sameEnd)) sameEnd++;
+		const around = (text: string) => {
+			const stretch = text.slice(Math.max(0, same - 40), text.length - Math.max(0, sameEnd - 40));
+			return { start: stretch.slice(0, 200), fingerprint: computeNoteTextFingerprint(stretch) };
+		};
+		return { before: around(before), after: around(after) };
+	}
+
+	describe("saved in the earlier shape", () => {
+		const saved = async (prose: string, entry: string) => {
+			const { note, before, run } = await acceptFirst(prose, entry);
+			const data = run.save() as { reviewDecisionIndex: Record<string, { applied?: unknown }> };
+			const records = Object.values(data.reviewDecisionIndex);
+			expect(records).toHaveLength(1);
+			records[0]!.applied = earlierShape(before, note.text);
+			return { note, before, data };
+		};
+
+		it.each([
+			["an edit", "The rain fell. She grinned widely. He nodded.", EDIT],
+			["a cut", "The rain fell. She grinned widely.", CUT],
+			["an edit added at the end", "The rain fell.\n\nShe left.", added("append")],
+		])("opens again once the scene is put back as it was: %s", async (_name, prose, entry) => {
+			const { note, before, data } = await saved(prose, entry);
+			const next = start(note, data);
+			expect(next.first().status).toBe("accepted");
+			await next.sync();
+			note.text = before;
+			const undone = start(note, next.save());
+			expect(undone.first().status).toBe("pending");
+			await undone.sync();
+			expect(start(note, undone.save()).first().status).toBe("pending");
+		});
+
+		it("keeps the card's place in the note", async () => {
+			const { note, data } = await saved("She smiled. The rain fell. She grinned widely.", EDIT);
+			const target = getSuggestionPrimaryTarget(start(note, data).first());
+			expect([target?.startOffset, target?.endOffset]).toEqual([27, 38]);
+		});
+
+		it("is no reason to leave an edit accepted beside it open or closed wrongly", async () => {
+			const NODDED = edit("He nodded.", "He left.");
+			const note = { text: `She grinned widely. He nodded.\n\n${block(`${EDIT}\n\n${NODDED}`)}` };
+			const first = start(note);
+			const before = note.text;
+			await first.machine.applySuggestionById(first.first().id);
+			const data = first.save() as { reviewDecisionIndex: Record<string, { applied?: unknown }> };
+			Object.values(data.reviewDecisionIndex)[0]!.applied = earlierShape(before, note.text);
+			const run = start(note, data);
+			await run.machine.applySuggestionById(run.all()[1]!.id);
+			const applied = note.text;
+			note.text = applied.replace("He left.", "He nodded.");
+			expect(start(note, run.save()).all().map((item) => item.status)).toEqual(["accepted", "pending"]);
+		});
 	});
 
 	const PAUSE = "(A pause.)";

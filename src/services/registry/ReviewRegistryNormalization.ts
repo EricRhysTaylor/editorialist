@@ -18,7 +18,7 @@ import type {
 	ReviewerSignalRecord,
 	SceneReviewRecord,
 } from "../../models/ContributorProfile";
-import { isAppliedChange } from "../../core/AppliedChange";
+import { readAppliedChange } from "../../core/AppliedChange";
 import type { ReviewSweepRegistryEntry } from "../../models/ReviewImport";
 import {
 	normalizeReviewDecisionStatus,
@@ -49,6 +49,7 @@ export function normalizeReviewDecisionIndex(
 
 	return Object.fromEntries(
 		Object.entries(index).map(([key, record]) => {
+			const applied = readAppliedChange(record?.applied);
 			return [
 				key,
 				{
@@ -57,7 +58,7 @@ export function normalizeReviewDecisionIndex(
 					updatedAt: record?.updatedAt ?? Date.now(),
 					sessionId: record?.sessionId,
 					sessionStartedAt: record?.sessionStartedAt,
-					...(isAppliedChange(record?.applied) ? { applied: record.applied } : {}),
+					...(applied ? { applied } : {}),
 				},
 			];
 		}),
