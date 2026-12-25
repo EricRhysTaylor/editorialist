@@ -134,8 +134,9 @@ async function formalize(note: { text: string }, run: ReturnType<typeof start>, 
 	};
 	const editor = {
 		getValue: () => note.text,
+		offsetToPos: (offset: number) => offset,
 		// The panel is rebuilt as the note changes.
-		setValue: (text: string) => { note.text = text; run.rebuild(); },
+		replaceRange: (text: string, from: number, to: number) => { note.text = note.text.slice(0, from) + text + note.text.slice(to); run.rebuild(); },
 	};
 	const context = () => ({ filePath: run.path(), text: note.text, view: { file: { path: run.path(), basename: "Scene" }, editor } });
 	await new ReviewBatchProcessor({

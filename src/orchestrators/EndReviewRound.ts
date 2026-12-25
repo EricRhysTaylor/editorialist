@@ -1,5 +1,6 @@
 import { saveOpenEditors } from "../services/SaveOpenEditors";
 import { TFile, type App } from "obsidian";
+import { writeOpenNote } from "../core/OpenNoteText";
 import { findImportedReviewBlocks, removeImportedReviewBlocks } from "../core/ReviewBlockFormat";
 import { ReviewMutationScope } from "../core/review/ReviewMutationScope";
 import { isPathInFolderScope } from "../core/VaultScope";
@@ -81,7 +82,7 @@ export async function endReviewRound(
 		const context = host.getNoteContextByPath(path);
 		if (context) {
 			if (context.view.editor.getValue() !== expected) throw new Error(`Scene changed during cleanup: ${path}`);
-			context.view.editor.setValue(replacement);
+			writeOpenNote(context.view.editor, replacement);
 			return;
 		}
 		const file = host.app.vault.getAbstractFileByPath(path);

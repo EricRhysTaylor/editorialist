@@ -70,6 +70,7 @@ import {
 	removeImportedReviewBlocks,
 	type NoteReviewBlockState,
 } from "./core/ReviewBlockFormat";
+import { writeOpenNote } from "./core/OpenNoteText";
 import { ReviewEngine } from "./core/ReviewEngine";
 import { disposeReviewAttachments, removeAbandonedReviewAttachments } from "./ui/primitives/ReviewAttachment";
 import type { ReviewSource } from "./core/ReviewFile";
@@ -4037,7 +4038,7 @@ export default class EditorialistPlugin extends Plugin {
 			const removed = removeImportedReviewBlocks(context.view.editor.getValue());
 			skippedUnfencedCount = removed.skippedUnfencedCount;
 			if (removed.removedCount > 0) {
-				context.view.editor.setValue(removed.text);
+				writeOpenNote(context.view.editor, removed.text);
 				removedCount = removed.removedCount;
 			}
 		} else {
@@ -4084,7 +4085,7 @@ export default class EditorialistPlugin extends Plugin {
 				const removed = removeImportedReviewBlocks(context.view.editor.getValue());
 				skippedUnfencedCount += removed.skippedUnfencedCount;
 				if (removed.removedCount > 0) {
-					context.view.editor.setValue(removed.text);
+					writeOpenNote(context.view.editor, removed.text);
 					removedCount += removed.removedCount;
 				}
 				continue;
