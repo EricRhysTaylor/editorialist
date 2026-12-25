@@ -822,6 +822,21 @@ describe("an accepted suggestion after a restart", () => {
 			expect(start(note, restarted.save()).first().status).not.toBe("pending");
 		});
 
+		it.each(["---\nId: x\n---\n", "## Earlier\n", "%%before%%\n"])("recognizes an addition directly below %s", async prefix => {
+			for (const body of ["The door closed.", "## Later\n\nShe woke."]) {
+				const note = { text: `${prefix}The rain fell.\n\nShe left.\n\n${raw(added("prepend", body))}` };
+				const run = start(note);
+				await run.machine.applySuggestionById(run.first().id);
+				expect(run.first().status).toBe("accepted");
+				expect(note.text.startsWith(prefix + body)).toBe(true);
+				const restarted = start(note, run.save());
+				expect(restarted.first().status).not.toBe("pending");
+				await formalize(note, restarted);
+				expect(note.text).toContain("BatchId: b7");
+				expect(start(note, restarted.save()).first().status).not.toBe("pending");
+			}
+		});
+
 		it("does not offer added text a second time once it is formalized", async () => {
 			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append"))}` };
 			const run = start(note);

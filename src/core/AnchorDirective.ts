@@ -109,7 +109,9 @@ export function rewriteAnchorEdit(
 function splitParagraphs(noteText: string): string[] {
 	return noteText
 		.split(/\n\s*\n/)
-		.map((p) => p.replace(/\s+$/, ""))
+		// An adjacent heading or comment becomes a whitespace-only line
+		// in the masked text. Never include it in an anchor replacement.
+		.map((p) => p.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/\s+$/, ""))
 		.filter((p) => p.trim().length > 0);
 }
 

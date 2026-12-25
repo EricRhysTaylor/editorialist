@@ -634,6 +634,8 @@ export class MatchEngine {
 // move the anchor. Require manual review if the complete passage already
 // occurs anywhere in the scene, including a potentially intentional repeat.
 function additionPresent(note: string, body: string): boolean {
-	const paragraphs = (text: string) => text.replace(/\r\n/g, "\n").split(/\n\s*\n/).map(line => line.trim()).filter(Boolean).join("\n\n");
-	return ("\n\n" + paragraphs(note) + "\n\n").includes("\n\n" + paragraphs(body) + "\n\n");
+	// Structural lines can sit directly beside a new paragraph. Ignore
+	// blank lines, while preserving complete lines and their order.
+	const lines = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).join("\n");
+	return ("\n" + lines(note) + "\n").includes("\n" + lines(body) + "\n");
 }
