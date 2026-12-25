@@ -66,7 +66,7 @@ const READ_AS: ((text: string) => string)[] = [
 	(text) => text.replace(new RegExp(LITERAL.slice(2, 4).join("|"), "g"), "1"),
 	(text) => text.replace(/\[\[(?:[^[\]\n]*\|)?([^[\]|\n]*)\]\]/g, "$1"),
 	(text) => text.replace(/\[([^[\]\n]*)\](?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^[\]\n]*\])/g, "$1"),
-	(text) => text.replace(/(?<=\p{N})(?:\s*<(su[bp])\b[^<>]*>.*?<\/\1>|<([a-z]+)\b[^<>]*>.*?<\/\2>|[\p{Lm}ªº]+)/giu, ""), // a raised letter, or a tag's text right on a number
+	(text) => text.replace(/(?<=\p{N})(?:\s*<(su[bp])\b[^<>]*>.*?<\/\1>|<([a-z]+)\b[^<>]*>.*?<\/\2>|[\p{Lm}ªº]+)/giu, " "), // a raised letter, or a tag's text right on a number
 	(text) => text.replace(new RegExp(LITERAL[6]!, "gi"), ""),
 	(text) => text.replace(/&(#?)\w+;/g, (code, number: string) => number || /\d/.test(code) ? "1" : " "),
 ];
