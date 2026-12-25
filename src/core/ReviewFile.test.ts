@@ -547,6 +547,19 @@ describe("variants", () => {
 			}
 		}
 	});
+	it.each([
+		"100 %% sure. %% PRIVATE %% and 50\n%% off.", "100\n%% sure. %% PRIVATE %% and 50 %% off.", "> 100\n> %% sure. %% PRIVATE %% and 50\n> %% off.", "100  \n%% sure. %% PRIVATE %% and 50\\\n%% off.", "- 100\n  %% sure. %% PRIVATE %% and 50\n  %% off.",
+	])("stops when a line break stands between a number and its percent sign (%j)", (raw) => {
+		expect(outcome(raw)).toBe(UNSURE);
+	});
+	it.each(["She ran in 1912\nand fell. %%PRIVATE%% The end.", "It was 1912.\n%%PRIVATE%%\nThe end 2."])("still leaves out a comment on a line after a number (%j)", (raw) => {
+		expect(outcome(raw)).toBe(raw.replace(/%%[^%]*%%/g, ""));
+	});
+	const afterLabel = [" (line 4)", " (line four)", " [draft two]", " {short}", ", line 4", ", second pass", " — on the ending", " (a (b))", " (see [2])", " (unfinished", " #2", " / draft"];
+	it.each(["Editor notes", "The editor's note", "Reviewer, notes", "My notes", "Jane's notes", "Beta reader note"].flatMap((label) => afterLabel.map((rest) => [`${label}${rest}: PRIVATE`])))("stops at an editorial label with more after it (%s)", (line) => {
+		expect(outcome(`Opening.\n\n## Cut\n${line}\n\nEnding.`)).toMatch(UNFENCED);
+	});
+
 	it.each(["See [the map](https://a.b/12) %%PRIVATE%% now. %%PRIVATE%% The end.", "Use \x60x\x60 %%PRIVATE%% here.", "In 1912, %%PRIVATE%% she ran. %%see chapter 12%% The end."])("still leaves out a comment after a link, code or a pause (%s)", (line) => {
 		expect(outcome(line)).toBe(line.replace(/%%[^%]*%%/g, ""));
 	});
@@ -563,6 +576,14 @@ describe("variants", () => {
 		"[1]: https://a.b extra words", "[1]: https://a.b \"title\" words", "[1]: https://a.b (title", "[1]: https://a.b \"bad\"words\"", "[1]: https://a.b 'bad'words'", "[1]: https://a.b 'didn't'", "[1]: https://a.b 'a' 'b'", "[1]: <https://a.b", "[1]: <a b>c", "[1]: a(b", "[1]: a) b", "[ ]: https://a.b", "[a\\]: https://a.b", "[^1]: https://a.b",
 	])("stops at a link comment under a line that only looks like a link's definition (%s)", (line) => {
 		expect(outcome(`${line}\n[//]: # (KEPT)\n\nEnding.`)).toMatch(/^Close the unfinished comment/);
+	});
+	it.each(["(oops(", "(oops (", "(oops\\)", "(oops (a)", "((", "\"oops", "'oops\\'"])("stops at a link comment under a link's title that is not closed (%s)", (title) => {
+		expect(outcome(`[1]: url ${title}\n[//]: # (KEPT)\n\nEnding.`)).toMatch(/^Close the unfinished comment/);
+	});
+	it.each([
+		"She ran.\n\n    [//]: # (KEPT)", "    [//]: # (KEPT)", "She ran.\n\n\t[//]: # (KEPT)", "She ran.\n\n    - [//]: # (KEPT)", ">     [//]: # (KEPT)", "-     [//]: # (KEPT)", "# One\n    [//]: # (KEPT)", "- She ran.\n\n      [//]: # (KEPT)", "She ran.\n\n    [//]: #\n    \"KEPT\"",
+	])("stops at an indented line that looks like a link comment (%j)", (raw) => {
+		expect(outcome(`${raw}\n\nEnding.`)).toMatch(/^Close the unfinished comment/);
 	});
 	it.each(["[1]: https://a.b", "[1]: <a b>", "[1]: https://a.b \"title\"", "[1]: https://a.b 'title'", "[1]: a(b)c (title)", "[1]: https://a.b \"a \\\" b\"  "])("still leaves out a link comment under a link's definition (%s)", (line) => {
 		expect(outcome(`${line}\n[//]: # (PRIVATE)\n\nEnding.`)).toBe(`${line}\n\nEnding.`);

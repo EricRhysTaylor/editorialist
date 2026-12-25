@@ -67,7 +67,8 @@ function isDefinition(text: string, comment = false): boolean {
 			const opens = open === "(" ? each === "(" : /\s/.test(title[at - 1]!);
 			// "didn't" holds no mark, as far as the author of a comment is concerned.
 			if (comment && !opens && open === "'" && /[\p{L}\p{N}]/u.test(title[at + 1] ?? "")) continue;
-			depth += opens && at < title.length - 1 ? 1 : -1;
+			// A quote's last mark closes it. A bracket closes only with its own.
+			depth += opens && (open === "(" || at < title.length - 1) ? 1 : -1;
 			if (!depth) return at === title.length - 1;
 			if (!comment) return false;
 		}
@@ -77,8 +78,8 @@ function isDefinition(text: string, comment = false): boolean {
 const widthOf = (space: string): number => space.replace(/\t/g, "    ").length;
 
 /**
- * Whether the line that starts at `at` goes on with a paragraph. A link can't start there, so Obsidian shows
- * the line as text. The lines are read from the last blank line on, or from `linkEnd`, where the last link
+ * Whether the line that starts at `at` goes on with a paragraph, or is far enough in to be code. A link can't
+ * start there, so Obsidian shows the line as text. The lines are read from the last blank line on, or from `linkEnd`, where the last link
  * comment that did start a block ends.
  */
 function isInParagraph(text: string, at: number, linkEnd: number): boolean {
@@ -122,6 +123,7 @@ function isInParagraph(text: string, at: number, linkEnd: number): boolean {
 		if (!open || deeper > depth) depth = deeper;
 		// Four spaces in from where a block could start, a line after a paragraph goes on with it.
 		const far = open && indent - (indent < column ? 0 : column) > 3;
+		const base = inList && indent >= column ? column : 0;
 		const mark = HEADING_OR_BREAK.test(content) ? null : LIST_MARK.exec(content);
 		const item = mark && (!open || (!far && content.length > mark[0].length
 			&& (mark[1] === undefined || Number(mark[1]) === 1 || (inList && indent < column))));
@@ -130,7 +132,8 @@ function isInParagraph(text: string, at: number, linkEnd: number): boolean {
 			inList = true;
 			column = indent + widthOf(mark[0]);
 		}
-		if (index === lines.length - 1) return open;
+		// After a blank line, only the author knows whether an indented line belongs to a list item above.
+		if (index === lines.length - 1) return open || indent - base > 3 || (line.slice(0, line.indexOf("[")).match(/(?<=[-+*.)>])[ \t]+/g) ?? []).some((gap) => widthOf(gap) > 4);
 		const rest = item ? line.slice(marks.length).trim() : content;
 		if (!open && !item && indent < column) {
 			column = 0;

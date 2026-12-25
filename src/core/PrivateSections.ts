@@ -58,8 +58,9 @@ const TIME_IN_PROSE = new RegExp(String.raw`^${PROSE}*?(?<=[\s,])\d{1,2}(?::\d{2
 const SAID_BEFORE_TIME = /(?<!\p{L})why\?|(?<!\p{L})(?:after|before|why)\s+(?=\d)/giu;
 // Who a note is from, or what kind it is or what it is about: "Copyeditor, note:", "Editor notes:".
 const EDITORIAL = /(?<!\p{L})(?:\p{L}*(?:editors?|editorial|reviewers?|proofreaders?)|(?:beta|critique|developmental|line|copy|margin|story|scene|chapter|page|paragraph|draft|revision|general|overall|private|personal)|authors?|writers?|readers?|agents?|publishers?|feedback|comments?|review|reviews)(?!\p{L})/iu;
-// A small-letter name right after one of those, or after a person's name, is a label too.
-const NOTE_LABEL = new RegExp(String.raw`(?:^|\s)(\p{L}+(?:(['’])s)?),?\s+${FIELD}$`, "iu");
+// A small-letter name right after one of those, or after a person's name, is a label too, with or without a
+// reference, a bracket or another remark after it: "Editor notes (line 4):".
+const NOTE_LABEL = new RegExp(String.raw`(?:^|\s)(\p{L}+(?:(['’])s)?),?\s+${FIELD}(?=[^\p{L}]*$|\s*[\p{Pd}([{/|;#]|(?<=notes?),)`, "iu");
 // "Tom, note: it is late." One name, and a sentence that goes on.
 const TOLD_TO_NOTE = /^\p{Lu}[\p{Ll}'’]+, note:\s+\p{Ll}/u;
 // "“Why?” he asked her: “now?”"

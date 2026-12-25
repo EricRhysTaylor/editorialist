@@ -75,7 +75,8 @@ const READ_AS: ((text: string) => string)[] = [
  * number and a later one that closes after a number are never sure.
  */
 function endsInNumber(text: string): boolean {
-	const line = text.slice(-1000).split("\n").pop()!;
+	// A line break in a paragraph reads as a space.
+	const line = text.slice(-1000).split(/\n[ \t]*\n/).pop()!.replace(/\n/g, " ");
 	const read = READ_AS.reduce((left, change) => change(left), line);
 	// A link or a tag that is still there was not read, so any number in it may be the amount.
 	if (/\]\(|\]\[|\[\[|<\/?[a-z]/i.test(read)) return /\p{N}/u.test(line);
@@ -123,7 +124,7 @@ function commentsAreCertain(text: string, removed: Removed[]): boolean {
 	};
 	let previous = -1;
 	let percentage = false;
-	// The line up to a comment, without the comments in it.
+	// The text up to a comment, without the comments in it.
 	let line = "";
 	let end = 0;
 	for (const [index, item] of removed.entries()) {
