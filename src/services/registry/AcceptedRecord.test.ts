@@ -747,6 +747,16 @@ describe("an accepted suggestion after a restart", () => {
 	});
 
 	it.each([
+		["a shortening with the same words later", "She ran quickly. She ran to him.", edit("She ran quickly", "She ran"), 0, "She ran"],
+		["a shortening with the same words earlier", "She ran to him. She ran quickly.", edit("She ran quickly", "She ran"), 16, "She ran"],
+		["a cut-down ending with the same words later", "He sat down. He sat.", edit("He sat down.", "He sat."), 0, "He sat."],
+	])("shows its own place after a restart: %s", async (_name, prose, entry, at, wording) => {
+		const { note, run } = await acceptFirst(prose, entry);
+		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
+		expect([target?.startOffset, target?.endOffset]).toEqual([at, at + wording.length]);
+	});
+
+	it.each([
 		["added at the end", "The door closed.\n\nThe rain fell.\n\nShe left.", added("append"), "She left.\n\nThe door closed."],
 		["added after the same words", "The rain fell.\n\nThe door closed.", added("append"), "The door closed.\n\nThe door closed."],
 		["put in place of others", "She smiled. The rain fell. She grinned widely.", EDIT, "The rain fell. She smiled."],

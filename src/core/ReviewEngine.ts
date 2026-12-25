@@ -60,7 +60,8 @@ export class ReviewEngine {
 			const at = findAppliedChange(noteText, acceptedChange);
 			if (at === -1) return suggestion;
 			const wording = prose.slice(found.startOffset, found.endOffset);
-			const startOffset = prose.indexOf(wording, Math.max(0, at - wording.length + 1));
+			// The wording may end right where the change is: an edit that only took words off its end.
+			const startOffset = prose.indexOf(wording, Math.max(0, at - wording.length));
 			if (startOffset === -1) return suggestion;
 			const target = { ...found, startOffset, endOffset: startOffset + wording.length };
 			return { ...suggestion, location: location.primary ? { ...location, primary: target } : { ...location, target } } as ReviewSuggestion;
