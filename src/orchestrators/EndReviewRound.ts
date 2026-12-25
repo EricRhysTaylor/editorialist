@@ -105,8 +105,9 @@ export async function endReviewRound(
 			mutation.onRollback(() => host.updateEntry(entry.batchId, {
 				...entry, endedAt: entry.endedAt,
 			}));
+			// A finished pass was not ended early: it is cleaned, as the Clean buttons leave it.
 			await host.updateEntry(entry.batchId, {
-				status: "ended_early", endedAt,
+				...(entry.status === "completed" ? { status: "cleaned" as const } : { status: "ended_early" as const, endedAt }),
 				acceptedCount: entry.acceptedCount, rejectedCount: entry.rejectedCount,
 				rewrittenCount: entry.rewrittenCount, deferredCount: entry.deferredCount,
 			});

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ContributorDirectory } from "./ContributorDirectory";
+import { ReviewerStatsProjector } from "../services/registry/ReviewerStatsProjector";
 import { buildUnresolvedContributor, formatContributorIdentityLabel, passReviewerType } from "../core/ContributorIdentity";
 
 describe("ContributorDirectory.resolveContributor", () => {
@@ -210,6 +211,42 @@ describe("tentative contributor changes", () => {
 		second.keep();
 		first.discard();
 		expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["June"]);
+	});
+
+	it("still takes a refused send's contributor back after the statistics are rebuilt", async () => {
+		vi.useFakeTimers({ now: 1_000 });
+		try {
+			const directory = new ContributorDirectory();
+			const existing = directory.resolveContributor({ rawName: "M. Lee", rawType: "copy-editor" });
+			const { discard } = await directory.tentatively(async () => {
+				directory.resolveContributor({ rawName: "June", rawType: "author" });
+				directory.addAlias(existing.id, "Morgan");
+				return 1;
+			});
+			vi.setSystemTime(2_000);
+			const signal = { reviewerId: existing.id, status: "accepted", operation: "edit" };
+			// SAFE: the projector reads only these fields of a signal.
+			new ReviewerStatsProjector(directory).rebuildFromSignals({ one: signal } as never);
+			discard();
+			expect(directory.getProfiles().map(profile => profile.displayName)).toEqual(["M. Lee"]);
+			expect(directory.getProfileById(existing.id)?.aliases).not.toContain("Morgan");
+			// The rebuilt statistics stay.
+			expect(directory.getStats(existing.id)?.accepted).toBe(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("keeps a new contributor who has decisions by the time of the discard", async () => {
+		const directory = new ContributorDirectory();
+		const { discard } = await directory.tentatively(async () => {
+			directory.resolveContributor({ rawName: "June", rawType: "author" });
+			return 1;
+		});
+		const june = directory.getProfiles()[0]!;
+		directory.setStats(june.id, { ...directory.getStats(june.id)!, totalSuggestions: 1, accepted: 1 });
+		discard();
+		expect(directory.getProfiles()).toHaveLength(1);
 	});
 
 	it("discards at once when the work throws", async () => {
