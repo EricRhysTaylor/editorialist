@@ -81,7 +81,7 @@ From there, Editorialist runs the workflow: it matches each suggestion to its pa
 - `Review pending edits in active book` — starts the pending-edits review flow across the active book.
 - `Clear feedback from scenes` — removes the review blocks of the current pass, or of all remaining passes in the book, from their scenes, keeping your manuscript edits and decisions. Unfinished feedback is marked ended early; the round itself carries on, and no archive is created.
 - `Rescan review blocks for cleanup` — re-scans scene notes for review blocks ready to be cleaned.
-- `Backup selection to cut file` — copies the selected text into the scene's cut file without changing the manuscript. Also available from the editor right-click menu when text is selected.
+- `Copy selection to cut file` — copies the selected text into the scene's cut file without changing the manuscript. Also available from the editor right-click menu when text is selected.
 - `Write your response to the editor` — opens the response window for a pass from a person: reply to their comments, say why you kept changes, then save it into a copy of their Word file or as a letter.
 - `Insert author query` — drops a `%%query: …%%` marker into the scene at the cursor (hidden in reading view), so your next review — your editor's or an AI's — answers it in a `QUERY` block. Markers written as `%%ai: …%%` before 3.0.0 still work. Also available from the editor right-click menu.
 - `Anchor selection to editorialism directive` — pins the selected passage to an Editorialism directive so you can jump straight back to it later. Also available from the editor right-click menu.

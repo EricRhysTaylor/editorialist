@@ -61,8 +61,6 @@ export function renderCompletedSweepCard(
 	if (host.claimCardEntrance(`completion:${completedSweep.batchId}:${completedSweep.title}`)) {
 		card.addClass("is-entering");
 	}
-	const bgIcon = card.createSpan({ cls: "editorialist-panel__completion-bg-icon" });
-	setIcon(bgIcon, "pen-tool");
 
 	const titleRow = card.createDiv({ cls: "editorialist-panel__completion-title-row" });
 	const titleIcon = titleRow.createSpan({ cls: "editorialist-panel__completion-title-icon" });
@@ -205,8 +203,6 @@ export function renderIdleStateCard(
 	if (host.claimCardEntrance("idle")) {
 		card.addClass("is-entering");
 	}
-	const bgIcon = card.createSpan({ cls: "editorialist-panel__completion-bg-icon" });
-	setIcon(bgIcon, "pen-tool");
 
 	card.createDiv({
 		cls: "editorialist-panel__completion-summary",

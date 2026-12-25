@@ -38,7 +38,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		const destinations: Array<{ name: string; tab: SettingsTabId; section: string }> = [
 			{ name: "Manuscript target and book folder", tab: "configuration", section: "Manuscript target" },
 			{ name: "Name on your comments and files", tab: "configuration", section: "You and your files" },
-			{ name: "Cut folder and backup to cut file", tab: "configuration", section: "Cut location" },
+			{ name: "Cut folder and copy to cut file", tab: "configuration", section: "Cut location" },
 			{ name: "Notes an AI writes into a scene", tab: "configuration", section: "Notes an AI writes into a scene" },
 			...[
 				"Revision effort estimate", "Words per new scene", "Drafting rate words per hour",
@@ -325,7 +325,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		const body = this.createSection(
 			parent,
 			"Cut location",
-			"Choose where “Backup to cut file” saves the passages you cut. Editorialist keeps one cut file per scene, in a folder of its own, so your scenes stay clean.",
+			"Choose where “Copy to cut file” saves the passages you cut. Editorialist keeps one cut file per scene, in a folder of its own, so your scenes stay clean.",
 			"scissors",
 		);
 		body.parentElement?.addClass("editorialist-settings__section--utility");

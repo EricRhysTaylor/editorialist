@@ -24,7 +24,7 @@ export interface ToolbarOverlayHost {
 	// Used to build the dismissal signature (mode + selection).
 	getSelectedSuggestionId(): string | null;
 	// Builds the toolbar DOM for a given state (wires action callbacks).
-	createToolbarElement(state: ToolbarState): HTMLElement;
+	createToolbarElement(state: ToolbarState, doc: Document): HTMLElement;
 }
 
 export class ToolbarOverlayController {
@@ -82,7 +82,7 @@ export class ToolbarOverlayController {
 		}
 
 		this.state = toolbarState;
-		this.el = this.host.createToolbarElement(toolbarState);
+		this.el = this.host.createToolbarElement(toolbarState, editorView.scrollDOM.ownerDocument);
 		this.el.ownerDocument.body.appendChild(this.el);
 		this.measureHeight();
 		this.lastPosition = null;

@@ -1,3 +1,4 @@
+import { anchorEditBody } from "../core/AnchorDirective";
 import { t } from "../i18n";
 import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { formatRelativeTime } from "../core/RelativeTime";
@@ -14,7 +15,7 @@ import {
 	type ReviewedSort,
 } from "./panels/ReviewedSort";
 import { formatContributorIdentityLabel } from "../core/ContributorIdentity";
-import { getEffectiveSuggestionStatus, getSuggestionCopyBlocks, getSuggestionReason as getOperationSuggestionReason, isImplicitlyAcceptedSuggestion, isMoveSuggestion } from "../core/OperationSupport";
+import { getEffectiveSuggestionStatus, getSuggestionPrimaryTarget, getSuggestionReason as getOperationSuggestionReason, isImplicitlyAcceptedSuggestion, isMoveSuggestion } from "../core/OperationSupport";
 import { FORMATTING_CONFLICT_REASON } from "../core/EmphasisCarry";
 import { isOpenStatus, reviewStatusLabel } from "../core/status/ReviewStatusModel";
 import { copyEditKey, diffExcerpt, isCopyEdit, wordDiff } from "../core/review/CopyEdits";
@@ -72,6 +73,19 @@ import {
 	renderWorkflowsDisclosure,
 	type IdleSectionsHost,
 } from "./panels/ReviewPanelIdleSections";
+
+/** Keep the panel and the manuscript bar in sync, including edits whose
+ * anchor directive was resolved to an entire paragraph by the matcher. */
+export function lineEditOperationLabel(suggestion: ReviewSuggestion): string {
+	const op = suggestion.operation;
+	if (op !== "edit") return op.charAt(0).toUpperCase() + op.slice(1);
+	// An unresolved anchor still has its directive in the original payload.
+	// Parenthetical prose alone is not an insertion instruction.
+	const [original, revised] = suggestion.parsedParts ?? [suggestion.payload.original, suggestion.payload.revised];
+	const directive = revised?.match(/^\s*\(([^)]+)\)/)?.[1]?.trim();
+	const insertion = directive && /^(?:append|prepend|insert\s+(?:after|before)\s+.+)$/i.test(directive);
+	return insertion && original && revised && anchorEditBody(original, revised) ? "Insert" : "Replace";
+}
 
 export const REVIEW_PANEL_VIEW_TYPE = "editorialist-review-panel";
 
@@ -132,6 +146,7 @@ function formatAnchorFragment(anchor: EditorialismAnchor): string {
 }
 
 export class ReviewPanel extends ItemView implements IdleSectionsHost {
+	private renderedSelection: string | null = null;
 	private jumpMenuSuggestionId: string | null = null;
 	private reviewerFilterId: string | null = null;
 	private reviewerMenuSuggestionId: string | null = null;
@@ -242,6 +257,16 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 	render(): void {
 		const session = this.plugin.getCurrentReviewSession();
 		const selectedSuggestionId = this.plugin.getSelectedSuggestionId();
+		// Entry ids are local to a note. An open menu must never follow
+		// "entry 1" into the next scene or keep a second suggestion open.
+		const selection = JSON.stringify([session?.notePath, selectedSuggestionId]);
+		if (this.renderedSelection !== selection) {
+			this.renderedSelection = selection;
+			this.jumpMenuSuggestionId = null;
+			this.reviewerMenuSuggestionId = null;
+			this.reviewerMenuAction = null;
+			this.reviewerPickerValue = null;
+		}
 		this.renderedSceneKey = this.currentSceneDirectivesKey();
 		this.contentEl.empty();
 		this.contentEl.addClass("editorialist-panel");
@@ -442,7 +467,8 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		}
 
 		const panelOnlyState = this.plugin.getPanelOnlyReviewState();
-		if (panelOnlyState) {
+		const onlyUnmatched = hasOnlyUnmatchedOpenWork(session.suggestions);
+		if (panelOnlyState && !onlyUnmatched) {
 			this.renderPanelOnlyState(panelOnlyState);
 		}
 
@@ -451,8 +477,15 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		// the matcher can't place — passages rewritten past recognition. One
 		// click resolves the tail so the sweep can complete honestly; each card
 		// below keeps its individual controls for item-by-item review.
-		if (hasOnlyUnmatchedOpenWork(session.suggestions)) {
-			this.renderUnmatchedReconcileCard(getUnmatchedOpenSuggestionIds(session.suggestions).length);
+		if (onlyUnmatched) {
+			const ids = getUnmatchedOpenSuggestionIds(session.suggestions);
+			const single = ids.length === 1 ? ids[0] : undefined;
+			// A lone passage already has its own rewrite action. Keep the
+			// sweep-wide fallback when that passage is outside the filter.
+			if (!single || selectedSuggestionId !== single || !this.plugin.canMarkSuggestionRewritten(single) ||
+				!this.getFilteredSuggestions(session.suggestions).some(item => item.id === single)) {
+				this.renderUnmatchedReconcileCard(ids.length);
+			}
 		}
 
 		if (showReviewerFilters) {
@@ -750,7 +783,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		});
 		card.createDiv({
 			cls: "editorialist-panel__reconcile-copy",
-			text: "Every suggestion that could be located is decided. The remaining items no longer match the scene text — most likely passages you already rewrote. Mark them as rewritten to complete this scene, or work through them individually below.",
+			text: "This marks every unmatched passage in the scene, including filtered items. Review them individually if you rewrote only some.",
 		});
 		const actions = card.createDiv({ cls: "editorialist-panel__reconcile-actions" });
 		const resolve = new ButtonComponent(actions)
@@ -1713,58 +1746,38 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		total: number,
 	): HTMLElement {
 		const statusName = this.getVisualStatusName(suggestion);
-		const tone = this.getVisualTone(suggestion);
 		const isCollapsed = !selected && this.reviewerMenuSuggestionId !== suggestion.id && this.jumpMenuSuggestionId !== suggestion.id;
 
 		const card = parent.createDiv({
-			cls: `editorialist-suggestion editorialist-suggestion--${statusName} editorialist-suggestion--tone-${tone}${selected ? " is-selected" : ""}${panelPrimary ? " is-panel-primary" : ""}${isCollapsed ? " is-collapsed" : ""}`,
+			cls: `editorialist-suggestion editorialist-suggestion--${statusName}${selected ? " is-selected" : ""}${panelPrimary ? " is-panel-primary" : ""}${isCollapsed ? " is-collapsed" : ""}`,
 		});
-		this.bindImmediateAction(card, () => {
-			void this.plugin.reviewActions.selectSuggestion(suggestion.id);
-		});
+		const operation = lineEditOperationLabel(suggestion);
+		const status = this.getStatusLabel(suggestion);
+		const select = () => void this.plugin.reviewActions.selectSuggestion(suggestion.id);
+		if (isCollapsed) {
+			const row = card.createEl("button", {
+				cls: "editorialist-suggestion__summary",
+				attr: { type: "button" },
+			});
+			const preview = this.getCollapsedPreview(suggestion);
+			setAccessibleLabel(row, `${operation}, ${status}. ${preview}`);
+			setIcon(row.createSpan({ cls: "editorialist-suggestion__label-icon" }), this.getOperationIcon(suggestion));
+			row.createSpan({ cls: "editorialist-suggestion__status", text: status === "Pending" ? operation : status });
+			row.createSpan({ cls: "editorialist-suggestion__summary-preview", text: preview });
+			this.bindImmediateAction(row, select);
+			return card;
+		}
 
-		const summary = card.createDiv({ cls: "editorialist-suggestion__summary" });
-		const summaryStatus = summary.createDiv({
-			cls: `editorialist-suggestion__label editorialist-suggestion__label--${statusName}`,
-		});
-		setAccessibleLabel(summaryStatus, `${this.toSentenceCase(suggestion.operation)} suggestion`);
-		const summaryStatusIcon = summaryStatus.createSpan({ cls: "editorialist-suggestion__label-icon" });
-		setIcon(summaryStatusIcon, this.getOperationIcon(suggestion));
-		summaryStatus.createSpan({
-			cls: "editorialist-suggestion__label-separator",
-			text: "•",
-		});
-		summaryStatus.createSpan({
-			cls: "editorialist-suggestion__label-text",
-			text: this.getStatusLabel(suggestion),
-		});
-		summary.createDiv({
-			cls: "editorialist-suggestion__summary-preview",
-			text: this.getCollapsedPreview(suggestion),
-		});
-
+		this.bindImmediateAction(card, select);
 		const meta = card.createDiv({ cls: "editorialist-suggestion__meta" });
-		const metaPrimary = meta.createDiv({ cls: "editorialist-suggestion__meta-primary" });
-		const status = metaPrimary.createDiv({
-			cls: `editorialist-suggestion__label editorialist-suggestion__label--${statusName}`,
-		});
-		setAccessibleLabel(status, `${this.toSentenceCase(suggestion.operation)} suggestion`);
-		const statusIcon = status.createSpan({ cls: "editorialist-suggestion__label-icon" });
-		setIcon(statusIcon, this.getOperationIcon(suggestion));
-		status.createSpan({
-			cls: "editorialist-suggestion__label-separator",
-			text: "•",
-		});
-		status.createSpan({
-			cls: "editorialist-suggestion__label-text",
-			text: this.getStatusLabel(suggestion),
-		});
-		metaPrimary.createDiv({
-			cls: "editorialist-suggestion__position",
-			text: `${index + 1} of ${total}`,
-		});
+		setIcon(meta.createSpan({ cls: "editorialist-suggestion__label-icon" }), this.getOperationIcon(suggestion));
+		meta.createEl("strong", { text: operation });
+		meta.createSpan({ cls: "editorialist-suggestion__status", text: status });
+		if (total > 1) {
+			meta.createSpan({ cls: "editorialist-suggestion__position", text: `${index + 1} of ${total}` });
+		}
 
-		this.renderSuggestionCopy(card, suggestion, selected);
+		this.renderSuggestionCopy(card, suggestion);
 
 		const reason = card.createDiv({
 			cls: `editorialist-suggestion__reason editorialist-suggestion__reason--${this.getSuggestionReasonTone(suggestion)}`,
@@ -1917,19 +1930,18 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 	private renderSuggestionFooter(parent: HTMLElement, suggestion: ReviewSuggestion): void {
 		const footer = parent.createDiv({ cls: "editorialist-suggestion__footer" });
 		const hasReviewerMenu = this.needsReviewerMenu(suggestion);
-		const sourceButton = this.renderControlButton(
-			footer,
-			this.getSourceLabel(suggestion),
-			() => {
-				this.toggleReviewerMenu(suggestion);
-			},
-			{
-				disabled: !hasReviewerMenu,
+		if (hasReviewerMenu) {
+			const open = this.reviewerMenuSuggestionId === suggestion.id;
+			const reviewer = this.renderControlButton(footer, this.getSourceLabel(suggestion), () => this.toggleReviewerMenu(suggestion), {
 				icon: "user",
-				trailingIcon: hasReviewerMenu ? (this.reviewerMenuSuggestionId === suggestion.id ? "chevron-up" : "chevron-down") : undefined,
-			},
-		);
-		sourceButton.addClass("editorialist-suggestion__control--source");
+				active: open,
+				trailingIcon: open ? "chevron-up" : "chevron-down",
+			});
+			reviewer.addClass("editorialist-suggestion__control--source");
+			reviewer.setAttribute("aria-expanded", String(open));
+		} else {
+			footer.createSpan({ cls: "editorialist-suggestion__contributor", text: this.getSourceLabel(suggestion) });
+		}
 
 		const trailingActions = footer.createDiv({ cls: "editorialist-suggestion__footer-actions" });
 
@@ -1946,175 +1958,71 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			);
 		}
 
-		this.renderControlButton(
-			trailingActions,
-			"",
-			() => {
-				this.toggleJumpMenu(suggestion.id);
-			},
-			{
-				disabled: !this.hasAnyJumpTarget(suggestion.id),
-				icon: "navigation",
-				iconOnly: true,
-				active: this.jumpMenuSuggestionId === suggestion.id,
-				iconLabel: this.jumpMenuSuggestionId === suggestion.id ? "Hide jump options" : "Show jump options",
-			},
-		);
+		if (this.hasAnyJumpTarget(suggestion.id)) {
+			const open = this.jumpMenuSuggestionId === suggestion.id;
+			const jump = this.renderControlButton(trailingActions, "Go to", () => this.toggleJumpMenu(suggestion.id), {
+				active: open,
+				trailingIcon: open ? "chevron-up" : "chevron-down",
+			});
+			jump.setAttribute("aria-expanded", String(open));
+		}
 	}
 
-	private renderSuggestionCopy(parent: HTMLElement, suggestion: ReviewSuggestion, active: boolean): void {
+	private renderSuggestionCopy(parent: HTMLElement, suggestion: ReviewSuggestion): void {
 		const copy = parent.createDiv({ cls: "editorialist-suggestion__copy" });
-		if (active && this.renderSuggestionStructure(copy, suggestion)) {
-			if (suggestion.why) {
-				this.renderCopyBlock(copy, "WHY", suggestion.why);
+		const passage = (label: string, text: string, action?: { label: string; hint: string; run: () => void }): void => {
+			const block = copy.createDiv({ cls: "editorialist-suggestion__passage" });
+			const header = block.createDiv({ cls: "editorialist-suggestion__passage-heading" });
+			header.createSpan({ text: label });
+			if (action) {
+				const button = header.createEl("button", {
+					cls: "editorialist-suggestion__passage-action",
+					text: action.label,
+					attr: { type: "button" },
+				});
+				setHoverLabel(button, action.hint);
+				this.bindImmediateAction(button, action.run);
 			}
-			return;
-		}
-
-		getSuggestionCopyBlocks(suggestion).forEach((block) => {
-			this.renderCopyBlock(copy, block.label, block.body);
+			block.createDiv({ cls: "editorialist-suggestion__prose", text });
+		};
+		const revision = (label: string, text: string): void => passage(label, text, {
+			label: "Copy",
+			hint: "Copy the proposed wording to the clipboard without changing the manuscript",
+			run: () => void this.plugin.copyTextToClipboard(text, "Revised text copied", "Could not copy the text."),
 		});
-		if (suggestion.why) {
-			this.renderCopyBlock(copy, "WHY", suggestion.why);
-		}
-	}
-
-	private renderSuggestionStructure(parent: HTMLElement, suggestion: ReviewSuggestion): boolean {
-		if (this.isOtherTextSuggestion(suggestion)) {
-			return false;
-		}
 
 		switch (suggestion.operation) {
 			case "edit":
-				this.renderComparisonStructure(parent, "Original", suggestion.payload.original, "Revised", suggestion.payload.revised);
-				return true;
+				passage("Original", suggestion.payload.original);
+				revision("Revised", suggestion.payload.revised);
+				break;
 			case "condense":
-				this.renderComparisonStructure(
-					parent,
-					"Condense this",
-					suggestion.payload.target,
-					"Suggested version",
-					suggestion.payload.suggestion ?? "Condense this paragraph.",
-					"condense",
-				);
-				return true;
 			case "expand":
-				this.renderComparisonStructure(
-					parent,
-					"Expand this",
-					suggestion.payload.target,
-					"Suggested version",
-					suggestion.payload.suggestion ?? "Develop this beat.",
-					"expand",
-				);
-				return true;
+				passage("Original", suggestion.payload.target);
+				if (suggestion.executionMode === "direct" && suggestion.payload.suggestion?.trim()) {
+					revision(suggestion.operation === "condense" ? "Shorter version" : "Longer version", suggestion.payload.suggestion);
+				}
+				break;
 			case "cut":
-				this.renderDeleteStructure(parent, "Remove", suggestion.payload.target);
-				return true;
-			case "move":
-				this.renderMoveStructure(parent, suggestion);
-				return true;
+				passage("Passage to remove", suggestion.payload.target);
+				break;
+			case "move": {
+				passage("Move this passage", suggestion.payload.target);
+				const label = suggestion.payload.placement === "after" ? "Place after" : "Place before";
+				const direction = this.getMoveDirection(suggestion);
+				passage(label, suggestion.payload.anchor, this.plugin.canJumpToSuggestionAnchor(suggestion.id) ? {
+					label: direction === "up" ? "Jump ↑" : direction === "down" ? "Jump ↓" : "Jump",
+					hint: direction ? `Jump to the destination ${direction === "up" ? "above" : "below"}` : "Jump to the destination",
+					run: () => void this.plugin.reviewActions.jumpToSuggestionAnchor(suggestion.id),
+				} : undefined);
+				break;
+			}
 		}
-	}
-
-	private renderComparisonStructure(
-		parent: HTMLElement,
-		beforeLabel: string,
-		beforeText: string,
-		afterLabel: string,
-		afterText: string,
-		variant: "edit" | "condense" | "expand" = "edit",
-	): void {
-		const isCondense = variant === "condense";
-		const isExpand = variant === "expand";
-		// Condense and expand share the "reshape a passage into a suggested
-		// version" visual treatment; only the leading icon and copy text differ.
-		const isReshape = isCondense || isExpand;
-		const variantClass = isCondense
-			? " editorialist-suggestion__structure--condense"
-			: isExpand
-				? " editorialist-suggestion__structure--expand"
-				: "";
-		const structure = parent.createDiv({
-			cls: `editorialist-suggestion__structure editorialist-suggestion__structure--comparison${variantClass}`,
-		});
-		this.renderStructureBlock(structure, beforeLabel, beforeText, {
-			icon: isCondense ? "minimize-2" : isExpand ? "maximize-2" : "align-left",
-			tone: "ghost",
-		});
-		const bridge = structure.createDiv({ cls: "editorialist-suggestion__structure-bridge" });
-		const bridgeIcon = bridge.createSpan({ cls: "editorialist-suggestion__structure-bridge-icon" });
-		setIcon(bridgeIcon, isReshape ? "arrow-down" : "arrow-right");
-		bridge.createSpan({
-			cls: "editorialist-suggestion__structure-bridge-text",
-			text: isCondense
-				? "Condense to this version"
-				: isExpand
-					? "Expand to this version"
-					: "Replace with this version",
-		});
-		this.renderStructureBlock(structure, afterLabel, afterText, {
-			icon: isReshape ? "sparkles" : "check",
-			copyHint: "Click to copy",
-			copyNotice: isReshape ? "Suggestion copied" : "Revised text copied",
-			tone: "active",
-		});
-	}
-
-	private renderMoveStructure(parent: HTMLElement, suggestion: Extract<ReviewSuggestion, { operation: "move" }>): void {
-		const structure = parent.createDiv({
-			cls: "editorialist-suggestion__structure editorialist-suggestion__structure--move",
-		});
-		const split = structure.createDiv({
-			cls: "editorialist-suggestion__structure-split editorialist-suggestion__structure-split--move",
-		});
-		const sourceColumn = split.createDiv({ cls: "editorialist-suggestion__structure-column" });
-		const bridge = split.createDiv({
-			cls: "editorialist-suggestion__structure-bridge editorialist-suggestion__structure-bridge--move",
-		});
-		const destinationColumn = split.createDiv({ cls: "editorialist-suggestion__structure-column" });
-		const direction = this.getMoveDirection(suggestion);
-		const destinationResolved = this.plugin.canJumpToSuggestionAnchor(suggestion.id);
-		const placementLabel =
-			suggestion.payload.placement === "after" ? "Place it after this" : "Place it before this";
-		const placementIcon = suggestion.payload.placement === "after" ? "corner-up-left" : "corner-down-left";
-
-		this.renderStructureMiniHeader(sourceColumn, "Move this text", {
-			icon: "arrow-right-left",
-		});
-		this.renderStructureBlock(sourceColumn, "", suggestion.payload.target, {
-			accent: "source",
-			tone: "ghost",
-			hideHeader: true,
-		});
-
-		// The bridge arrow points the reviewer toward the destination: up if it
-		// sits earlier in the manuscript, down if later. Falls back to a neutral
-		// arrow when the destination couldn't be located (direction unknown).
-		const bridgeIcon = bridge.createSpan({ cls: "editorialist-suggestion__structure-bridge-icon" });
-		setIcon(bridgeIcon, direction === "up" ? "arrow-up" : direction === "down" ? "arrow-down" : "arrow-right");
-		if (direction) {
-			setHoverLabel(bridge, `Destination is ${direction} in this scene`);
+		if (suggestion.why) {
+			const why = copy.createDiv({ cls: "editorialist-suggestion__why" });
+			why.createEl("strong", { text: "Why " });
+			why.createSpan({ text: suggestion.why });
 		}
-
-		this.renderStructureMiniHeader(destinationColumn, placementLabel, {
-			icon: direction === "up" ? "arrow-up" : direction === "down" ? "arrow-down" : placementIcon,
-		});
-		this.renderStructureBlock(destinationColumn, "", suggestion.payload.anchor, {
-			accent: "anchor",
-			tone: "muted",
-			hideHeader: true,
-			// When the destination resolved, clicking jumps the editor to it so the
-			// reviewer can see exactly where the text lands. When it didn't, flag
-			// the block so the card itself shows which side failed.
-			...(destinationResolved
-				? {
-						onActivate: () => void this.plugin.reviewActions.jumpToSuggestionAnchor(suggestion.id),
-						activateHint: "Jump",
-						activateLabel: "Jump to the destination",
-					}
-				: { unresolved: true }),
-		});
 	}
 
 	private getMoveDirection(
@@ -2127,131 +2035,8 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		return relocation.anchorStart < relocation.targetStart ? "up" : "down";
 	}
 
-	private renderDeleteStructure(parent: HTMLElement, label: string, text: string): void {
-		const structure = parent.createDiv({
-			cls: "editorialist-suggestion__structure editorialist-suggestion__structure--delete",
-		});
-		this.renderStructureBlock(structure, label, text, {
-			icon: "scissors-line-dashed",
-			tone: "ghost",
-			state: "delete",
-		});
-	}
-
-	private renderStructureBlock(
-		parent: HTMLElement,
-		label: string,
-		text: string,
-		options: {
-			accent?: "anchor" | "source";
-			activateHint?: string;
-			activateLabel?: string;
-			copyHint?: string;
-			copyNotice?: string;
-			hideHeader?: boolean;
-			icon?: string;
-			onActivate?: () => void;
-			state?: "delete";
-			tone: "active" | "ghost" | "muted";
-			unresolved?: boolean;
-		},
-	): void {
-		const block = parent.createDiv({
-			cls: `editorialist-suggestion__structure-block editorialist-suggestion__structure-block--${options.tone}${options.state ? ` editorialist-suggestion__structure-block--${options.state}` : ""}`,
-		});
-		if (options.accent) {
-			block.addClass(`editorialist-suggestion__structure-block--${options.accent}`);
-		}
-		if (options.unresolved) {
-			block.addClass("editorialist-suggestion__structure-block--unresolved");
-		}
-		if (options.onActivate) {
-			block.addClass("is-actionable");
-			block.setAttribute("role", "button");
-			block.setAttribute("tabindex", "0");
-			if (options.activateLabel) {
-				setAccessibleLabel(block, options.activateLabel);
-			}
-			this.bindImmediateAction(block, options.onActivate);
-		} else if (options.copyHint) {
-			block.addClass("is-copyable");
-			block.setAttribute("role", "button");
-			block.setAttribute("tabindex", "0");
-			setHoverLabel(block, `${options.copyHint}: ${label}`);
-			this.bindImmediateAction(block, () => {
-				void this.plugin.copyTextToClipboard(
-					text,
-					options.copyNotice ?? "Copied to clipboard",
-					"Could not copy the text.",
-				);
-			});
-		}
-		if (!options.hideHeader) {
-			const header = block.createDiv({ cls: "editorialist-suggestion__structure-block-header" });
-			if (options.icon) {
-				const icon = header.createSpan({ cls: "editorialist-suggestion__structure-block-icon" });
-				setIcon(icon, options.icon);
-			}
-			header.createSpan({
-				cls: "editorialist-suggestion__structure-block-label",
-				text: label,
-			});
-			if (options.copyHint) {
-				header.createSpan({
-					cls: "editorialist-suggestion__structure-copy-hint",
-					text: options.copyHint,
-				});
-			}
-		}
-		if (options.activateHint) {
-			const hint = block.createSpan({
-				cls: "editorialist-suggestion__structure-action-hint",
-			});
-			setIcon(hint.createSpan({ cls: "editorialist-suggestion__structure-action-hint-icon" }), "scan-search");
-			hint.createSpan({ text: options.activateHint });
-		}
-		block.createDiv({
-			cls: "editorialist-suggestion__structure-block-body",
-			text,
-		});
-	}
-
-	private renderStructureMiniHeader(
-		parent: HTMLElement,
-		label: string,
-		options: { icon: string },
-	): void {
-		const header = parent.createDiv({ cls: "editorialist-suggestion__structure-mini-header" });
-		const icon = header.createSpan({ cls: "editorialist-suggestion__structure-mini-header-icon" });
-		setIcon(icon, options.icon);
-		header.createSpan({
-			cls: "editorialist-suggestion__structure-mini-header-label",
-			text: label,
-		});
-	}
-
 	private getCollapsedPreview(suggestion: ReviewSuggestion): string {
-		if (this.isOtherTextSuggestion(suggestion)) {
-			if (suggestion.operation === "cut") {
-				return "Already removed";
-			}
-			return "Passage not located";
-		}
-
-		switch (suggestion.operation) {
-			case "edit":
-				return suggestion.payload.revised;
-			case "cut":
-				return "Remove paragraph";
-			case "condense":
-				return suggestion.payload.suggestion ?? "Condense paragraph";
-			case "expand":
-				return suggestion.payload.suggestion ?? "Develop this beat";
-			case "move":
-				return suggestion.payload.placement === "after"
-					? "Move text after another passage"
-					: "Move text before another passage";
-		}
+		return suggestion.operation === "edit" ? suggestion.payload.revised : suggestion.payload.target;
 	}
 
 	private renderReviewerMenu(parent: HTMLElement, suggestion: ReviewSuggestion): void {
@@ -2299,53 +2084,25 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		const menu = parent.createDiv({ cls: "editorialist-reviewer-picker" });
 		menu.createDiv({
 			cls: "editorialist-reviewer-picker__label",
-			text: "Jump to",
+			text: "Go to",
 		});
 
 		const actions = menu.createDiv({ cls: "editorialist-reviewer-picker__actions" });
-		this.renderControlButton(
-			actions,
-			"",
-			() => {
-				void this.plugin.reviewActions.jumpToSuggestionTarget(suggestion.id);
+		const id = suggestion.id;
+		const link = (label: string, jump: () => void) => {
+			this.renderControlButton(actions, label, () => {
+				jump();
 				this.closeJumpMenu();
-			},
-			{
-				disabled: !this.plugin.canJumpToSuggestionTarget(suggestion.id),
-				icon: "crosshair",
-				iconOnly: true,
-				iconLabel: "Jump to this text",
-			},
-		);
-		this.renderControlButton(
-			actions,
-			"",
-			() => {
-				void this.plugin.reviewActions.jumpToSuggestionSource(suggestion.id);
-				this.closeJumpMenu();
-			},
-			{
-				disabled: !this.plugin.canJumpToSuggestionSource(suggestion.id),
-				icon: "file-text",
-				iconOnly: true,
-				iconLabel: "Jump to the note",
-			},
-		);
-		if (isMoveSuggestion(suggestion)) {
-			this.renderControlButton(
-				actions,
-				"",
-				() => {
-					void this.plugin.reviewActions.jumpToSuggestionAnchor(suggestion.id);
-					this.closeJumpMenu();
-				},
-				{
-					disabled: !this.plugin.canJumpToSuggestionAnchor(suggestion.id),
-					icon: "link",
-					iconOnly: true,
-					iconLabel: "Jump to the destination",
-				},
-			);
+			});
+		};
+		if (this.plugin.canJumpToSuggestionTarget(id)) {
+			link("Passage", () => void this.plugin.reviewActions.jumpToSuggestionTarget(id));
+		}
+		if (this.plugin.canJumpToSuggestionSource(id)) {
+			link("Review note", () => void this.plugin.reviewActions.jumpToSuggestionSource(id));
+		}
+		if (isMoveSuggestion(suggestion) && this.plugin.canJumpToSuggestionAnchor(id)) {
+			link("Destination", () => void this.plugin.reviewActions.jumpToSuggestionAnchor(id));
 		}
 	}
 
@@ -2405,44 +2162,34 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 	}
 
 	private getSuggestionReason(suggestion: ReviewSuggestion): string {
-		if (this.isOtherTextSuggestion(suggestion)) {
-			const session = this.plugin.getCurrentReviewSession();
-			const unitLabel = this.plugin.usesSceneTerminology(session?.notePath) ? "scene" : "note";
-			if (suggestion.operation === "cut") {
-				return `This line may already have been removed or rewritten in this ${unitLabel}.`;
+		const target = getSuggestionPrimaryTarget(suggestion);
+		if (this.isImplicitlyAcceptedSuggestion(suggestion)) {
+			if (target?.matchType === "already_applied") return "Already reflected in the manuscript.";
+			return [target?.reason, "This cut is counted as complete."].filter(Boolean).join(" ");
+		}
+		if (this.isOtherTextSuggestion(suggestion) && !isMoveSuggestion(suggestion)) {
+			return target?.reason ?? "Passage not found. Check the original wording before deciding.";
+		}
+		// An applicable match may still be tolerant, carry emphasis, or insert
+		// beside an anchor. Keep the matcher's explanation with the action.
+		const explain = (action: string): string => [target?.reason, action].filter(Boolean).join(" ");
+		if (suggestion.executionMode === "advisory" && suggestion.status === "pending" && target?.matchType === "exact") {
+			return explain("Edit the passage yourself, then mark it as rewritten or reject the suggestion.");
+		}
+		if (this.plugin.getSelectedSuggestionId() === suggestion.id && this.plugin.canAcceptSuggestion(suggestion.id)) {
+			switch (suggestion.operation) {
+				case "move": return "Both passages matched. Use Apply in the editor bar to move the text.";
+				case "cut": return explain("Apply removes this passage. Copy to cut file saves it without cutting.");
+				default: return explain("Use Apply in the editor bar.");
 			}
-			return `This revision note now applies elsewhere in this ${unitLabel}.`;
 		}
-
 		return getOperationSuggestionReason(suggestion);
-	}
-
-	private renderCopyBlock(parent: HTMLElement, title: string, body: string): void {
-		const wrapper = parent.createDiv({
-			cls: `editorialist-suggestion__copy-block editorialist-suggestion__copy-block--${title.toLowerCase()}`,
-		});
-		if (title.toLowerCase() === "revised") {
-			wrapper.addClass("is-copyable");
-			wrapper.setAttribute("role", "button");
-			wrapper.setAttribute("tabindex", "0");
-			this.bindImmediateAction(wrapper, () => {
-				void this.plugin.copyTextToClipboard(body, "Revised text copied", "Could not copy the revised text.");
-			});
-		}
-		const heading = wrapper.createEl("strong", { text: title.toUpperCase() });
-		if (title.toLowerCase() === "revised") {
-			heading.createSpan({
-				cls: "editorialist-suggestion__copy-hint",
-				text: "Click to copy",
-			});
-		}
-		wrapper.createDiv({ cls: "editorialist-suggestion__copy-body", text: body });
 	}
 
 	private getSuggestionReasonTone(suggestion: ReviewSuggestion): "alert" | "muted" {
 		// Located but left for a hand edit, so the author's formatting survives.
 		const target = isMoveSuggestion(suggestion) ? suggestion.location.target : suggestion.location.primary ?? suggestion.location.target;
-		if (target?.matchType === "formatting" || (isMoveSuggestion(suggestion) && suggestion.location.relocation?.reason === FORMATTING_CONFLICT_REASON)) {
+		if (this.getVisualStatusName(suggestion) === "unresolved" || target?.matchType === "formatting" || (isMoveSuggestion(suggestion) && suggestion.location.relocation?.reason === FORMATTING_CONFLICT_REASON)) {
 			return "alert";
 		}
 		const reason = this.getSuggestionReason(suggestion).toLowerCase();
@@ -2461,22 +2208,19 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 
 	private getVisualStatusName(suggestion: ReviewSuggestion): ReviewSuggestion["status"] {
 		if (this.isImplicitlyAcceptedSuggestion(suggestion)) {
-			return "accepted";
+			return getSuggestionPrimaryTarget(suggestion)?.matchType === "already_applied" ? "accepted" : "unresolved";
 		}
 
 		return suggestion.status;
 	}
 
-	private getVisualTone(suggestion: ReviewSuggestion): "active" | "muted" {
-		if (this.isImplicitlyAcceptedSuggestion(suggestion)) {
-			return "active";
-		}
-
-		return this.plugin.getSuggestionPresentationTone(suggestion);
-	}
-
 	private getSuggestionReasonIcon(suggestion: ReviewSuggestion): string {
-		return this.getSuggestionReasonTone(suggestion) === "alert" ? "alert-triangle" : "square-check";
+		if (this.getSuggestionReasonTone(suggestion) === "alert") return "alert-triangle";
+		if (suggestion.status === "rejected") return "circle-off";
+		if (suggestion.status === "rewritten") return "pen-line";
+		if (suggestion.status === "deferred") return "clock";
+		if (suggestion.executionMode === "advisory") return "info";
+		return this.plugin.canAcceptSuggestion(suggestion.id) || this.getEffectiveStatus(suggestion) === "accepted" ? "check" : "info";
 	}
 
 	private centerCardInScrollView(card: HTMLElement): void {
@@ -2555,40 +2299,24 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		onClick: () => void,
 		options?: {
 			active?: boolean;
-			disabled?: boolean;
 			icon?: string;
-			iconOnly?: boolean;
-			iconLabel?: string;
 			trailingIcon?: string;
 		},
 	): HTMLElement {
-		const accessibleLabel = options?.iconLabel ?? label;
 		const button = parent.createEl("button", {
 			cls: "editorialist-suggestion__control",
 			attr: {
 				type: "button",
 			},
 		});
-		if (options?.iconOnly) setHoverLabel(button, accessibleLabel);
-		if (options?.iconOnly) {
-			button.addClass("editorialist-suggestion__control--icon-only");
-		}
 		if (options?.active) {
 			button.addClass("is-active");
-		}
-		if (options?.disabled) {
-			button.disabled = true;
 		}
 		if (options?.icon) {
 			const leadingIcon = button.createSpan({ cls: "editorialist-suggestion__control-icon" });
 			setIcon(leadingIcon, options.icon);
 		}
-		if (!options?.iconOnly) {
-			button.createSpan({
-				cls: "editorialist-suggestion__control-label",
-				text: label,
-			});
-		}
+		button.createSpan({ cls: "editorialist-suggestion__control-label", text: label });
 		if (options?.trailingIcon) {
 			const trailingIcon = button.createSpan({ cls: "editorialist-suggestion__control-chevron" });
 			setIcon(trailingIcon, options.trailingIcon);
@@ -2682,6 +2410,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			// have been handled"). The implicit case gets the "Already X" framing
 			// the author asked for; the explicit case keeps the active verb.
 			if (this.isImplicitlyAcceptedSuggestion(suggestion)) {
+				if (getSuggestionPrimaryTarget(suggestion)?.matchType !== "already_applied") return "Check cut";
 				switch (suggestion.operation) {
 					case "edit":
 						return "Already revised";
@@ -2718,26 +2447,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		}
 
 		if (this.isOtherTextSuggestion(suggestion)) {
-			// The original/target text the AI named doesn't appear in the
-			// manuscript. Most often the author has already revised that
-			// passage; surface that framing per operation rather than the
-			// old catch-all "Other text" pill.
-			switch (suggestion.operation) {
-				case "edit":
-					return "Already revised";
-				case "cut":
-					return "Already removed";
-				case "condense":
-					return "Already revised";
-				case "expand":
-					// Target text isn't in the manuscript. Unlike an already-applied
-					// match, we can't claim it was expanded — advisory expands often
-					// have no suggestion to detect, so an absent target just means we
-					// couldn't locate the passage.
-					return "Passage not located";
-				case "move":
-					return "Source missing";
-			}
+			return suggestion.operation === "move" ? "Check move" : "Check passage";
 		}
 
 		// An advisory suggestion carries guidance, not replacement prose, so
@@ -2749,7 +2459,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		// deferred / unresolved carry their own meaning for the completion
 		// gate (see SweepCompletion) and must keep their labels.
 		if (status === "pending" && suggestion.executionMode === "advisory") {
-			return "Advisory";
+			return "Manual edit";
 		}
 
 		return reviewStatusLabel(status);
@@ -2776,14 +2486,11 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 		}
 
 		const target = suggestion.location.primary ?? suggestion.location.target;
-		return target?.matchType === "none" || target?.reason?.toLowerCase().includes("not found") === true;
-	}
-
-	private toSentenceCase(value: string): string {
-		return value.charAt(0).toUpperCase() + value.slice(1);
+		return target?.matchType === "none";
 	}
 
 	private getOperationIcon(suggestion: ReviewSuggestion): string {
+		if (suggestion.executionMode === "advisory" && suggestion.status === "pending") return "pencil";
 		switch (suggestion.operation) {
 			case "edit":
 				return "file-pen-line";
