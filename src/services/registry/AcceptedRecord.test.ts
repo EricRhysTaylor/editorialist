@@ -847,6 +847,9 @@ describe("an accepted suggestion after a restart", () => {
 		["a shortening with the same words later", "She ran quickly. She ran to him.", edit("She ran quickly", "She ran"), 0, "She ran"],
 		["a shortening with the same words earlier", "She ran to him. She ran quickly.", edit("She ran quickly", "She ran"), 16, "She ran"],
 		["a cut-down ending with the same words later", "He sat down. He sat.", edit("He sat down.", "He sat."), 0, "He sat."],
+		["new figures right after the same figures", "It was 2099 then.", edit("99", "20"), 9, "20"],
+		["new letters right after the same letters", "A tomcat sat.", edit("cat", "tom"), 5, "tom"],
+		["new figures that end the same as the old", "It was 2025 then.", edit("25", "20"), 9, "20"],
 	])("shows its own place after a restart: %s", async (_name, prose, entry, at, wording) => {
 		const { note, run } = await acceptFirst(prose, entry);
 		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());

@@ -119,6 +119,11 @@ export function findAppliedChange(noteText: string, change: AppliedChange): numb
 	return at === -1 ? -1 : Math.max(0, at + sameStart(change.before.start, change.after.start) - 1);
 }
 
+/** Whether the change only took words away: nothing stands where they were. */
+export function isRemoval(change: AppliedChange): boolean {
+	return lengthOf(change.after) === 0;
+}
+
 /**
  * A saved change, or undefined when the value is not one. Builds of main from before the
  * sides were kept apart saved no sides: each stretch had the text around it inside it.

@@ -1,5 +1,5 @@
 import type { ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
-import { findAppliedChange, type AppliedChange } from "./AppliedChange";
+import { findAppliedChange, isRemoval, type AppliedChange } from "./AppliedChange";
 import { getLegacyContributorSignatureKind } from "./ContributorIdentity";
 import { getSuggestionSignatureParts } from "./OperationSupport";
 import type { MatchEngine } from "./MatchEngine";
@@ -60,8 +60,11 @@ export class ReviewEngine {
 			const at = findAppliedChange(noteText, acceptedChange);
 			if (at === -1) return suggestion;
 			const wording = prose.slice(found.startOffset, found.endOffset);
-			// The wording may end right where the change is: an edit that only took words off its end.
-			const startOffset = prose.indexOf(wording, Math.max(0, at - wording.length));
+			// The wording holds the change. Only when the change took words away may the
+			// wording end right where they were: an edit that cut words off its end.
+			// Otherwise the same wording right before the change is another place.
+			const reach = wording.length - (isRemoval(acceptedChange) ? 0 : 1);
+			const startOffset = prose.indexOf(wording, Math.max(0, at - reach));
 			if (startOffset === -1) return suggestion;
 			const target = { ...found, startOffset, endOffset: startOffset + wording.length };
 			return { ...suggestion, location: location.primary ? { ...location, primary: target } : { ...location, target } };
