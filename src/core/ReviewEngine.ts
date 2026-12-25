@@ -50,8 +50,11 @@ export class ReviewEngine {
 		blocks: Array<{ startOffset: number; endOffset: number }>,
 		suggestions: ReviewSuggestion[],
 	): ReviewSuggestion[] {
-		const prose = this.maskReviewBlocks(noteText, blocks);
-		return this.matchEngine.matchSuggestions(prose, suggestions).map((suggestion) => {
+		// Keep structure for duplicate detection only. A heading or comment
+		// inserted with a passage disappears from the editable prose mask.
+		const scene = this.maskReviewBlocks(noteText, blocks);
+		const prose = this.maskReviewBlocks(maskNonProse(noteText), blocks);
+		return this.matchEngine.matchSuggestions(prose, suggestions, scene).map((suggestion) => {
 			// Matching points at the first place that has the new wording. The saved
 			// change says which one the author accepted.
 			const { status, acceptedChange, location } = suggestion;
@@ -223,8 +226,7 @@ export class ReviewEngine {
 	// Only the prose is a match target: review blocks hold the suggestions
 	// themselves, and the properties (frontmatter) often quote the prose. Both are
 	// blanked with spaces so every offset still points into the real note.
-	private maskReviewBlocks(rawNoteText: string, blocks: Array<{ startOffset: number; endOffset: number }>): string {
-		const noteText = maskNonProse(rawNoteText);
+	private maskReviewBlocks(noteText: string, blocks: Array<{ startOffset: number; endOffset: number }>): string {
 		if (blocks.length === 0) {
 			return noteText;
 		}

@@ -42,33 +42,33 @@ function findAppliedRange(noteText: string, target: string, alreadyAccepted: boo
 	return range ? { startOffset: range.startOffset, endOffset: range.endOffset } : null;
 }
 
-type OperationMatcher = (noteText: string, suggestion: ReviewSuggestion) => ReviewSuggestion;
+type OperationMatcher = (noteText: string, suggestion: ReviewSuggestion, scene: string) => ReviewSuggestion;
 
 export class MatchEngine {
 	private readonly operationMatchers: Record<ReviewSuggestion["operation"], OperationMatcher> = {
-		edit: (noteText, suggestion) => this.resolveEditSuggestion(noteText, suggestion as EditSuggestion),
+		edit: (noteText, suggestion, scene) => this.resolveEditSuggestion(noteText, suggestion as EditSuggestion, scene),
 		move: (noteText, suggestion) => this.resolveMoveSuggestion(noteText, suggestion as MoveSuggestion),
 		cut: (noteText, suggestion) => this.resolveCutSuggestion(noteText, suggestion as CutSuggestion),
 		condense: (noteText, suggestion) => this.resolveCondenseSuggestion(noteText, suggestion as CondenseSuggestion),
 		expand: (noteText, suggestion) => this.resolveExpandSuggestion(noteText, suggestion as ExpandSuggestion),
 	};
 
-	matchSuggestions(noteText: string, suggestions: ReviewSuggestion[]): ReviewSuggestion[] {
-		return suggestions.map((suggestion) => this.matchSuggestion(noteText, suggestion));
+	matchSuggestions(noteText: string, suggestions: ReviewSuggestion[], scene = noteText): ReviewSuggestion[] {
+		return suggestions.map((suggestion) => this.matchSuggestion(noteText, suggestion, scene));
 	}
 
-	matchSuggestion(noteText: string, suggestion: ReviewSuggestion): ReviewSuggestion {
-		return this.operationMatchers[suggestion.operation](noteText, suggestion);
+	matchSuggestion(noteText: string, suggestion: ReviewSuggestion, scene = noteText): ReviewSuggestion {
+		return this.operationMatchers[suggestion.operation](noteText, suggestion, scene);
 	}
 
-	private resolveEditSuggestion(noteText: string, suggestion: EditSuggestion): EditSuggestion {
+	private resolveEditSuggestion(noteText: string, suggestion: EditSuggestion, scene: string): EditSuggestion {
 		const rewritten = this.rewriteForAnchorDirective(noteText, suggestion);
 		// A restart can lose the acceptance of a pasted block. Even after
 		// import, avoid automatically inserting the same passage twice.
 		if (suggestion.status !== "accepted") {
 			const { original, revised } = suggestion.payload;
 			const body = anchorEditBody(original, revised);
-			if (body && additionPresent(noteText, body)) {
+			if (body && additionPresent(scene, body)) {
 				return {
 					...suggestion,
 					status: this.preserveTerminalStatus(suggestion.status, "unresolved"),
