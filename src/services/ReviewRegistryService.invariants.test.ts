@@ -915,6 +915,32 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		exactCount: 0, declaredCount: 0, inferredCount: 0, exactInferredCount: 0, advisoryCount: 0, unresolvedCount: 0, mismatchCount: 0, isReady: true,
 	});
 
+	it("reads the notes again when a newer scan overtakes the first", async () => {
+		const texts = new Map([["1.md", `Prose.\n\n${reviewNote("a")}\n`]]);
+		const items = [suggestion("r1", "accepted")];
+		const app = mutableApp(texts);
+		const { service } = makeService({ app, engine: makeEngine({ "1.md": items }) });
+		await service.recordImportedBatch(batch("a", 1), [group("1.md")], "in_progress", "1.md");
+		await service.syncSceneInventory();
+		expect(service.getSweepRegistryEntry("a")?.status).toBe("completed");
+
+		items[0]!.status = "pending";
+		// The newer scan starts while the first reads the note, and is still reading when the first gives up.
+		let finishNewer!: () => void;
+		let newer: Promise<void> | undefined;
+		let reads = 0;
+		app.vault.cachedRead = async (file: TFile) => {
+			reads += 1;
+			if (reads === 1) newer = service.syncSceneInventory();
+			else if (reads === 2) await new Promise<void>((resolve) => { finishNewer = resolve; });
+			return texts.get(file.path)!;
+		};
+		await service.rereadSceneInventory();
+		expect(service.getSweepRegistryEntry("a")?.status).toBe("in_progress");
+		finishNewer();
+		await newer;
+	});
+
 	it("keeps a cleared pass's full counts when a scene it shares with an open pass is read again", async () => {
 		const from = (batchId: string, blockIndex: number) => ({ source: { blockIndex, entryIndex: 0, batchId } });
 		const shared = [suggestion("r1", "accepted", from("a", 0)), suggestion("r2", "pending", from("b", 1))];

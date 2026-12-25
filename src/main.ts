@@ -2313,20 +2313,53 @@ export default class EditorialistPlugin extends Plugin {
 			.map((entry) => entry.batchId);
 	}
 
+	// Asks before cleaning finished passes, and returns the passes to clean, or
+	// none. Right after the answer the notes are read again: if a pass is no
+	// longer finished, or its scenes changed, it asks again with the new numbers.
+	// The status comes from that reading; the decision counts alone can still
+	// call a pass finished after one of its suggestions has reopened.
+	private async confirmPassCleanup(
+		candidates: () => readonly string[],
+		question: (passCount: number, sceneCount: number) => string,
+	): Promise<string[]> {
+		const readPlan = async () => {
+			await this.registry.rereadSceneInventory();
+			const ids = new Set(candidates());
+			const passes = this.getSweepRegistryEntries().filter((entry) =>
+				ids.has(entry.batchId) && entry.status === "completed" && isBatchReadyToClean(entry, this.getBatchDecisionStats(entry.batchId)));
+			return {
+				batchIds: passes.map((entry) => entry.batchId),
+				sceneCount: countPassScenes(passes),
+				key: JSON.stringify(passes.map((entry) => [entry.batchId, ...[...entry.importedNotePaths].sort()].join("\n")).sort()),
+			};
+		};
+		let plan = await readPlan();
+		for (;;) {
+			if (plan.batchIds.length === 0) {
+				this.refreshReviewPanel();
+				new Notice("No resolved passes are ready to clean.");
+				return [];
+			}
+			if (
+				!(await this.confirmReviewBlockRemoval(question(plan.batchIds.length, plan.sceneCount))) ||
+				!(await this.confirmClearingAnsweredPass(plan.batchIds))
+			) {
+				return [];
+			}
+			const current = await readPlan();
+			if (current.key === plan.key) return plan.batchIds;
+			plan = current;
+		}
+	}
+
 	// Remove the review blocks of every cleanable batch in one pass — one sync,
 	// one summary notice, one panel refresh. Returns the batch count cleaned.
 	async cleanReadyBatches(): Promise<number> {
-		const batchIds = this.getCleanableBatchIds();
+		const batchIds = await this.confirmPassCleanup(
+			() => this.getCleanableBatchIds(),
+			(passCount) => `This removes the imported review blocks of ${passCount} resolved ${passCount === 1 ? "pass" : "passes"} from their scenes.`,
+		);
 		if (batchIds.length === 0) {
-			new Notice("No resolved passes are ready to clean.");
-			return 0;
-		}
-		if (
-			!(await this.confirmReviewBlockRemoval(
-				`This removes the imported review blocks of ${batchIds.length} resolved ${batchIds.length === 1 ? "pass" : "passes"} from their scenes.`,
-			)) ||
-			!(await this.confirmClearingAnsweredPass(batchIds))
-		) {
 			return 0;
 		}
 		let blocksRemoved = 0;
@@ -4217,38 +4250,16 @@ export default class EditorialistPlugin extends Plugin {
 		if (batchIds.length === 0) {
 			return;
 		}
-		// The passes that can be cleaned now and their scenes, read from the notes.
-		const readPlan = async () => {
-			await this.registry.syncSceneInventory();
-			const passes = this.getSweepRegistryEntries()
-				.filter((entry) => batchIds.includes(entry.batchId) && isBatchReadyToClean(entry, this.getBatchDecisionStats(entry.batchId)));
-			return {
-				batchIds: passes.map((entry) => entry.batchId),
-				sceneCount: countPassScenes(passes),
-				key: JSON.stringify(passes.map((entry) => [entry.batchId, ...[...entry.importedNotePaths].sort()].join("\n")).sort()),
-			};
-		};
-		let plan = await readPlan();
-		for (;;) {
-			if (plan.batchIds.length === 0) {
-				this.refreshReviewPanel();
-				new Notice("No resolved passes are ready to clean.");
-				return;
-			}
-			const scenes = `${plan.sceneCount} ${plan.sceneCount === 1 ? "scene" : "scenes"}`;
-			const prompt =
-				plan.batchIds.length === 1
-					? `This removes this pass's imported review blocks from ${scenes}.`
-					: `This removes the imported review blocks of ${plan.batchIds.length} passes from ${scenes}.`;
-			if (!(await this.confirmReviewBlockRemoval(prompt)) || !(await this.confirmClearingAnsweredPass(plan.batchIds))) {
-				return;
-			}
-			// Clean only what the confirmation described; if it changed while open, ask again.
-			const current = await readPlan();
-			if (current.key === plan.key) break;
-			plan = current;
+		const confirmed = await this.confirmPassCleanup(() => batchIds, (passCount, sceneCount) => {
+			const scenes = `${sceneCount} ${sceneCount === 1 ? "scene" : "scenes"}`;
+			return passCount === 1
+				? `This removes this pass's imported review blocks from ${scenes}.`
+				: `This removes the imported review blocks of ${passCount} passes from ${scenes}.`;
+		});
+		if (confirmed.length === 0) {
+			return;
 		}
-		for (const batchId of plan.batchIds) {
+		for (const batchId of confirmed) {
 			await this.batchProcessor.cleanupReviewBatchById(batchId);
 		}
 		// Refresh so the Recent Reviews row that triggered this (and its Clean

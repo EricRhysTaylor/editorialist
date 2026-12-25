@@ -1124,6 +1124,16 @@ export class ReviewRegistryService {
 		await this.syncSceneInventory();
 	}
 
+	// A scan that a newer one overtakes changes nothing, so scan again until one
+	// runs undisturbed. For a caller that is about to write what the scan says.
+	async rereadSceneInventory(): Promise<void> {
+		let run: number;
+		do {
+			run = this.inventoryResolution + 1;
+			await this.syncSceneInventory();
+		} while (this.inventoryResolution !== run);
+	}
+
 	async syncSceneInventory(options?: { persist?: boolean }): Promise<void> {
 		const run = ++this.inventoryResolution;
 		// RT can switch books while this plugin stays loaded. Resolve the scope

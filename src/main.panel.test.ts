@@ -74,59 +74,66 @@ describe("the view switcher", () => {
 	});
 });
 
-describe("confirming a clean-up from Recent passes", () => {
+describe("confirming a clean-up", () => {
 	function setup() {
 		const pass = (batchId: string, importedNotePaths: string[]) => ({ batchId, importedNotePaths, status: "completed", totalSuggestions: 1 });
-		const passes = [pass("a", ["1.md", "2.md"]), pass("b", ["2.md", "3.md"]), pass("c", ["4.md"])];
-		const undecided = new Set<string>();
+		const passes = [pass("a", ["1.md", "2.md"]), pass("b", ["2.md", "3.md"])];
+		// What the next reading of the notes finds, while the decision counts stay as they were.
+		const found: Array<() => void> = [];
+		const read = async () => { found.splice(0).forEach((change) => change()); };
 		const confirm = vi.fn(async (_prompt: string) => true);
-		const clean = vi.fn(async (_batchId: string) => 1);
+		const clean = vi.fn(async (_batchId: string) => ({ removedCount: 1, skippedUnfencedCount: 0 }));
 		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
 		Object.assign(plugin, {
 			confirmReviewBlockRemoval: confirm,
 			confirmClearingAnsweredPass: async () => true,
-			registry: { syncSceneInventory: async () => {} },
-			getSweepRegistryEntries: () => passes,
-			getBatchDecisionStats: (id: string) => ({ accepted: undecided.has(id) ? 0 : 1, rejected: 0, rewritten: 0, deferred: 0 }),
-			batchProcessor: { cleanupReviewBatchById: clean },
+			registry: { syncSceneInventory: read, rereadSceneInventory: read, getSweepRegistryEntries: () => passes },
+			getBatchDecisionStats: () => ({ accepted: 1, rejected: 0, rewritten: 0, deferred: 0 }),
+			manuscriptPathSet: () => new Set(["1.md", "2.md", "3.md", "4.md"]),
+			batchProcessor: { cleanupReviewBatch: clean, cleanupReviewBatchById: async (id: string) => (await clean(id)).removedCount },
 			refreshReviewPanel: vi.fn(),
 		});
-		return { plugin, passes, undecided, confirm, clean };
+		return { plugin, passes, found, confirm, cleaned: () => clean.mock.calls.map(([id]) => id) };
 	}
 
 	it.each([
 		[["a"], "This removes this pass's imported review blocks from 2 scenes."],
-		[["c"], "This removes this pass's imported review blocks from 1 scene."],
 		[["a", "b"], "This removes the imported review blocks of 2 passes from 3 scenes."],
 	])("gives the number of scenes for %s and cleans them", async (ids, prompt) => {
-		const { plugin, confirm, clean } = setup();
+		const { plugin, confirm, cleaned } = setup();
 		await plugin.cleanupReviewBatchesById(ids);
 		expect(confirm.mock.calls).toEqual([[prompt]]);
-		expect(clean.mock.calls).toEqual(ids.map((id) => [id]));
+		expect(cleaned()).toEqual(ids);
 	});
 
-	it("asks again, with nothing written, when a pass reaches another scene while the question is open", async () => {
-		const { plugin, passes, confirm, clean } = setup();
-		confirm.mockImplementationOnce(async () => { passes[0]!.importedNotePaths.push("5.md"); return true; });
-		confirm.mockImplementationOnce(async () => { expect(clean).not.toHaveBeenCalled(); return false; });
-		await plugin.cleanupReviewBatchesById(["a"]);
-		expect(confirm).toHaveBeenLastCalledWith("This removes this pass's imported review blocks from 3 scenes.");
-		expect(clean).not.toHaveBeenCalled();
-	});
+	describe.each([
+		["Clean in Recent passes", (plugin: EditorialistPlugin) => plugin.cleanupReviewBatchesById(["a", "b"]), "This removes this pass's imported review blocks from 2 scenes."],
+		["Clean resolved passes", (plugin: EditorialistPlugin) => plugin.cleanReadyBatches(), "This removes the imported review blocks of 1 resolved pass from their scenes."],
+	] as const)("%s", (_name, run, promptForA) => {
+		it("asks again, with nothing written, when a pass reaches another scene while the question is open", async () => {
+			const { plugin, passes, found, confirm, cleaned } = setup();
+			confirm.mockImplementationOnce(async () => { found.push(() => passes[0]!.importedNotePaths.push("4.md")); return true; });
+			confirm.mockImplementationOnce(async () => { expect(cleaned()).toEqual([]); return false; });
+			await run(plugin);
+			expect(confirm).toHaveBeenCalledTimes(2);
+			expect(cleaned()).toEqual([]);
+		});
 
-	it("leaves out a pass that has a suggestion to decide again", async () => {
-		const { plugin, undecided, confirm, clean } = setup();
-		confirm.mockImplementationOnce(async () => { undecided.add("b"); return true; });
-		await plugin.cleanupReviewBatchesById(["a", "b"]);
-		expect(confirm).toHaveBeenLastCalledWith("This removes this pass's imported review blocks from 2 scenes.");
-		expect(clean.mock.calls).toEqual([["a"]]);
-	});
+		it("leaves out a pass whose suggestion reopened while the question was open, whatever its decision counts say", async () => {
+			const { plugin, passes, found, confirm, cleaned } = setup();
+			confirm.mockImplementationOnce(async () => { found.push(() => { passes[1]!.status = "in_progress"; }); return true; });
+			await run(plugin);
+			expect(confirm).toHaveBeenCalledTimes(2);
+			expect(confirm).toHaveBeenLastCalledWith(promptForA);
+			expect(cleaned()).toEqual(["a"]);
+		});
 
-	it("writes nothing when no pass is finished any more", async () => {
-		const { plugin, undecided, confirm, clean } = setup();
-		confirm.mockImplementationOnce(async () => { undecided.add("c"); return true; });
-		await plugin.cleanupReviewBatchesById(["c"]);
-		expect(confirm).toHaveBeenCalledTimes(1);
-		expect(clean).not.toHaveBeenCalled();
+		it("writes nothing when every pass has reopened", async () => {
+			const { plugin, passes, found, confirm, cleaned } = setup();
+			confirm.mockImplementationOnce(async () => { found.push(() => { for (const pass of passes) pass.status = "in_progress"; }); return true; });
+			await run(plugin);
+			expect(confirm).toHaveBeenCalledTimes(1);
+			expect(cleaned()).toEqual([]);
+		});
 	});
 });

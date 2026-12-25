@@ -66,7 +66,7 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 		app,
 		reviewEngine: new ReviewEngine(new SuggestionParser(new ContributorDirectory()), new MatchEngine()),
 		registry: {
-			getSweepRegistryEntries: () => [...entries.values()], syncSceneInventory: async () => {}, applyPersistedReviewState: (value: unknown) => value, getSceneIdForNotePath: () => null, getEditorReplies: () => ({}),
+			getSweepRegistryEntries: () => [...entries.values()], syncSceneInventory: async () => {}, rereadSceneInventory: async () => {}, applyPersistedReviewState: (value: unknown) => value, getSceneIdForNotePath: () => null, getEditorReplies: () => ({}),
 			updateSweepRegistry: async (id: string, updates: object) => { Object.assign(entries.get(id)!, updates); },
 		},
 		store: { getCompletedSweep: () => null, setAppliedReview: () => {} },
@@ -151,11 +151,18 @@ describe.each(EVERY_COMMAND)("%s", (command) => {
 	it.each([
 		["an AI's pass", { reviewer: MODEL }],
 		["the author's own pass", { reviewer: AUTHOR }],
-		["an editor's pass that is not finished", { reviewer: EDITOR, status: "in_progress" }],
 	])("clears %s without the warning, as before", async (_name, pass) => {
 		const { warnings, cleared } = await run(command, [pass]);
 		expect(warnings).toEqual([]);
 		expect(cleared).toBe(true);
+	});
+
+	it("does not warn about an editor's pass that is not finished", async () => {
+		const { warnings, cleared, untouched } = await run(command, [{ reviewer: EDITOR, status: "in_progress" }]);
+		expect(warnings).toEqual([]);
+		// These two clean finished passes only.
+		if (command === "Clean resolved passes" || command === "Clean in Recent Reviews") expect(untouched).toBe(true);
+		else expect(cleared).toBe(true);
 	});
 });
 
