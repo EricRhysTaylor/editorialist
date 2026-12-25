@@ -52,7 +52,8 @@ function placeOf(text: string, { left, right }: AppliedChange, stretch: NoteExce
 
 const holds = (text: string, change: AppliedChange, stretch: NoteExcerpt): boolean => placeOf(text, change, stretch) !== -1;
 
-function sameStart(one: string, other: string): number {
+/** How many characters two texts open with alike. */
+export function sameStart(one: string, other: string): number {
 	const shorter = Math.min(one.length, other.length);
 	let same = 0;
 	while (same < shorter && one[same] === other[same]) same++;
@@ -127,11 +128,6 @@ export function findAppliedChange(noteText: string, change: AppliedChange): numb
 	const at = placeOf(withEnds(noteText), change, change.after);
 	// The two stretches of a change read from the earlier shape open with the same text before the change.
 	return at === -1 ? -1 : Math.max(0, at + sameStart(change.before.start, change.after.start) - 1);
-}
-
-/** Whether the change only took words away: nothing stands where they were. */
-export function isRemoval(change: AppliedChange): boolean {
-	return lengthOf(change.after) === 0;
 }
 
 /**

@@ -557,6 +557,40 @@ describe("an accepted suggestion after a restart", () => {
 			expect(decisions(run)).toEqual([]);
 		});
 
+		// The plugin has not read the note since the author put the words back.
+		it.each([
+			["an edit", "The rain fell. She grinned widely.", EDIT],
+			["an edit whose new wording is also elsewhere", "She smiled. The rain fell. She grinned widely.", EDIT],
+			["added text", "The rain fell.\n\nShe left.", added("append")],
+			["a cut", "The rain fell. She grinned widely.", "=== CUT ===\nTarget: She grinned widely."],
+		])("is open, with nothing saved, when it is undone in the editor and the block is formalized right after: %s", async (_name, prose, entry) => {
+			const note = { text: `${prose}\n\n${raw(entry)}` };
+			const before = note.text;
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			expect(note.text).not.toBe(before);
+			note.text = before;
+			await formalize(note, run);
+			expect(note.text).toContain("BatchId: b7");
+			expect(decisions(run)).toEqual([]);
+			for (const each of [run, start(note, run.save())]) expect(statuses(each)).toEqual(["pending"]);
+		});
+
+		it("keeps the acceptance when the import can't be saved, unless it was undone in the editor first", async () => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${raw(EDIT)}` };
+			const before = note.text;
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			note.text = before;
+			await formalize(note, run, async () => { throw new Error("disk full"); });
+			expect(note.text).toBe(before);
+			run.rebuild();
+			expect(statuses(run)).toEqual(["pending"]);
+			await run.machine.applySuggestionById(run.first().id);
+			expect(note.text.match(/She smiled\./g)).toHaveLength(2);
+			expect(statuses(run)).toEqual(["accepted"]);
+		});
+
 		it("keeps every other decision of the block when it is formalized", async () => {
 			const note = { text: `The rain fell. She grinned widely.\n\n${raw(`${EDIT}\n\n${EDIT}`)}` };
 			const run = start(note);
@@ -916,6 +950,8 @@ describe("an accepted suggestion after a restart", () => {
 		["new figures right after the same figures", "It was 2099 then.", edit("99", "20"), 9, "20"],
 		["new letters right after the same letters", "A tomcat sat.", edit("cat", "tom"), 5, "tom"],
 		["new figures that end the same as the old", "It was 2025 then.", edit("25", "20"), 9, "20"],
+		["a cut-down start right after the same figures", "It was 209920 then.", edit("9920", "20"), 9, "20"],
+		["a cut-down start right after the same words", "No, no, oh no, she said.", edit("oh no,", "no,"), 8, "no,"],
 	])("shows its own place after a restart: %s", async (_name, prose, entry, at, wording) => {
 		const { note, run } = await acceptFirst(prose, entry);
 		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
@@ -967,6 +1003,16 @@ describe("an accepted suggestion after a restart", () => {
 			const { note, data } = await saved("She smiled. The rain fell. She grinned widely.", EDIT);
 			const target = getSuggestionPrimaryTarget(start(note, data).first());
 			expect([target?.startOffset, target?.endOffset]).toEqual([27, 38]);
+		});
+
+		it.each([
+			["a shortening with the same words later", "She ran quickly. She ran to him.", edit("She ran quickly", "She ran"), 0, "She ran"],
+			["a shortening with the same words earlier", "She ran to him. She ran quickly.", edit("She ran quickly", "She ran"), 16, "She ran"],
+			["new figures right after the same figures", "It was 2099 then.", edit("99", "20"), 9, "20"],
+		])("keeps the card's place: %s", async (_name, prose, entry, at, wording) => {
+			const { note, data } = await saved(prose, entry);
+			const target = getSuggestionPrimaryTarget(start(note, data).first());
+			expect([target?.startOffset, target?.endOffset]).toEqual([at, at + wording.length]);
 		});
 
 		it("is no reason to leave an edit accepted beside it open or closed wrongly", async () => {
