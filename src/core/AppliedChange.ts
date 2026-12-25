@@ -35,15 +35,15 @@ function excerptOf(text: string): NoteExcerpt {
 
 const lengthOf = ({ fingerprint }: NoteExcerpt): number => parseInt(fingerprint, 10);
 
-/** Where `stretch` starts in the text, between the change's two sides, or -1. It is not looked for at `except`. */
-function placeOf(text: string, { left, right }: AppliedChange, stretch: NoteExcerpt, except = -1): number {
+/** Where `stretch` starts in the text, between the change's two sides, or -1. It is not looked for from `except` to `exceptEnd`. */
+function placeOf(text: string, { left, right }: AppliedChange, stretch: NoteExcerpt, except = -1, exceptEnd = except): number {
 	const lead = left + stretch.start;
 	const length = lengthOf(stretch);
 	// With no words and no sides there is nothing to find.
 	let at = lead || right ? text.indexOf(lead) : -1;
 	while (at !== -1) {
 		const from = at + left.length;
-		if (from !== except && text.startsWith(right, from + length) && computeNoteTextFingerprint(text.slice(from, from + length)) === stretch.fingerprint) return from;
+		if ((from < except || from > exceptEnd) && text.startsWith(right, from + length) && computeNoteTextFingerprint(text.slice(from, from + length)) === stretch.fingerprint) return from;
 		const next = text.indexOf(lead, at + 1);
 		at = next > at ? next : -1;
 	}
@@ -116,11 +116,12 @@ export function recordAppliedChange(noteBefore: string, noteAfter: string, other
 export function isChangeUndone(noteText: string, change: AppliedChange): boolean {
 	const text = withEnds(noteText);
 	const back = placeOf(text, change, change.before);
-	// A change that only took words away, with another accepted change right after
-	// them, has an empty new stretch and an empty right side. That reads as made
-	// wherever the left side stands, the place where the words are back included.
-	// There the old stretch is what the note says.
-	return back !== -1 && placeOf(text, change, change.after, back) === -1;
+	// A change that only took words away, with another accepted change right against
+	// them, has an empty new stretch and one empty side. That reads as made wherever
+	// the other side stands: right before the words that are back when the right side
+	// is empty, right after them when the left side is. There the old stretch is what
+	// the note says.
+	return back !== -1 && placeOf(text, change, change.after, back, back + lengthOf(change.before)) === -1;
 }
 
 /** Where the change stands in the note, or -1 when the text around it is no longer as it was. */

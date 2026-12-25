@@ -841,6 +841,24 @@ describe("an accepted suggestion after a restart", () => {
 			expect(after(before)).toEqual(["pending", "pending"]);
 		});
 
+		// The second edit only takes a mark away, and the first stands right against it on the other side.
+		// So nothing is saved of the text before it.
+		it("opens a cut-down start again when its mark is put back right after another accepted edit", async () => {
+			const note = { text: `She ran?! The end.\n\n${block(`${edit("She ran?!", "She walked?!")}\n\n${edit("?!", "!")}`)}` };
+			const before = note.text;
+			const run = start(note);
+			await inTurn(run);
+			const applied = note.text;
+			expect(applied.startsWith("She walked! The end.\n")).toBe(true);
+			const saved = run.save();
+			const after = (text: string) => { note.text = text; return statuses(start(note, saved)); };
+			expect(after(applied)).toEqual(["accepted", "accepted"]);
+			expect(after(applied.replace("walked!", "walked?!"))).toEqual(["accepted", "pending"]);
+			// The first is open again. Its own words are not all there to find: the cut still stands.
+			expect(after(applied.replace("walked!", "ran!"))).toEqual(["unresolved", "accepted"]);
+			expect(after(before)).toEqual(["pending", "pending"]);
+		});
+
 		// One edit is in a block an AI wrote, the other in a pass. The first is recorded again when its block is formalized.
 		it.each([
 			["the raw edit first", (run: ReturnType<typeof start>) => lastFirst(run)],
