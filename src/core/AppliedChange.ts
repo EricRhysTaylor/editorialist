@@ -35,15 +35,15 @@ function excerptOf(text: string): NoteExcerpt {
 
 const lengthOf = ({ fingerprint }: NoteExcerpt): number => parseInt(fingerprint, 10);
 
-/** Where `stretch` starts in the text, between the change's two sides, or -1. */
-function placeOf(text: string, { left, right }: AppliedChange, stretch: NoteExcerpt): number {
+/** Where `stretch` starts in the text, between the change's two sides, or -1. It is not looked for at `except`. */
+function placeOf(text: string, { left, right }: AppliedChange, stretch: NoteExcerpt, except = -1): number {
 	const lead = left + stretch.start;
 	const length = lengthOf(stretch);
 	// With no words and no sides there is nothing to find.
 	let at = lead || right ? text.indexOf(lead) : -1;
 	while (at !== -1) {
 		const from = at + left.length;
-		if (text.startsWith(right, from + length) && computeNoteTextFingerprint(text.slice(from, from + length)) === stretch.fingerprint) return from;
+		if (from !== except && text.startsWith(right, from + length) && computeNoteTextFingerprint(text.slice(from, from + length)) === stretch.fingerprint) return from;
 		const next = text.indexOf(lead, at + 1);
 		at = next > at ? next : -1;
 	}
@@ -104,7 +104,12 @@ export function recordAppliedChange(noteBefore: string, noteAfter: string, other
 /** Whether the note reads as it did before the change: the old stretch is back, character for character, and the new one is gone. */
 export function isChangeUndone(noteText: string, change: AppliedChange): boolean {
 	const text = withEnds(noteText);
-	return holds(text, change, change.before) && !holds(text, change, change.after);
+	const back = placeOf(text, change, change.before);
+	// A change that only took words away, with another accepted change right after
+	// them, has an empty new stretch and an empty right side. That reads as made
+	// wherever the left side stands, the place where the words are back included.
+	// There the old stretch is what the note says.
+	return back !== -1 && placeOf(text, change, change.after, back) === -1;
 }
 
 /** Where the change stands in the note, or -1 when the text around it is no longer as it was. */

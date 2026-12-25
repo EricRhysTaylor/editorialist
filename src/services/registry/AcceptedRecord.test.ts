@@ -789,6 +789,24 @@ describe("an accepted suggestion after a restart", () => {
 			expect(statuses(start(note, run.save()))).toEqual(["pending", "accepted"]);
 		});
 
+		// The second edit only takes words away, and the first stands right against where they were.
+		// So nothing is saved of the text after them.
+		it("opens a shortening again when its words are put back right against another accepted edit", async () => {
+			const note = { text: `She ran quickly. The end.\n\n${block(`${edit("She ran quickly.", "She ran quickly!")}\n\n${edit("She ran quickly", "She ran")}`)}` };
+			const before = note.text;
+			const run = start(note);
+			await inTurn(run);
+			const applied = note.text;
+			expect(applied.startsWith("She ran! The end.\n")).toBe(true);
+			const saved = run.save();
+			const after = (text: string) => { note.text = text; return statuses(start(note, saved)); };
+			expect(after(applied)).toEqual(["accepted", "accepted"]);
+			expect(after(applied.replace("She ran!", "She ran quickly!"))).toEqual(["accepted", "pending"]);
+			// The first is open again. Its own words are not all there to find: the shortening still stands.
+			expect(after(applied.replace("She ran!", "She ran."))).toEqual(["unresolved", "accepted"]);
+			expect(after(before)).toEqual(["pending", "pending"]);
+		});
+
 		const RAN = edit("They ran.", "They walked.");
 		it.each([[[0, 1, 2]], [[2, 1, 0]], [[1, 0, 2]], [[0, 2, 1]], [[1, 2, 0]]])("three in one line open again, accepted in the order %j", async (order) => {
 			const note = { text: `She grinned widely. He nodded. They ran.\n\n${block(`${EDIT}\n\n${NODDED}\n\n${RAN}`)}` };
