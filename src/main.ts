@@ -70,6 +70,7 @@ import {
 	removeImportedReviewBlocks,
 	type NoteReviewBlockState,
 } from "./core/ReviewBlockFormat";
+import { writeOpenNote } from "./core/OpenNoteText";
 import { ReviewEngine } from "./core/ReviewEngine";
 import { disposeReviewAttachments, removeAbandonedReviewAttachments } from "./ui/primitives/ReviewAttachment";
 import type { ReviewSource } from "./core/ReviewFile";
@@ -2240,6 +2241,7 @@ export default class EditorialistPlugin extends Plugin {
 				],
 			});
 			if (choice !== "end" || !(await this.confirmClearingAnsweredPass(selected.map((entry) => entry.batchId)))) return;
+			await this.recordEditDecisions();
 			if (selected.some((entry) => JSON.stringify(entry.importedNotePaths) !== JSON.stringify(this.getSweepRegistryEntry(entry.batchId)?.importedNotePaths))) {
 				throw new Error("The selected scenes changed. Choose Clear feedback from scenes again.");
 			}
@@ -2313,6 +2315,14 @@ export default class EditorialistPlugin extends Plugin {
 			.map((entry) => entry.batchId);
 	}
 
+	// The book's record of edits learns each edit's decision when its grid is
+	// gathered, and no grid is on screen during a review. So every action that
+	// takes feedback out of a scene gathers first; without that, an edit decided
+	// in the review just open would stay "to do" once its block is gone.
+	private async recordEditDecisions(): Promise<void> {
+		await this.collectEditMatrix();
+	}
+
 	// Every clean-up confirms here. The notes are read before the question and
 	// again right after the last answer. If what would be cleaned has changed, it
 	// asks again. Null when the author chose to keep the feedback.
@@ -2329,6 +2339,7 @@ export default class EditorialistPlugin extends Plugin {
 		let plan = await readPlan();
 		for (;;) {
 			if (!(await ask(plan.items))) return null;
+			await this.recordEditDecisions();
 			const current = await readPlan();
 			if (current.key === plan.key) return current.items;
 			plan = current;
@@ -2422,14 +2433,16 @@ export default class EditorialistPlugin extends Plugin {
 	// The round's edits: review edits from the scenes, plus each directive of
 	// the active book's Editorialism agendas that are still in use.
 	async collectEditMatrix(): Promise<{ scenes: EditMatrixScene[]; startedAt: number; rounds: EditRound[] }> {
+		const scope = this.getActiveBookScopeInfo();
+		const expected = manuscriptScopeKey(scope);
 		const directives: LiveEdit[] = [];
-		for (const summary of await this.listEditorialismsForActiveBook(this.getActiveBookScopeInfo().label)) {
+		for (const summary of await this.listEditorialismsForActiveBook(scope.label)) {
 			if (!isEditorialismActive(summary)) continue;
 			const editorialism = await this.loadEditorialism(summary.filePath);
 			const file = this.app.vault.getAbstractFileByPath(summary.filePath);
 			if (editorialism && file instanceof TFile) directives.push(...directiveEdits(editorialism, file.stat.ctime));
 		}
-		return this.registry.collectEditMatrix(directives);
+		return this.registry.collectEditMatrix(directives, expected);
 	}
 
 	// Opens an Editorialism agenda in its panel with one directive in view.
@@ -4037,7 +4050,7 @@ export default class EditorialistPlugin extends Plugin {
 			const removed = removeImportedReviewBlocks(context.view.editor.getValue());
 			skippedUnfencedCount = removed.skippedUnfencedCount;
 			if (removed.removedCount > 0) {
-				context.view.editor.setValue(removed.text);
+				writeOpenNote(context.view.editor, removed.text);
 				removedCount = removed.removedCount;
 			}
 		} else {
@@ -4076,6 +4089,13 @@ export default class EditorialistPlugin extends Plugin {
 			return confirm();
 		});
 		if (!notePaths) return null;
+		// The edit grid was gathered for the active manuscript only. Never
+		// strip another book's evidence before its decisions are recorded.
+		const active = new Set(this.getSceneReviewRecords({ activeBookOnly: true }).map(record => record.notePath));
+		if (notePaths.some(path => !active.has(path))) {
+			new Notice("Nothing was cleared. Choose the active book in Settings and clean one book at a time.");
+			return null;
+		}
 		let removedCount = 0;
 		let skippedUnfencedCount = 0;
 		for (const notePath of notePaths) {
@@ -4084,7 +4104,7 @@ export default class EditorialistPlugin extends Plugin {
 				const removed = removeImportedReviewBlocks(context.view.editor.getValue());
 				skippedUnfencedCount += removed.skippedUnfencedCount;
 				if (removed.removedCount > 0) {
-					context.view.editor.setValue(removed.text);
+					writeOpenNote(context.view.editor, removed.text);
 					removedCount += removed.removedCount;
 				}
 				continue;

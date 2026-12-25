@@ -63,6 +63,19 @@ export class MatchEngine {
 
 	private resolveEditSuggestion(noteText: string, suggestion: EditSuggestion): EditSuggestion {
 		const rewritten = this.rewriteForAnchorDirective(noteText, suggestion);
+		// A restart can lose the acceptance of a pasted block. Even after
+		// import, avoid automatically inserting the same passage twice.
+		if (suggestion.status !== "accepted") {
+			const { original, revised } = suggestion.payload;
+			const body = anchorEditBody(original, revised);
+			if (body && additionPresent(noteText, body)) {
+				return {
+					...suggestion,
+					status: this.preserveTerminalStatus(suggestion.status, "unresolved"),
+					location: { primary: { text: original, matchType: "none", reason: "This addition already appears in the scene. Check it before inserting another copy." } },
+				};
+			}
+		}
 		const effective = rewritten ?? suggestion;
 
 		if (effective.payload.original === effective.payload.revised) {
@@ -615,4 +628,12 @@ export class MatchEngine {
 	normalizeText(value: string): string {
 		return normalizeMatchText(value);
 	}
+}
+
+// Writing on, applying a second addition or importing a pasted block can
+// move the anchor. Require manual review if the complete passage already
+// occurs anywhere in the scene, including a potentially intentional repeat.
+function additionPresent(note: string, body: string): boolean {
+	const paragraphs = (text: string) => text.replace(/\r\n/g, "\n").split(/\n\s*\n/).map(line => line.trim()).filter(Boolean).join("\n\n");
+	return ("\n\n" + paragraphs(note) + "\n\n").includes("\n\n" + paragraphs(body) + "\n\n");
 }

@@ -109,6 +109,7 @@ function makeFakeHost(config: FakeConfig = {}) {
 		applySuggestionsAsBatch: vi.fn().mockImplementation(async (ids: readonly string[]) => {
 			calls.push(`sm.applySuggestionsAsBatch:${ids.join(",")}`);
 			const applied = ids.filter((id) => !config.unapplicableIds?.includes(id));
+			for (const id of applied) store.updateSuggestionStatus(id, "accepted");
 			return applied.length > 0
 				? { notePath: "a.md", textBefore: "before", fingerprintAfter: "after", suggestionIds: applied }
 				: null;
@@ -563,8 +564,10 @@ describe("ReviewActionsOrchestrator", () => {
 	});
 
 	describe("copy edits", () => {
+		const scene = (...ids: string[]) => makeSession("a.md", ids.map((id) => makeSuggestion(id)));
+
 		it("accepts the ticked ids as one batch and offers it for undo in that scene only", async () => {
-			const { host, calls } = makeFakeHost({ priorSession: makeSession("a.md") });
+			const { host, calls } = makeFakeHost({ priorSession: scene("s1", "s2") });
 			const controller = new ReviewActionsOrchestrator(host);
 
 			await controller.acceptCopyEdits(["s1", "s2"], [{ id: "s1", batchId: "b", key: "grey → gray" }]);
@@ -575,18 +578,42 @@ describe("ReviewActionsOrchestrator", () => {
 		});
 
 		it("keeps the batch when undo is refused, and drops it once undone", async () => {
-			const refused = makeFakeHost({ priorSession: makeSession("a.md"), undoSucceeds: false });
+			const refused = makeFakeHost({ priorSession: scene("s1"), undoSucceeds: false });
 			const keeps = new ReviewActionsOrchestrator(refused.host);
 			await keeps.acceptCopyEdits(["s1"], []);
 			await keeps.undoCopyEdits();
 			expect(keeps.getUndoableCopyEdits("a.md")).not.toBeNull();
 
-			const undone = makeFakeHost({ priorSession: makeSession("a.md") });
+			const undone = makeFakeHost({ priorSession: scene("s1") });
 			const drops = new ReviewActionsOrchestrator(undone.host);
 			await drops.acceptCopyEdits(["s1"], []);
 			await drops.undoCopyEdits();
 			expect(undone.calls).toContain("sm.undoAppliedBatch");
 			expect(drops.getUndoableCopyEdits("a.md")).toBeNull();
+		});
+
+		// A sentence put back by hand opens its suggestion again when the scene is read.
+		it.each([
+			["one of its changes is", ["s2"]],
+			["all of its changes are", ["s1", "s2"]],
+		])("stops offering the batch once %s open again, and offers it once every change is accepted again", async (_name, reopened) => {
+			const { host, store } = makeFakeHost({ priorSession: scene("s1", "s2") });
+			const controller = new ReviewActionsOrchestrator(host);
+			await controller.acceptCopyEdits(["s1", "s2"], []);
+
+			for (const id of reopened) store.updateSuggestionStatus(id, "pending");
+			expect(controller.getUndoableCopyEdits("a.md")).toBeNull();
+
+			for (const id of reopened) store.updateSuggestionStatus(id, "accepted");
+			expect(controller.getUndoableCopyEdits("a.md")?.suggestionIds).toEqual(["s1", "s2"]);
+		});
+
+		it("stops offering the batch once its suggestions are gone from the scene", async () => {
+			const { host, store } = makeFakeHost({ priorSession: scene("s1") });
+			const controller = new ReviewActionsOrchestrator(host);
+			await controller.acceptCopyEdits(["s1"], []);
+			store.setSession(makeSession("a.md"));
+			expect(controller.getUndoableCopyEdits("a.md")).toBeNull();
 		});
 
 		it("counts the other scenes where a fix was accepted or rejected, not this one", async () => {
@@ -651,7 +678,7 @@ describe("ReviewActionsOrchestrator", () => {
 		});
 
 		it("drops cached copy-edit decisions and ignores reads started before a restore", async () => {
-			const { host } = makeFakeHost({ priorSession: makeSession("a.md") });
+			const { host } = makeFakeHost({ priorSession: scene("s1") });
 			let finish!: (scenes: Array<{ notePath: string; suggestions: ReviewSuggestion[] }>) => void;
 			host.getBatchSuggestionScenes = () => new Promise((resolve) => { finish = resolve; });
 			const controller = new ReviewActionsOrchestrator(host);
@@ -678,10 +705,13 @@ describe("ReviewActionsOrchestrator", () => {
 		});
 
 		it("forgets the undoable batch when the review closes", async () => {
-			const { host } = makeFakeHost({ priorSession: makeSession("a.md") });
+			const { host, store } = makeFakeHost({ priorSession: scene("s1") });
 			const controller = new ReviewActionsOrchestrator(host);
 			await controller.acceptCopyEdits(["s1"], []);
+			const accepted = store.getSession()!;
 			await controller.closeActiveReviewContext();
+			// The scene is opened again, its change still accepted.
+			store.setSession(accepted);
 			expect(controller.getUndoableCopyEdits("a.md")).toBeNull();
 		});
 	});

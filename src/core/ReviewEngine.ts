@@ -1,5 +1,5 @@
 import type { ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
-import { findAppliedChange, type AppliedChange } from "./AppliedChange";
+import { findAppliedChange, sameStart, type AppliedChange } from "./AppliedChange";
 import { getLegacyContributorSignatureKind } from "./ContributorIdentity";
 import { getSuggestionSignatureParts } from "./OperationSupport";
 import type { MatchEngine } from "./MatchEngine";
@@ -60,10 +60,18 @@ export class ReviewEngine {
 			const at = findAppliedChange(noteText, acceptedChange);
 			if (at === -1) return suggestion;
 			const wording = prose.slice(found.startOffset, found.endOffset);
-			const startOffset = prose.indexOf(wording, Math.max(0, at - wording.length + 1));
+			// A shortened sentence can end exactly at the edit. Insertions may
+			// instead begin after a new blank line. Prefer the occurrence containing
+			// the saved change over an earlier copy with the same wording.
+			const shared = sameStart(found.text, wording);
+			let startOffset = prose.lastIndexOf(wording, at - shared);
+			if (startOffset < 0 || startOffset + wording.length < at) {
+				const next = prose.indexOf(wording, Math.max(0, at - wording.length + 1));
+				if (next >= 0 && (next <= at || !prose.slice(at, next).trim())) startOffset = next;
+			}
 			if (startOffset === -1) return suggestion;
 			const target = { ...found, startOffset, endOffset: startOffset + wording.length };
-			return { ...suggestion, location: location.primary ? { ...location, primary: target } : { ...location, target } } as ReviewSuggestion;
+			return { ...suggestion, location: location.primary ? { ...location, primary: target } : { ...location, target } };
 		});
 	}
 

@@ -9,6 +9,7 @@ import {
 	createSuggestionApplyPlan,
 	getSuggestionPrimaryTarget,
 } from "../OperationSupport";
+import { writeOpenNote } from "../OpenNoteText";
 import {
 	getAdjacentRevealableSuggestionId as getAdjacentRevealableSuggestionIdShared,
 	hasLiveActionableSuggestions as hasLiveActionableSuggestionsShared,
@@ -506,7 +507,7 @@ export class ReviewStateMachine {
 			return false;
 		}
 
-		editor.replaceRange(batch.textBefore, editor.offsetToPos(0), editor.offsetToPos(current.length));
+		writeOpenNote(editor, batch.textBefore);
 		for (const id of batch.suggestionIds) {
 			const suggestion = this.host.getSuggestionById(id);
 			if (suggestion) {

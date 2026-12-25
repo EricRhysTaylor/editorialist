@@ -49,11 +49,11 @@ const FIRST_QUESTION: Partial<Record<Command, string>> = {
 // One command, run on a book of one-scene passes; `answers` maps each dialog's title to the button chosen.
 // `meanwhile` is what the next reading finds after the first question, given the passes and the notes' texts.
 type Meanwhile = (entries: Map<string, ReviewSweepRegistryEntry>, texts: Map<string, string>) => void;
-async function run(command: Command, passes: { reviewer: string; status?: string; entry?: string; scene?: number }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile) {
+async function run(command: Command, passes: { reviewer: string; status?: string; entry?: string; scene?: number; folder?: string }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile) {
 	const texts = new Map<string, string>();
 	const entries = new Map<string, ReviewSweepRegistryEntry>();
-	passes.forEach(({ reviewer, status = "completed", entry = EDIT, scene }, index) => {
-		const batchId = `pass-${index + 1}`, path = `Book/${scene ?? index + 1}.md`;
+	passes.forEach(({ reviewer, status = "completed", entry = EDIT, scene, folder = "Book" }, index) => {
+		const batchId = `pass-${index + 1}`, path = `${folder}/${scene ?? index + 1}.md`;
 		texts.set(path, `${texts.get(path) ?? "She smiled."}\n\n${createReviewBlock(`${reviewer}\nBatchId: ${batchId}\nImportedBy: Editorialist\n\n${entry}`)}`);
 		entries.set(batchId, { batchId, status, importedNotePaths: [path], sceneOrder: [path], importedAt: 1, totalSuggestions: 1 } as unknown as ReviewSweepRegistryEntry);
 	});
@@ -87,7 +87,7 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 		resyncSessionForActiveNote: () => {}, refreshReviewPanel: () => {},
 		manuscriptPathSet: () => new Set(texts.keys()), syncSceneReviewIndex: async () => {},
 		getSweepUnitLabel: () => "scenes",
-		getSceneReviewRecords: () => [...texts.keys()].map((notePath) => {
+		getSceneReviewRecords: (options?: { activeBookOnly?: boolean }) => [...texts.keys()].filter(path => !options?.activeBookOnly || path.startsWith("Book/")).map((notePath) => {
 			const held = [...entries.values()].filter((entry) => entry.importedNotePaths.includes(notePath));
 			return { notePath, batchIds: held.map((entry) => entry.batchId), batchCount: held.length, status: held.every((entry) => entry.status === "completed") ? "completed" : "in_progress" };
 		}),
@@ -104,6 +104,14 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 			confirmPassCleanup: (...args: Parameters<ReviewBatchProcessorHost["confirmPassCleanup"]>) => plugin["confirmPassCleanup"](...args),
 		} as unknown as ReviewBatchProcessorHost),
 	});
+	// Whether every scene still held its feedback each time the book's record of edits was gathered.
+	const gatheredWithFeedback: boolean[] = [];
+	Object.assign(plugin, {
+		collectEditMatrix: async () => {
+			gatheredWithFeedback.push([...texts.values()].every((text) => noteContainsReviewBlock(text)));
+			return { scenes: [], startedAt: 0, rounds: [] };
+		},
+	});
 	const dialogs: EditorialistChoiceModalOptions<string>[] = [];
 	vi.mocked(openEditorialistChoiceModal).mockImplementation(async (_app, options) => {
 		dialogs.push(options);
@@ -119,6 +127,7 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 		untouched: [...texts.values()].every((text) => noteContainsReviewBlock(text)),
 		stillHeld: [...texts].filter(([, text]) => noteContainsReviewBlock(text)).map(([path]) => path),
 		response: () => plugin.collectEditorResponse("pass-1"),
+		gatheredWithFeedback,
 	};
 }
 
@@ -172,6 +181,21 @@ describe.each(EVERY_COMMAND)("%s", (command) => {
 		expect(cleared).toBe(true);
 	});
 
+	// The record of edits keeps an edit's last gathered decision once its block is
+	// gone, and nothing gathers during a review. Without this an edit accepted in
+	// the review just open stays "to do" on the Line edits strip.
+	it("gathers the edits' decisions after the last answer, while the feedback is still in the scenes", async () => {
+		const { cleared, gatheredWithFeedback } = await run(command, [{ reviewer: EDITOR }], { [WARNING]: "clear" });
+		expect(cleared).toBe(true);
+		expect(gatheredWithFeedback).toEqual([true]);
+	});
+
+	it("does not gather when the author keeps the feedback", async () => {
+		const { untouched, gatheredWithFeedback } = await run(command, [{ reviewer: EDITOR }], { [WARNING]: "cancel" });
+		expect(untouched).toBe(true);
+		expect(gatheredWithFeedback).toEqual([]);
+	});
+
 	it("does not warn about an editor's pass that is not finished", async () => {
 		const { warnings, cleared, untouched } = await run(command, [{ reviewer: EDITOR, status: "in_progress" }]);
 		expect(warnings).toEqual([]);
@@ -206,6 +230,11 @@ describe("a scene that changes while the question is open", () => {
 	it("Clean review blocks asks again when the pass reaches another scene", async () => {
 		const { titles } = await run("Clean review blocks", [{ reviewer: MODEL }, { reviewer: MODEL }], {}, (entries) => { entries.get("pass-1")!.importedNotePaths.push("Book/2.md"); });
 		expect(titles).toEqual(["Clean review blocks?", "Clean review blocks?"]);
+	});
+
+	it.each(["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("%s leaves both books intact when only one grid can be saved", async command => {
+		const { untouched } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL, folder: "Other" }]);
+		expect(untouched).toBe(true);
 	});
 
 	it("Clean all scenes asks again when another scene has gained feedback, and still clears unfinished feedback", async () => {

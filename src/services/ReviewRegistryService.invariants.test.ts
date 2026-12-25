@@ -519,6 +519,14 @@ describe("invariant: scene-inventory rebuild is deterministic and idempotent", (
 		await service.syncSceneInventory();
 		expect(service.getActiveBookScopeInfo()).toEqual({ label: "The Lantern Test", sourceFolder: "BookA", structured: true });
 		expect(service.getSceneReviewRecords({ activeBookOnly: true }).map((record) => record.notePath)).toEqual(["BookA/s1.md"]);
+		const ledger = structuredClone(service.buildPluginData([]).editLedger);
+		vi.spyOn(app.vault, "cachedRead").mockImplementationOnce(async () => {
+			activeBookId = "book-b";
+			await service.refreshActiveBookScope();
+			return "Book A scene";
+		});
+		await expect(service.collectEditMatrix([])).rejects.toThrow("active book changed");
+		expect(service.buildPluginData([]).editLedger).toEqual(ledger);
 		// Records outside the active book remain available to the all-books view.
 		expect(service.getSceneReviewRecords().map((record) => record.notePath)).toEqual(["BookA/s1.md", "BookB/s1.md"]);
 	});
