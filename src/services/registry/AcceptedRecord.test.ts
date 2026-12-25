@@ -837,6 +837,35 @@ describe("an accepted suggestion after a restart", () => {
 			}
 		});
 
+		it.each([
+			["append", "She left. %%check%%", "The door closed."],
+			["insert after left", "She left. %%check%%", "The door closed."],
+			["prepend", '"Stop," she said.', "“Go,” he said."],
+			["insert before Stop", '"Stop," she said.', "“Go,” he said."],
+		])("recognizes %s after formatting and comments", async (directive, prose, body) => {
+			const note = { text: `${prose}\n\n${raw(added(directive, body))}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			expect(run.first().status).toBe("accepted");
+			const restarted = start(note, run.save());
+			expect(restarted.first().status).not.toBe("pending");
+			await formalize(note, restarted);
+			expect(note.text).toContain("BatchId: b7");
+			expect(start(note, restarted.save()).first().status).not.toBe("pending");
+		});
+
+		it.each(["insert after rain", "append"])("rechecks %s before the next Apply all step", async second => {
+			const next = second === "append" ? "They waited." : "The door closed.";
+			const entries = [added("append"), added(second, next)].join("\n\n");
+			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(entries)}` };
+			const run = start(note);
+			const ids = run.all().map(entry => entry.id);
+			expect(ids).toHaveLength(2);
+			for (const id of ids) await run.machine.applySuggestionById(id, { syncSceneInventory: false });
+			const end = second === "append" ? "\n\nThey waited." : "";
+			expect(note.text.split("```")[0]!.trim()).toBe("The rain fell.\n\nShe left.\n\nThe door closed." + end);
+		});
+
 		it("does not offer added text a second time once it is formalized", async () => {
 			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append"))}` };
 			const run = start(note);

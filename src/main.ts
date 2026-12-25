@@ -2339,7 +2339,12 @@ export default class EditorialistPlugin extends Plugin {
 		let plan = await readPlan();
 		for (;;) {
 			if (!(await ask(plan.items))) return null;
-			await this.recordEditDecisions();
+			try {
+				await this.recordEditDecisions();
+			} catch {
+				new Notice("Nothing was cleared. Check the active book and that Obsidian can save your decisions, then try again.");
+				return null;
+			}
 			const current = await readPlan();
 			if (current.key === plan.key) return current.items;
 			plan = current;
@@ -2368,7 +2373,8 @@ export default class EditorialistPlugin extends Plugin {
 				return (await ask(ready)) && (await this.confirmClearingAnsweredPass(ready.map((entry) => entry.batchId)));
 			},
 		);
-		return passes?.map((entry) => entry.batchId) ?? [];
+		if (!passes || !this.cleanupInActiveBook(passes.flatMap(entry => entry.importedNotePaths))) return [];
+		return passes.map(entry => entry.batchId);
 	}
 
 	// The same for clean-ups that work scene by scene. A pass that finishes or
@@ -2385,7 +2391,19 @@ export default class EditorialistPlugin extends Plugin {
 			].join("\n"),
 			async (records) => (await ask(records)) && (await this.confirmClearingNotes(records.map((record) => record.notePath))),
 		);
-		return scenes?.map((record) => record.notePath) ?? null;
+		const paths = scenes?.map(record => record.notePath);
+		return paths && this.cleanupInActiveBook(paths) ? paths : null;
+	}
+
+	private cleanupInActiveBook(notePaths: readonly string[]): boolean {
+		// The edit grid was gathered for the active manuscript only. Never
+		// strip another book's evidence before its decisions are recorded.
+		const active = new Set(this.getSceneReviewRecords({ activeBookOnly: true }).map(record => record.notePath));
+		if (notePaths.some(path => !active.has(path))) {
+			new Notice("Nothing was cleared. Choose the active book in Settings and clean one book at a time.");
+			return false;
+		}
+		return true;
 	}
 
 	// Remove the review blocks of every cleanable batch in one pass — one sync,
@@ -4089,13 +4107,6 @@ export default class EditorialistPlugin extends Plugin {
 			return confirm();
 		});
 		if (!notePaths) return null;
-		// The edit grid was gathered for the active manuscript only. Never
-		// strip another book's evidence before its decisions are recorded.
-		const active = new Set(this.getSceneReviewRecords({ activeBookOnly: true }).map(record => record.notePath));
-		if (notePaths.some(path => !active.has(path))) {
-			new Notice("Nothing was cleared. Choose the active book in Settings and clean one book at a time.");
-			return null;
-		}
 		let removedCount = 0;
 		let skippedUnfencedCount = 0;
 		for (const notePath of notePaths) {

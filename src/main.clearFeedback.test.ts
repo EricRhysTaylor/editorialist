@@ -49,7 +49,7 @@ const FIRST_QUESTION: Partial<Record<Command, string>> = {
 // One command, run on a book of one-scene passes; `answers` maps each dialog's title to the button chosen.
 // `meanwhile` is what the next reading finds after the first question, given the passes and the notes' texts.
 type Meanwhile = (entries: Map<string, ReviewSweepRegistryEntry>, texts: Map<string, string>) => void;
-async function run(command: Command, passes: { reviewer: string; status?: string; entry?: string; scene?: number; folder?: string }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile) {
+async function run(command: Command, passes: { reviewer: string; status?: string; entry?: string; scene?: number; folder?: string }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile, activeFolder = "Book") {
 	const texts = new Map<string, string>();
 	const entries = new Map<string, ReviewSweepRegistryEntry>();
 	passes.forEach(({ reviewer, status = "completed", entry = EDIT, scene, folder = "Book" }, index) => {
@@ -87,7 +87,7 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 		resyncSessionForActiveNote: () => {}, refreshReviewPanel: () => {},
 		manuscriptPathSet: () => new Set(texts.keys()), syncSceneReviewIndex: async () => {},
 		getSweepUnitLabel: () => "scenes",
-		getSceneReviewRecords: (options?: { activeBookOnly?: boolean }) => [...texts.keys()].filter(path => !options?.activeBookOnly || path.startsWith("Book/")).map((notePath) => {
+		getSceneReviewRecords: (options?: { activeBookOnly?: boolean }) => [...texts.keys()].filter(path => !options?.activeBookOnly || path.startsWith(activeFolder + "/")).map((notePath) => {
 			const held = [...entries.values()].filter((entry) => entry.importedNotePaths.includes(notePath));
 			return { notePath, batchIds: held.map((entry) => entry.batchId), batchCount: held.length, status: held.every((entry) => entry.status === "completed") ? "completed" : "in_progress" };
 		}),
@@ -234,6 +234,11 @@ describe("a scene that changes while the question is open", () => {
 
 	it.each(["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("%s leaves both books intact when only one grid can be saved", async command => {
 		const { untouched } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL, folder: "Other" }]);
+		expect(untouched).toBe(true);
+	});
+
+	it.each(["Clean on one scene", "Clean in Recent Reviews"] as const)("%s refuses a stale row from another book", async command => {
+		const { untouched } = await run(command, [{ reviewer: MODEL }], {}, undefined, "Other");
 		expect(untouched).toBe(true);
 	});
 
