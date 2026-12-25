@@ -140,14 +140,14 @@ The CONDENSE target uses a two-anchor format:
 Target: "<verbatim opening fragment>" → "<verbatim closing fragment>"
 ```
 
-Both fragments should be copied from the manuscript (≤12 words each is plenty — they're anchors, not the whole passage). Editorialist tries exact matching first, then a match that tolerates differences in quotes, dashes, spacing, and italics or bold. A paraphrased description still routes the suggestion to "Passage not located" and you can't act on it.
+Both fragments should be copied from the manuscript (≤12 words each is plenty — they're anchors, not the whole passage). Editorialist tries exact matching first, then a match that tolerates differences in quotes, dashes, spacing, and italics or bold. A paraphrase can leave the suggestion marked **Check passage**. If the passage cannot be located, **Apply** is unavailable. You can still choose **Mark as rewritten** or **Reject**.
 
 ### CONDENSE and EXPAND: direct vs. advisory
 
 `Suggestion:` is optional on both, and it decides what you get:
 
 - **With a `Suggestion:`** — the entry is **direct**. The reviewer's wording sits beside the original and applies in one click, like an edit.
-- **Without one** — the entry is **advisory**. The panel shows *Condense this paragraph* or *Develop this beat* in place of the prose, with the reviewer's `Why:` as the direction. You rewrite the passage yourself and mark it rewritten — see [Advisory suggestions](Line-Edits#advisory-suggestions).
+- **Without one** the entry is advisory. **Manual edit** shows the original passage and the reviewer’s guidance. Rewrite the passage yourself and choose **Mark as rewritten**. See [Advisory suggestions](Line-Edits#advisory-suggestions).
 
 Advisory is the honest answer when a beat needs your voice rather than the reviewer's. The formatting instructions say so explicitly, so a reviewer working from them should offer guidance instead of inventing prose it isn't confident in — a fabricated `Suggestion:` is worse than a direction, because it arrives one click from your manuscript looking finished.
 

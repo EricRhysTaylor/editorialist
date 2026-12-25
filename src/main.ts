@@ -135,7 +135,7 @@ import { DECISION_COPY, DirectiveTextModal, QUESTION_COPY } from "./ui/modals/Di
 import { selectCompletedSweepDurationLabel } from "./core/review/CompletedSweepDuration";
 import { collectSceneDirectives, type SceneDirective } from "./core/SceneDirectives";
 import { openAnchorTargetModal } from "./ui/modals/AnchorTargetModal";
-import { REVIEW_PANEL_VIEW_TYPE, ReviewPanel } from "./ui/ReviewPanel";
+import { lineEditOperationLabel, REVIEW_PANEL_VIEW_TYPE, ReviewPanel } from "./ui/ReviewPanel";
 import { compareSceneTitles } from "./ui/panels/ReviewPanelIdleSections";
 import { EDITORIALIST_ICON_ID, registerEditorialistIcon } from "./ui/EditorialistLogoIcon";
 import { registerRadialTimelineIcon } from "./ui/RadialTimelineLogoIcon";
@@ -363,7 +363,7 @@ export default class EditorialistPlugin extends Plugin {
 	private readonly toolbarOverlay = new ToolbarOverlayController({
 		getActiveHighlightRange: () => this.activeHighlightRange,
 		getSelectedSuggestionId: () => this.store.getState().selectedSuggestionId ?? null,
-		createToolbarElement: (state) => createReviewToolbarElement(this, state),
+		createToolbarElement: (state, doc) => createReviewToolbarElement(this, state, doc),
 	});
 	private readonly batchProcessor = new ReviewBatchProcessor({
 		app: this.app,
@@ -3146,7 +3146,7 @@ export default class EditorialistPlugin extends Plugin {
 				canPrevious: this.getAdjacentRevealableSuggestionId("previous") !== null,
 				canUndoLastAccept: this.shouldShowUndoForSelectedSuggestion(selected.id),
 				operation: selected.operation,
-				operationLabel: selected.operation.toUpperCase(),
+				operationLabel: lineEditOperationLabel(selected).toUpperCase(),
 			};
 		}
 

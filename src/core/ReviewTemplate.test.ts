@@ -15,6 +15,12 @@ function passageSection(out: string): string {
 	return out.slice(out.indexOf("\nPassage:"));
 }
 
+it("explains the available actions for an unmatched passage", () => {
+	expect(buildReviewTemplate()).toContain("Check passage");
+	expect(buildReviewTemplate()).toContain("Apply is unavailable");
+	expect(buildReviewTemplate()).toContain("mark it as rewritten or reject it");
+});
+
 describe("buildReviewTemplate — author queries", () => {
 	it("strips %%query: …%% markers from the passage sent for review", () => {
 		const passage = "She crossed the bridge. %%query: Is this beat too abrupt?%% The lights went out.";
@@ -104,8 +110,8 @@ describe("buildReviewTemplate — direct vs advisory", () => {
 	});
 
 	it("names what the author actually sees for an advisory entry", () => {
-		expect(out).toContain("Develop this beat");
-		expect(out).toContain("Condense this paragraph");
+		expect(out).toContain("original passage and your");
+		expect(out).toContain("without a proposed version to copy");
 	});
 
 	it("tells the reviewer advisory is a legitimate answer, not a failure", () => {
