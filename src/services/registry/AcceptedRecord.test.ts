@@ -870,6 +870,8 @@ describe("an accepted suggestion after a restart", () => {
 		["new figures right after the same figures", "It was 2099 then.", edit("99", "20"), 9, "20"],
 		["new letters right after the same letters", "A tomcat sat.", edit("cat", "tom"), 5, "tom"],
 		["new figures that end the same as the old", "It was 2025 then.", edit("25", "20"), 9, "20"],
+		["a cut-down start right after the same figures", "It was 209920 then.", edit("9920", "20"), 9, "20"],
+		["a cut-down start right after the same words", "No, no, oh no, she said.", edit("oh no,", "no,"), 8, "no,"],
 	])("shows its own place after a restart: %s", async (_name, prose, entry, at, wording) => {
 		const { note, run } = await acceptFirst(prose, entry);
 		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
@@ -921,6 +923,16 @@ describe("an accepted suggestion after a restart", () => {
 			const { note, data } = await saved("She smiled. The rain fell. She grinned widely.", EDIT);
 			const target = getSuggestionPrimaryTarget(start(note, data).first());
 			expect([target?.startOffset, target?.endOffset]).toEqual([27, 38]);
+		});
+
+		it.each([
+			["a shortening with the same words later", "She ran quickly. She ran to him.", edit("She ran quickly", "She ran"), 0, "She ran"],
+			["a shortening with the same words earlier", "She ran to him. She ran quickly.", edit("She ran quickly", "She ran"), 16, "She ran"],
+			["new figures right after the same figures", "It was 2099 then.", edit("99", "20"), 9, "20"],
+		])("keeps the card's place: %s", async (_name, prose, entry, at, wording) => {
+			const { note, data } = await saved(prose, entry);
+			const target = getSuggestionPrimaryTarget(start(note, data).first());
+			expect([target?.startOffset, target?.endOffset]).toEqual([at, at + wording.length]);
 		});
 
 		it("is no reason to leave an edit accepted beside it open or closed wrongly", async () => {
