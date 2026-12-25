@@ -601,6 +601,64 @@ describe("an accepted suggestion after a restart", () => {
 			expect(decisions(run)).toEqual([]);
 		});
 
+		describe.each([
+			["added text", "The rain fell. He sat.\n\nShe left.", added("append"), "The door closed."],
+			["an edit whose new wording is also elsewhere", "She smiled. The rain fell. He sat. She grinned widely.", EDIT, "She smiled."],
+		])("when another entry of the block changes: %s", (_name, prose, entry, text) => {
+			const other = edit("He sat.", "He stood.");
+			const changes: Array<[string, string, string]> = [
+				["corrected", `${other}\n\n${entry}`, `${edit("He sat.", "He stood up.")}\n\n${entry}`],
+				["added", entry, `${other}\n\n${entry}`],
+				["deleted", `${other}\n\n${entry}`, entry],
+			];
+			const accepted = async (from: string, to: string) => {
+				const note = { text: `${prose}\n\n${raw(from)}` };
+				const run = start(note);
+				await run.machine.applySuggestionById(run.all().at(-1)!.id);
+				const count = note.text.split(text).length;
+				note.text = note.text.replace(raw(from), () => raw(to));
+				return { note, run, count };
+			};
+
+			it.each(changes)("stays accepted once formalized, %s", async (_change, from, to) => {
+				const { note, run, count } = await accepted(from, to);
+				run.rebuild();
+				await formalize(note, run);
+				for (const each of [run, start(note, run.save())]) expect(each.all().at(-1)!.status).toBe("accepted");
+				expect(note.text.split(text)).toHaveLength(count);
+			});
+
+			it.each(changes)("is there again after another note was open, %s", async (_change, from, to) => {
+				const { note, run } = await accepted(from, to);
+				run.reopen();
+				expect(run.all().at(-1)!.status).toBe("accepted");
+				if (run.all().length > 1) expect(run.first().status).toBe("pending");
+				await run.sync();
+				await formalize(note, run);
+				expect(start(note, run.save()).all().at(-1)!.status).toBe("accepted");
+			});
+
+			it("opens again when it is undone", async () => {
+				const { note, run } = await accepted(...(changes[1]!.slice(1) as [string, string]));
+				run.rebuild();
+				note.text = `${prose}\n\n${raw(changes[1]![2])}`;
+				run.rebuild();
+				expect(run.all().at(-1)!.status).toBe("pending");
+				await run.sync();
+				await formalize(note, run);
+				expect(decisions(run)).toEqual([]);
+			});
+		});
+
+		it("does not mark the same entry of a block pasted above it", async () => {
+			const note = { text: `The rain fell. He sat. She grinned widely.\n\n${raw(EDIT)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			note.text = `She grinned widely. ${note.text.replace(raw(EDIT), () => `${raw(`${EDIT}\n\n${CUT}`)}\n\n${raw(EDIT)}`)}`;
+			run.reopen();
+			expect(statuses(run)).toEqual(["pending", "pending", "accepted"]);
+		});
+
 		it("does not mark the same edit in a raw block that replaced it", async () => {
 			const note = { text: `She grinned widely. The rain fell.\n\n${raw(EDIT)}` };
 			const run = start(note);

@@ -73,7 +73,7 @@ export interface ReviewBatchProcessorHost {
 		currentNotePath?: string,
 	): Promise<void>;
 	/** Saves what was accepted in a raw review block, under the batch it is about to be stamped with. `undo` forgets the batch again. */
-	saveRawAcceptances(notePath: string, rawBlock: string, stampedNote: string, batchId: string, stamp: (noteText: string) => string): { saved: Promise<void>; undo: () => void };
+	saveRawAcceptances(notePath: string, rawBlock: string, stampedBlock: string, noteText: string, batchId: string): { saved: Promise<void>; undo: () => void };
 	getSweepRegistryEntry(batchId?: string): ReviewSweepRegistryEntry | null;
 	updateSweepRegistry(
 		batchId: string,
@@ -319,8 +319,7 @@ export class ReviewBatchProcessor {
 		);
 		const nextText =
 			liveText.slice(0, liveBlock.startOffset) + stampedBlock + liveText.slice(liveBlock.endOffset);
-		const acceptances = this.host.saveRawAcceptances(context.filePath, rawBlockText, nextText, batch.batchId,
-			(noteText) => noteText.replace(rawBlockText, () => stampedBlock));
+		const acceptances = this.host.saveRawAcceptances(context.filePath, rawBlockText, stampedBlock, liveText, batch.batchId);
 		context.view.editor.setValue(nextText);
 		try {
 			await acceptances.saved;
