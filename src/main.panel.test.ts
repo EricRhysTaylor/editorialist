@@ -137,3 +137,13 @@ describe("confirming a clean-up", () => {
 		});
 	});
 });
+
+it("does not offer Clean for a pass that reopened, whatever its decision counts say", () => {
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+	Object.assign(plugin, {
+		registry: { getSweepRegistryEntries: () => ["completed", "in_progress"].map((status) => ({ batchId: status, status, importedNotePaths: ["1.md"], totalSuggestions: 1 })) },
+		getBatchDecisionStats: () => ({ accepted: 1, rejected: 0, rewritten: 0, deferred: 0 }),
+		manuscriptPathSet: () => new Set(["1.md"]),
+	});
+	expect(plugin.getCleanableBatchIds()).toEqual(["completed"]);
+});

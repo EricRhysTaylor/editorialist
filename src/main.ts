@@ -394,7 +394,7 @@ export default class EditorialistPlugin extends Plugin {
 		formatRelativeTime: (timestamp: number) => formatRelativeTime(timestamp),
 		getBatchDecisionStats: (batchId) => this.registry.getBatchDecisionStats(batchId),
 		openChoiceModal: (options) => openEditorialistChoiceModal(this.app, options),
-		confirmClearingAnsweredPass: (batchIds) => this.confirmClearingAnsweredPass(batchIds),
+		confirmPassCleanup: (...args) => this.confirmPassCleanup(...args),
 		resetBatchHistoryInRegistry: (batchId) => this.registry.resetBatchHistory(batchId),
 		openExistingSweep: (entry) => this.workflow.openExistingSweep(entry),
 		startGuidedSweep: (batchId, importedAt, notePaths) =>
@@ -2313,43 +2313,68 @@ export default class EditorialistPlugin extends Plugin {
 			.map((entry) => entry.batchId);
 	}
 
-	// Asks before cleaning finished passes, and returns the passes to clean, or
-	// none. Right after the answer the notes are read again: if a pass is no
-	// longer finished, or its scenes changed, it asks again with the new numbers.
-	// The status comes from that reading; the decision counts alone can still
-	// call a pass finished after one of its suggestions has reopened.
-	private async confirmPassCleanup(
-		candidates: () => readonly string[],
-		question: (passCount: number, sceneCount: number) => string,
-	): Promise<string[]> {
+	// Every clean-up confirms here. The notes are read before the question and
+	// again right after the last answer. If what would be cleaned has changed, it
+	// asks again. Null when the author chose to keep the feedback.
+	private async confirmUnchanged<T>(
+		read: () => readonly T[],
+		describe: (item: T) => string,
+		ask: (items: readonly T[]) => Promise<boolean>,
+	): Promise<readonly T[] | null> {
 		const readPlan = async () => {
 			await this.registry.rereadSceneInventory();
-			const ids = new Set(candidates());
-			const passes = this.getSweepRegistryEntries().filter((entry) =>
-				ids.has(entry.batchId) && entry.status === "completed" && isBatchReadyToClean(entry, this.getBatchDecisionStats(entry.batchId)));
-			return {
-				batchIds: passes.map((entry) => entry.batchId),
-				sceneCount: countPassScenes(passes),
-				key: JSON.stringify(passes.map((entry) => [entry.batchId, ...[...entry.importedNotePaths].sort()].join("\n")).sort()),
-			};
+			const items = read();
+			return { items, key: JSON.stringify(items.map(describe).sort()) };
 		};
 		let plan = await readPlan();
 		for (;;) {
-			if (plan.batchIds.length === 0) {
-				this.refreshReviewPanel();
-				new Notice("No resolved passes are ready to clean.");
-				return [];
-			}
-			if (
-				!(await this.confirmReviewBlockRemoval(question(plan.batchIds.length, plan.sceneCount))) ||
-				!(await this.confirmClearingAnsweredPass(plan.batchIds))
-			) {
-				return [];
-			}
+			if (!(await ask(plan.items))) return null;
 			const current = await readPlan();
-			if (current.key === plan.key) return plan.batchIds;
+			if (current.key === plan.key) return current.items;
 			plan = current;
 		}
+	}
+
+	// Asks before cleaning finished passes, and returns the passes to clean, or none.
+	private async confirmPassCleanup(
+		candidates: () => readonly string[],
+		ask: (passes: readonly ReviewSweepRegistryEntry[]) => Promise<boolean>,
+		nothingReady: () => string = () => "No resolved passes are ready to clean.",
+	): Promise<string[]> {
+		const passes = await this.confirmUnchanged(
+			() => {
+				const ids = new Set(candidates());
+				return this.getSweepRegistryEntries().filter((entry) =>
+					ids.has(entry.batchId) && isBatchReadyToClean(entry, this.getBatchDecisionStats(entry.batchId)));
+			},
+			(entry) => [entry.batchId, ...[...entry.importedNotePaths].sort()].join("\n"),
+			async (ready) => {
+				if (ready.length === 0) {
+					this.refreshReviewPanel();
+					new Notice(nothingReady());
+					return false;
+				}
+				return (await ask(ready)) && (await this.confirmClearingAnsweredPass(ready.map((entry) => entry.batchId)));
+			},
+		);
+		return passes?.map((entry) => entry.batchId) ?? [];
+	}
+
+	// The same for clean-ups that work scene by scene. A pass that finishes or
+	// reopens counts as a change, because the warning about an editor's pass depends on it.
+	private async confirmSceneCleanup(
+		candidates: () => readonly SceneReviewRecord[],
+		ask: (scenes: readonly SceneReviewRecord[]) => Promise<boolean>,
+	): Promise<string[] | null> {
+		const scenes = await this.confirmUnchanged(
+			candidates,
+			(record) => [
+				record.notePath,
+				...record.batchIds.map((id) => `${id} ${this.getSweepRegistryEntry(id)?.status === "completed"}`).sort(),
+			].join("\n"),
+			async (records) => (await ask(records)) && (await this.confirmClearingNotes(records.map((record) => record.notePath))),
+		);
+		return scenes?.map((record) => record.notePath) ?? null;
 	}
 
 	// Remove the review blocks of every cleanable batch in one pass — one sync,
@@ -2357,7 +2382,7 @@ export default class EditorialistPlugin extends Plugin {
 	async cleanReadyBatches(): Promise<number> {
 		const batchIds = await this.confirmPassCleanup(
 			() => this.getCleanableBatchIds(),
-			(passCount) => `This removes the imported review blocks of ${passCount} resolved ${passCount === 1 ? "pass" : "passes"} from their scenes.`,
+			({ length }) => this.confirmReviewBlockRemoval(`This removes the imported review blocks of ${length} resolved ${length === 1 ? "pass" : "passes"} from their scenes.`),
 		);
 		if (batchIds.length === 0) {
 			return 0;
@@ -3987,8 +4012,20 @@ export default class EditorialistPlugin extends Plugin {
 		// like every other cleanup does. Settings' bulk cleanups already gate on
 		// confirmDestructiveAction; this single-scene path was the one destructive
 		// action in the product that fired straight off the click.
+		// Offered on a finished scene only, so it cleans only while the scene is finished.
 		const sceneName = notePath.split("/").pop()?.replace(/\.md$/i, "")?.trim() || notePath;
-		if (!(await this.confirmReviewBlockRemoval(`This removes the imported review blocks from “${sceneName}”.`)) || !(await this.confirmClearingNotes([notePath]))) {
+		const confirmed = await this.confirmSceneCleanup(
+			() => this.getSceneReviewRecords().filter((record) => record.notePath === notePath && record.status === "completed"),
+			async (scenes) => {
+				if (scenes.length === 0) {
+					this.refreshReviewPanel();
+					new Notice(`No completed ${this.getSweepUnitLabel(2, notePath)} were ready for cleanup.`);
+					return false;
+				}
+				return this.confirmReviewBlockRemoval(`This removes the imported review blocks from “${sceneName}”.`);
+			},
+		);
+		if (!confirmed) {
 			return;
 		}
 
@@ -4029,9 +4066,16 @@ export default class EditorialistPlugin extends Plugin {
 		);
 	}
 
-	// Null when the author chose to keep the feedback.
-	async cleanupSceneReviewNotes(notePaths: string[]): Promise<CleanupOutcome | null> {
-		if (!(await this.confirmClearingNotes(notePaths))) return null;
+	// `confirm` asks Settings' own question. Null when the author chose to keep the feedback.
+	private async cleanupSceneReviewNotes(candidates: () => readonly SceneReviewRecord[], confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
+		let asked = false;
+		const notePaths = await this.confirmSceneCleanup(candidates, async (scenes) => {
+			// Every scene dropped out after the first answer: nothing is left to ask about.
+			if (asked && scenes.length === 0) return true;
+			asked = true;
+			return confirm();
+		});
+		if (!notePaths) return null;
 		let removedCount = 0;
 		let skippedUnfencedCount = 0;
 		for (const notePath of notePaths) {
@@ -4066,18 +4110,13 @@ export default class EditorialistPlugin extends Plugin {
 		return { removedCount, skippedUnfencedCount };
 	}
 
-	async cleanupCompletedSceneReviewNotes(activeBookOnly = false): Promise<CleanupOutcome | null> {
-		const notePaths = this.getSceneReviewRecords({ activeBookOnly })
-			.filter((record) => record.status === "completed")
-			.map((record) => record.notePath);
-		return this.cleanupSceneReviewNotes(notePaths);
+	async cleanupCompletedSceneReviewNotes(activeBookOnly: boolean, confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
+		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly }).filter((record) => record.status === "completed"), confirm);
 	}
 
-	async cleanupAllSceneReviewNotes(activeBookOnly = false): Promise<CleanupOutcome | null> {
-		const notePaths = this.getSceneReviewRecords({ activeBookOnly })
-			.filter((record) => record.batchCount > 0)
-			.map((record) => record.notePath);
-		return this.cleanupSceneReviewNotes(notePaths);
+	// Clears every tracked scene, finished or not, as its question says.
+	async cleanupAllSceneReviewNotes(activeBookOnly: boolean, confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
+		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly }).filter((record) => record.batchCount > 0), confirm);
 	}
 
 	// A contributor's imported passes, newest first, labelled for choosing one.
@@ -4250,11 +4289,12 @@ export default class EditorialistPlugin extends Plugin {
 		if (batchIds.length === 0) {
 			return;
 		}
-		const confirmed = await this.confirmPassCleanup(() => batchIds, (passCount, sceneCount) => {
+		const confirmed = await this.confirmPassCleanup(() => batchIds, (passes) => {
+			const sceneCount = countPassScenes(passes);
 			const scenes = `${sceneCount} ${sceneCount === 1 ? "scene" : "scenes"}`;
-			return passCount === 1
+			return this.confirmReviewBlockRemoval(passes.length === 1
 				? `This removes this pass's imported review blocks from ${scenes}.`
-				: `This removes the imported review blocks of ${passCount} passes from ${scenes}.`;
+				: `This removes the imported review blocks of ${passes.length} passes from ${scenes}.`);
 		});
 		if (confirmed.length === 0) {
 			return;

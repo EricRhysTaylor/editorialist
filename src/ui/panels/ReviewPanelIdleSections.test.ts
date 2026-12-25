@@ -186,27 +186,26 @@ describe("isBatchReadyToClean", () => {
 	it("is ready when every suggestion is decided and none deferred", () => {
 		// The reported case: 8 suggestions, 7 accepted + 1 rejected.
 		expect(
-			isBatchReadyToClean({ status: "in_progress", totalSuggestions: 8 }, stats({ accepted: 7, rejected: 1 })),
+			isBatchReadyToClean({ status: "completed", totalSuggestions: 8 }, stats({ accepted: 7, rejected: 1 })),
 		).toBe(true);
 	});
 
-	it("is ready even while entry.status is still in_progress (other batch on the scene)", () => {
-		// entry.status is scene-aggregated, so it can lag; the decision math wins.
+	it.each(["in_progress", "ended_early"])("is not ready while the latest reading says %s, even when the counts look complete", (status) => {
 		expect(
-			isBatchReadyToClean({ status: "in_progress", totalSuggestions: 2 }, stats({ accepted: 1, rewritten: 1 })),
-		).toBe(true);
+			isBatchReadyToClean({ status, totalSuggestions: 2 }, stats({ accepted: 1, rewritten: 1 })),
+		).toBe(false);
 	});
 
 	it("is not ready when some suggestions are still undecided", () => {
 		// 37 suggestions, only 8 decided.
 		expect(
-			isBatchReadyToClean({ status: "in_progress", totalSuggestions: 37 }, stats({ accepted: 7, rejected: 1 })),
+			isBatchReadyToClean({ status: "completed", totalSuggestions: 37 }, stats({ accepted: 7, rejected: 1 })),
 		).toBe(false);
 	});
 
 	it("is not ready when any suggestion is deferred", () => {
 		expect(
-			isBatchReadyToClean({ status: "in_progress", totalSuggestions: 3 }, stats({ accepted: 2, deferred: 1 })),
+			isBatchReadyToClean({ status: "completed", totalSuggestions: 3 }, stats({ accepted: 2, deferred: 1 })),
 		).toBe(false);
 	});
 
