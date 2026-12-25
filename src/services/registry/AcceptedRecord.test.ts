@@ -9,6 +9,7 @@ import { ReviewStateMachine } from "../../core/review/ReviewStateMachine";
 import type { ReviewStateMachineHost } from "../../core/review/ReviewStateMachineHost";
 import { createReviewBlock } from "../../core/ReviewBlockFormat";
 import { ReviewEngine } from "../../core/ReviewEngine";
+import { sameEdit } from "../../core/StudioReview";
 import { SuggestionParser } from "../../core/SuggestionParser";
 import type { ReviewSession } from "../../models/ReviewSuggestion";
 import { ReviewBatchProcessor, type ReviewBatchProcessorHost } from "../../orchestrators/ReviewBatchProcessor";
@@ -754,6 +755,27 @@ describe("an accepted suggestion after a restart", () => {
 		const { note, run } = await acceptFirst(prose, entry);
 		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
 		expect([target?.startOffset, target?.endOffset]).toEqual([at, at + wording.length]);
+	});
+
+	const PAUSE = "(A pause.)";
+	const SIGHS = "(She sighs.) He sits.";
+	const STUDIO_ID = "5b0f7a52-3a0e-4d6e-9a55-0f8a0d1c2b3e";
+	it.each([
+		["in a pass", `Original: ${PAUSE}\nRevised: ${SIGHS}`],
+		["sent from Writing Studio", `StudioId: ${STUDIO_ID}\nOriginal: ${JSON.stringify(PAUSE)}\nRevised: ${JSON.stringify(SIGHS)}`],
+	])("keeps all of a replacement that opens with words in brackets, %s", async (_name, fields) => {
+		const { note, run } = await acceptFirst(`The rain fell.\n\n${PAUSE}\n\nShe left.`, `=== EDIT ===\n${fields}`);
+		expect(note.text.startsWith(`The rain fell.\n\n${SIGHS}\n\nShe left.`)).toBe(true);
+		run.rebuild();
+		for (const each of [run, start(note, run.save())]) {
+			const suggestion = each.first();
+			expect(suggestion.status).toBe("accepted");
+			expect(suggestion.operation === "edit" && suggestion.payload).toEqual({ original: PAUSE, revised: SIGHS });
+			// Writing Studio opens its edit by these same words.
+			expect(sameEdit(suggestion, { id: STUDIO_ID, kind: "edit", sceneId: "", path: PATH, quote: PAUSE, note: "", replacement: SIGHS, tags: [] })).toBe(true);
+			const target = getSuggestionPrimaryTarget(suggestion);
+			expect(note.text.slice(target?.startOffset, target?.endOffset)).toBe(SIGHS);
+		}
 	});
 
 	it.each([

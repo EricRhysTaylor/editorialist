@@ -15,9 +15,15 @@ export function isAnchorMarker(original: string): boolean {
 	return ANCHOR_MARKER.test(original);
 }
 
-/** The text an anchor directive adds, without the directive itself. */
+/**
+ * The text an anchor directive adds, without the directive itself. Null when the
+ * revised text opens with other words in brackets: those are the author's prose.
+ */
 export function anchorEditBody(original: string, revised: string): string | null {
-	return isAnchorMarker(original) ? revised.match(REVISED_DIRECTIVE)?.[2]?.trim() || null : null;
+	const [, directive = "", body = ""] = (isAnchorMarker(original) && revised.match(REVISED_DIRECTIVE)) || [];
+	const placing = directive.trim().toLowerCase();
+	const isDirective = placing === "append" || placing === "prepend" || INSERT_AFTER.test(placing) || INSERT_BEFORE.test(placing);
+	return isDirective ? body.trim() || null : null;
 }
 
 export function rewriteAnchorEdit(
