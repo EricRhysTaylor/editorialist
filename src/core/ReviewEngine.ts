@@ -64,7 +64,7 @@ export class ReviewEngine {
 			const startOffset = prose.indexOf(wording, Math.max(0, at - wording.length));
 			if (startOffset === -1) return suggestion;
 			const target = { ...found, startOffset, endOffset: startOffset + wording.length };
-			return { ...suggestion, location: location.primary ? { ...location, primary: target } : { ...location, target } } as ReviewSuggestion;
+			return { ...suggestion, location: location.primary ? { ...location, primary: target } : { ...location, target } };
 		});
 	}
 
