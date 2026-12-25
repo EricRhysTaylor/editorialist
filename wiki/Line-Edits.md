@@ -66,7 +66,8 @@ Starting a workflow card (or importing feedback) begins a **guided review**. The
 
 | Type | How it helps during a pass |
 |---|---|
-| **Edit** | Compare the original passage with a proposed replacement. |
+| **Replace** | Compare the original passage with a proposed replacement. |
+| **Insert** | Add text at the start, at the end or beside a named passage. Check the destination before applying. |
 | **Move** | Send a passage to a specific before / after destination. |
 | **Cut** | Remove a passage, optionally backing it up to the scene's cut file first. |
 | **Condense** | Tighten an overlong beat into a shorter version. |
@@ -109,7 +110,7 @@ Each highlighted suggestion gets an inline toolbar in the editor:
 |---|---|---|
 | **Previous** | Click | Select the previous suggestion in the session |
 | **Next** | Click | Select the next suggestion in the session |
-| **Apply** (Edit / Cut / Condense / Expand / Move) | Click | Apply this suggestion to the prose |
+| **Apply** (Replace / Insert / Cut / Condense / Expand / Move) | Click | Apply this suggestion to the prose |
 | **Apply and advance** | Shift + click | Apply, then jump to the next suggestion |
 | **Apply to all** | Shift + Cmd + click | Stage every eligible suggestion in this scene and show a Cancel/Confirm bar — see [Apply to all](#apply-to-all) below |
 | **Defer** | Click | Skip for now; the pass can finish later |

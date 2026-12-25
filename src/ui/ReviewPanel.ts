@@ -79,8 +79,12 @@ import {
 export function lineEditOperationLabel(suggestion: ReviewSuggestion): string {
 	const op = suggestion.operation;
 	if (op !== "edit") return op.charAt(0).toUpperCase() + op.slice(1);
-	const [original, revised] = suggestion.parsedParts ?? [];
-	return original && revised && anchorEditBody(original, revised) ? "Insert" : "Replace";
+	// An unresolved anchor still has its directive in the original payload.
+	// Parenthetical prose alone is not an insertion instruction.
+	const [original, revised] = suggestion.parsedParts ?? [suggestion.payload.original, suggestion.payload.revised];
+	const directive = revised?.match(/^\s*\(([^)]+)\)/)?.[1]?.trim();
+	const insertion = directive && /^(?:append|prepend|insert\s+(?:after|before)\s+.+)$/i.test(directive);
+	return insertion && original && revised && anchorEditBody(original, revised) ? "Insert" : "Replace";
 }
 
 export const REVIEW_PANEL_VIEW_TYPE = "editorialist-review-panel";
@@ -1757,8 +1761,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			});
 			const preview = this.getCollapsedPreview(suggestion);
 			setAccessibleLabel(row, `${operation}, ${status}. ${preview}`);
-			const manual = suggestion.executionMode === "advisory" && suggestion.status === "pending";
-			setIcon(row.createSpan({ cls: "editorialist-suggestion__label-icon" }), manual ? "pencil" : this.getOperationIcon(suggestion));
+			setIcon(row.createSpan({ cls: "editorialist-suggestion__label-icon" }), this.getOperationIcon(suggestion));
 			row.createSpan({ cls: "editorialist-suggestion__status", text: status === "Pending" ? operation : status });
 			row.createSpan({ cls: "editorialist-suggestion__summary-preview", text: preview });
 			this.bindImmediateAction(row, select);
@@ -2487,6 +2490,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 	}
 
 	private getOperationIcon(suggestion: ReviewSuggestion): string {
+		if (suggestion.executionMode === "advisory" && suggestion.status === "pending") return "pencil";
 		switch (suggestion.operation) {
 			case "edit":
 				return "file-pen-line";

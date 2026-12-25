@@ -160,6 +160,7 @@ describe("individual line edits", () => {
 			payload: { target: "Darcy nodded." }, why: "Give him a moment.",
 			location: { target: { text: "Darcy nodded.", matchType: "exact", startOffset: 0, endOffset: 13 } },
 		});
+		expect(root.querySelector(".editorialist-suggestion__label-icon")?.getAttribute("data-icon")).toBe("pencil");
 		expect(root.querySelectorAll(".editorialist-suggestion__prose")).toHaveLength(1);
 		expect(root.querySelector(".editorialist-suggestion__passage-action")).toBeNull();
 		expect(root.textContent).toContain("Give him a moment.");
@@ -213,6 +214,21 @@ describe("individual line edits", () => {
 		edit.parsedParts = ["(end)", "(append) He left."];
 		const { root } = await render(edit);
 		expect(root.querySelector(".editorialist-suggestion__meta strong")?.textContent).toBe("Insert");
+	});
+
+	it.each([
+		["(insert after missing phrase) She left.", "Insert"],
+		["(insert before missing phrase) She left.", "Insert"],
+		["(prepend) She left.", "Insert"],
+		["(append) She left.", "Insert"],
+		["(insert before) She left.", "Replace"],
+		["(Later that afternoon) She left.", "Replace"],
+	])("labels unresolved instructions without guessing from parentheses – %s", async (revised, label) => {
+		const edit = copyEdit("s1", 0, "(the lane)", revised);
+		edit.location.primary = { text: "(the lane)", matchType: "none", reason: "Text not found in the manuscript." };
+		const { root } = await render(edit);
+		expect(root.querySelector(".editorialist-suggestion__meta strong")?.textContent).toBe(label);
+		expect(root.textContent).not.toContain("Use Apply");
 	});
 
 	it("explains a failed check when the quotation is present", async () => {
