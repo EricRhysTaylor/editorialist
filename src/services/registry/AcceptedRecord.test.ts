@@ -17,7 +17,7 @@ import { ReviewRegistryService } from "../ReviewRegistryService";
 
 const PATH = "Scene.md";
 
-const block = (entry: string) => createReviewBlock(`Reviewer: QA Editor\nBatchId: b1\nImportedBy: Editorialist\n${entry}`);
+const block = (entry: string, batchId = "b1") => createReviewBlock(`Reviewer: QA Editor\nBatchId: ${batchId}\nImportedBy: Editorialist\n${entry}`);
 
 // One run of the plugin over a note, started from the saved data of the last.
 function start(note: { text: string }, saved?: unknown) {
@@ -266,5 +266,89 @@ describe("an accepted suggestion after a restart", () => {
 	it("is not assumed for a suggestion the author never accepted", () => {
 		const note = { text: `She smiled. The rain fell. She smiled.\n\n${block(EDIT)}` };
 		expect(start(note).first().status).not.toBe("accepted");
+	});
+
+	describe("belongs to its own pass and its own entry", () => {
+		const statuses = (run: ReturnType<typeof start>) => run.all().map((item) => item.status);
+
+		it.each([["with the first block still there", true], ["once the first block is gone", false]])("does not mark the same edit in a later pass, %s", async (_name, keepFirst) => {
+			const { note, run } = await acceptFirst("She grinned widely. The rain fell.", EDIT);
+			const first = block(EDIT);
+			note.text = note.text.replace(first, `${keepFirst ? `${first}\n\n` : ""}${block(EDIT, "b2")}`).replace("The rain fell.", "The rain fell. Later, at dusk, she sat by the fire and then: She grinned widely.");
+			const next = start(note, run.save());
+			expect(next.all().at(-1)!.status).toBe("pending");
+			await next.sync();
+			run.rebuild();
+			expect(run.all().at(-1)!.status).toBe("pending");
+			if (keepFirst) expect(start(note, next.save()).first().status).toBe("accepted");
+			await next.machine.applySuggestionById(next.all().at(-1)!.id);
+			await next.service.persistReviewDecision(PATH, next.all().at(-1)!, "accepted");
+			expect(new Set(statuses(start(note, next.save())))).toEqual(new Set(["accepted"]));
+		});
+
+		it.each([["one block", `${EDIT}\n\n${EDIT}`, ""], ["two passes", EDIT, block(EDIT, "b2")]])("survives an open entry with the same words in %s", async (_name, entry, more) => {
+			const note = { text: `She smiled. The rain fell. She grinned widely.\n\n${block(entry)}\n\n${more}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			await run.sync();
+			const next = start(note, run.save());
+			expect(statuses(next)).toEqual(["accepted", "unresolved"]);
+			await next.sync();
+			expect(statuses(start(note, next.save()))).toEqual(["accepted", "unresolved"]);
+		});
+
+		it("is kept apart when the second of two equal entries is the accepted one", async () => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${block(`${EDIT}\n\n${EDIT}`)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.all()[1]!.id);
+			write(note, (prose) => `${prose} He sat and waited a long while by the cold door. She grinned widely.`);
+			expect(statuses(start(note, run.save()))).toEqual(["pending", "accepted"]);
+		});
+
+		it("outlasts another pass's decision and undo", async () => {
+			const { note, run } = await acceptFirst("She smiled. The rain fell. She grinned widely.", EDIT);
+			note.text += `\n\n${block(EDIT, "b2")}`;
+			const next = start(note, run.save());
+			await next.service.persistReviewDecision(PATH, next.all()[1]!, "rejected");
+			expect(statuses(start(note, next.save()))).toEqual(["accepted", "rejected"]);
+			await next.service.clearPersistedReviewDecision(PATH, next.all()[1]!);
+			expect(start(note, next.save()).first().status).toBe("accepted");
+		});
+
+		// Saved before an acceptance named its pass and entry in its key.
+		const older = (run: ReturnType<typeof start>, sessionId?: string) => {
+			const data = run.save() as { reviewDecisionIndex: Record<string, { key: string; sessionId?: string }> };
+			const [record] = Object.values(data.reviewDecisionIndex);
+			const key = record!.key.replace(/::accepted::b1::0$/, "");
+			data.reviewDecisionIndex = { [key]: { ...record!, key, sessionId } };
+			return data;
+		};
+
+		it("matches an older acceptance to its pass by its session", async () => {
+			const { note, run } = await acceptFirst("She smiled. The rain fell. She grinned widely.", EDIT);
+			note.text += `\n\n${block(EDIT, "b2")}`;
+			const next = start(note, older(run, "b1"));
+			expect(statuses(next)).toEqual(["accepted", "unresolved"]);
+			await next.sync();
+			await next.service.persistReviewDecision(PATH, next.all()[1]!, "rejected");
+			expect(statuses(start(note, next.save()))).toEqual(["accepted", "rejected"]);
+		});
+
+		it("takes an older acceptance without a session as before", async () => {
+			const { note, run } = await acceptFirst("She smiled. The rain fell. She grinned widely.", EDIT);
+			note.text += `\n\n${block(EDIT, "b2")}`;
+			expect(statuses(start(note, older(run)))).toEqual(["accepted", "accepted"]);
+		});
+	});
+
+	it.each([
+		["added at the end", "The door closed.\n\nThe rain fell.\n\nShe left.", added("append"), "She left.\n\nThe door closed."],
+		["added after the same words", "The rain fell.\n\nThe door closed.", added("append"), "The door closed.\n\nThe door closed."],
+		["put in place of others", "She smiled. The rain fell. She grinned widely.", EDIT, "The rain fell. She smiled."],
+	])("points at its own wording when the same words stand earlier: %s", async (_name, prose, entry, end) => {
+		const { note, run } = await acceptFirst(prose, entry);
+		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
+		expect(target?.endOffset).toBe(note.text.indexOf(end) + end.length);
+		expect(note.text.slice(target?.startOffset, target?.endOffset)).toBe(end.split(/\n\n|(?<=\.) /).at(-1));
 	});
 });

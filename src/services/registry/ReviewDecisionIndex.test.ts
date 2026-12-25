@@ -152,7 +152,8 @@ describe("ReviewDecisionIndex.persist", () => {
 		};
 		expect(i.persist(index, "n.md", sug, "accepted")).toBe(true);
 		expect(index[allKeys[1]!]).toBeUndefined();
-		expect(index[allKeys[0]!]).toMatchObject({ status: "accepted", updatedAt: FIXED_NOW });
+		expect(Object.values(index)).toEqual([expect.objectContaining({ status: "accepted", updatedAt: FIXED_NOW })]);
+		expect(i.getRecord(index, "n.md", sug)?.status).toBe("accepted");
 	});
 });
 

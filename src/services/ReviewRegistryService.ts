@@ -147,7 +147,7 @@ export class ReviewRegistryService {
 		this.reviewEngine.savedAcceptance = (notePath, noteText, suggestion) => {
 			const record = this.decisionIndex.getRecord(this.reviewDecisionIndex, notePath, suggestion);
 			if (record?.status !== "accepted") return null;
-			return record.applied && isChangeUndone(noteText, record.applied) ? "pending" : "accepted";
+			return { status: record.applied && isChangeUndone(noteText, record.applied) ? "pending" : "accepted", change: record.applied };
 		};
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
@@ -806,12 +806,18 @@ export class ReviewRegistryService {
 			{ sessionId: options?.sessionId, sessionStartedAt: options?.sessionStartedAt },
 		);
 
-		// An accepted suggestion that is open again had its old text put back in
-		// the note. Its acceptance ends there, so a later rewrite by hand does not
+		// An accepted suggestion whose old text was put back in the note is open
+		// again. Its acceptance ends there, so a later rewrite by hand does not
 		// bring it back.
 		let acceptanceEnded = false;
-		for (const suggestion of session.suggestions) {
-			if ((suggestion.status === "pending" || suggestion.status === "unresolved") && this.decisionIndex.getRecord(this.reviewDecisionIndex, session.notePath, suggestion)?.status === "accepted") {
+		const undone = session.suggestions.filter((suggestion) => suggestion.status === "pending" || suggestion.status === "unresolved")
+			.map((suggestion) => ({ suggestion, record: this.decisionIndex.getRecord(this.reviewDecisionIndex, session.notePath, suggestion) }))
+			.filter(({ record }) => record?.status === "accepted" && record.applied);
+		if (undone.length > 0) {
+			const file = this.app.vault.getAbstractFileByPath(session.notePath);
+			const noteText = this.openNoteTextResolver(session.notePath) ?? (file instanceof TFile ? await this.app.vault.cachedRead(file) : null);
+			for (const { suggestion, record } of undone) {
+				if (noteText === null || !record?.applied || !isChangeUndone(noteText, record.applied)) continue;
 				acceptanceEnded = this.decisionIndex.clear(this.reviewDecisionIndex, session.notePath, suggestion) || acceptanceEnded;
 			}
 		}
