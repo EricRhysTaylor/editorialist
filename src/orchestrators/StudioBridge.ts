@@ -1,3 +1,4 @@
+import { feedbackAgenda } from "../core/StudioFeedback";
 import { findDirective, isDirective, sameEdit, studioAgenda, studioBatch, verifyStudioBatch, type StudioBridge, type StudioItem } from "../core/StudioReview";
 import { IncompleteRollbackError } from "../core/ImportEngine";
 import type { Editorialism } from "../models/Editorialism";
@@ -15,7 +16,7 @@ export interface StudioHost {
 	/** Import a batch. `onWritten` runs once its review blocks are in the scenes. */
 	importBatch(batch: ReviewImportBatch, onWritten: () => void): Promise<boolean>;
 	save(agenda: ReturnType<typeof studioAgenda>): Promise<{ filePath: string; cancelled?: boolean }>;
-	attribute(author: string): Promise<void>;
+	attribute(author: string, role?: "ai-editor"): Promise<void>;
 	redraw(): void;
 	load(path: string): Promise<Editorialism | null>;
 	candidates(): string[];
@@ -59,6 +60,33 @@ function sceneReader(host: StudioHost) {
 
 export function createStudioBridge(host: StudioHost): StudioBridge {
 	return {
+		importFeedback: async feedback => {
+			await host.refresh();
+			const scope = host.scope();
+			const valid = () => scope.sourceFolder && scope.sourceFolder.replace(/\/$/, "") === feedback.folder.replace(/\/$/, "")
+				&& host.scope().sourceFolder === scope.sourceFolder;
+			if (!valid() || !scope.label) throw new Error("Select the same book in Studio and Editorialist.");
+			const paths = host.paths();
+			const items = feedback.items;
+			if (!items.length || new Set(items.map(item => item.id)).size !== items.length || items.some(item =>
+				!paths.has(item.path) || !/^scn_[a-f0-9]{8,10}$/.test(item.sceneId) || host.sceneId(item.path) !== item.sceneId)) {
+				throw new Error("The scenes changed. Check the selected feedback in Studio.");
+			}
+			const agenda = feedbackAgenda(feedback, scope.label);
+			// A retried save must not create a second copy of a paid result.
+			const previous = await agendas(host, items);
+			if (previous.size) {
+				const path = previous.get(items[0]!.id)?.filePath;
+				if (!path || items.some(item => previous.get(item.id)?.filePath !== path)) throw new Error("Some feedback has already been saved. Check your Editorialisms.");
+				return { type: "file", key: path };
+			}
+			if (!valid() || items.some(item => host.sceneId(item.path) !== item.sceneId)) throw new Error("Check the active book and scenes before importing.");
+			const saved = await host.save(agenda);
+			if (saved.cancelled) throw new Error("An Editorialism already exists with that name. Nothing was replaced.");
+			await host.attribute(feedback.reviewer, "ai-editor");
+			host.redraw();
+			return { type: "file", key: saved.filePath };
+		},
 		importWord: async (folder, file) => {
 			await host.refresh();
 			if (!folder || host.scope().sourceFolder?.replace(/\/$/, "") !== folder.replace(/\/$/, "")) {

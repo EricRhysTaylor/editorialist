@@ -1479,8 +1479,8 @@ export default class EditorialistPlugin extends Plugin {
 		},
 		importBatch: (batch, onWritten) => this.batchProcessor.importReviewBatch(batch, false, undefined, onWritten),
 		save: agenda => this.editorialismService.saveEditorialismFile(agenda, async () => false),
-		attribute: async author => {
-			this.reviewerDirectory.resolveContributor({ rawName: author, rawType: "author" });
+		attribute: async (author, role) => {
+			this.reviewerDirectory.resolveContributor({ rawName: author, rawType: role ?? "author" });
 			await this.persistContributorProfilesIfNeeded();
 		},
 		redraw: () => this.refreshReviewPanel(),
