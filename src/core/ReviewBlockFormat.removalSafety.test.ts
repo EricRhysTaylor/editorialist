@@ -140,6 +140,37 @@ describe("removal safety — no prose outside a block is ever deleted", () => {
 		expect(result.text).toContain("Prose that must survive.");
 	});
 
+	// The block ends at its own closing fence, however far the author nudged it
+	// in. Reading on to the next unindented fence took the scene's own paragraphs,
+	// and the opening of a fenced letter, as feedback.
+	describe.each([["one space", " "], ["three spaces", "   "], ["a tab", "\t"], ["four spaces", "    "]])("a closing fence indented by %s", (_name, indent) => {
+		const closed = (body: string[], fence = "```") => [`${fence}editorialist-review`, ...STAMP, ...body, `${indent}${fence}`];
+		const REST = ["", "Another paragraph of the scene.", "", "```", "Dear June,", "Come home.", "```", "", "The last sentence.", ""];
+
+		it.each([
+			["an edit with a Why", ["=== EDIT ===", "Original: hello", "Revised: goodbye", "Why: Tighter."]],
+			["a memo", ["=== MEMO ===", "Notes: the pacing sags here."]],
+			["a longer fence", ["=== EDIT ===", "Original: hello", "Revised: goodbye", "Why: Tighter."]],
+		])("ends the block there: %s", (name, body) => {
+			const block = closed(body, name === "a longer fence" ? "````" : "```");
+			const note = ["The accepted sentence.", "", ...block, ...REST].join("\n");
+			const [found, ...others] = extractReviewBlocks(note);
+			expect(others).toEqual([]);
+			expect(note.slice(found!.startOffset, found!.endOffset)).toBe(`\n${block.join("\n")}`);
+			const result = removeImportedReviewBlocks(note, "b1");
+			expect(result.removedCount).toBe(1);
+			expect(result.skippedUnfencedCount).toBe(0);
+			expect(result.text).toBe(["The accepted sentence.", ...REST].join("\n"));
+			expectOnlyBlocksRemoved(note, "b1");
+		});
+
+		it("keeps a second block of the same pass apart", () => {
+			const note = ["Prose A.", "", ...closed(["=== EDIT ===", "Original: hello", "Why: One."]), "", "Prose B.", "", SIMPLE_BLOCK, "", "Prose C.", ""].join("\n");
+			expect(extractReviewBlocks(note)).toHaveLength(2);
+			expect(removeImportedReviewBlocks(note, "b1").text).toBe("Prose A.\n\nProse B.\n\nProse C.\n");
+		});
+	});
+
 	it("does not shift the cut when the note starts with blank lines", () => {
 		const note = `\n\n\n# Chapter\n\nPrecious prose paragraph.\n\n${SIMPLE_BLOCK}\n\nClosing prose.\n`;
 		const result = removeImportedReviewBlocks(note, "b1");

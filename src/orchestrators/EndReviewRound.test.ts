@@ -97,6 +97,18 @@ describe("endReviewRound", () => {
 		expect(notes.get("Book/A.md")).toBe(originals.get("Book/A.md"));
 		expect(notes.get("Book/B.md")).toBe("Concurrent edit");
 	});
+	// A closing fence the author nudged in still ends the block in Markdown. The
+	// scene's own paragraphs and fenced letter after it are not feedback.
+	it.each([[" "], ["   "], ["\t"], ["    "]])("keeps the manuscript after a block whose closing fence is indented by %j", async indent => {
+		for (const open of [false, true]) {
+			const { host, notes } = fixture(open);
+			const feedback = createReviewBlock("BatchId: old\nImportedBy: Editorialist\n\n=== EDIT ===\nOriginal: Before\nRevised: After\nWhy: Tighter.").replace(/```$/, `${indent}\`\`\``);
+			const rest = "Another paragraph of the scene.\n\n```\nDear June,\nCome home.\n```\n\nThe last sentence.\n";
+			notes.set("Book/B.md", `The accepted sentence.\n\n${feedback}\n\n${rest}`);
+			await endReviewRound(host, ["old"], "Book");
+			expect(notes.get("Book/B.md")).toBe(`The accepted sentence.\n\n${rest}`);
+		}
+	});
 	it("refuses a changed active book", async () => {
 		const { host, process } = fixture(); host.getScopeFolder = () => "Other";
 		await expect(endReviewRound(host, ["old"], "Book")).rejects.toThrow("active book changed");
