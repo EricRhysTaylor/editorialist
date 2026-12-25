@@ -30,7 +30,7 @@ function makeHost(overrides: Partial<ReviewBatchProcessorHost> = {}) {
 		refreshReviewPanel: () => calls.push("refreshPanel"),
 		findDuplicateSweep: () => null,
 		recordImportedBatch: async () => { calls.push("recordImportedBatch"); },
-		saveRawAcceptances: async () => undefined,
+		saveRawAcceptances: () => ({ saved: Promise.resolve(), undo: () => undefined }),
 		getSweepRegistryEntry: () => null,
 		updateSweepRegistry: async () => { calls.push("updateSweepRegistry"); },
 		syncSceneInventory: async () => { calls.push("syncSceneInventory"); },

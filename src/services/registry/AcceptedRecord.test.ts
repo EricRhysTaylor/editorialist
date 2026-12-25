@@ -32,7 +32,7 @@ function start(note: { text: string }, saved?: unknown) {
 			configDir: ".obsidian",
 			adapter: { exists: async () => false, read: async () => "" },
 			getMarkdownFiles: () => [file],
-			getAbstractFileByPath: (path: string) => path === PATH ? file : null,
+			getAbstractFileByPath: (path: string) => path === file.path ? file : null,
 			cachedRead: async () => note.text,
 		},
 		metadataCache: { getFileCache: () => ({ frontmatter: {} }) },
@@ -41,10 +41,11 @@ function start(note: { text: string }, saved?: unknown) {
 	const saves: unknown[] = [];
 	const directory = new ContributorDirectory();
 	const engine = new ReviewEngine(new SuggestionParser(directory), new MatchEngine());
-	const service = new ReviewRegistryService(app, engine, directory, async () => { saves.push(JSON.parse(JSON.stringify(service.buildPluginData([])))); }, () => note.text);
+	let failing = false;
+	const service = new ReviewRegistryService(app, engine, directory, async () => { if (failing) throw new Error("disk full"); saves.push(JSON.parse(JSON.stringify(service.buildPluginData([])))); }, () => note.text);
 	if (saved) service.load(saved as Parameters<typeof service.load>[0]);
 	const store = new ReviewStore();
-	const read = (previous: ReviewSession | null = null) => service.applyPersistedReviewState(engine.buildSession(PATH, note.text, previous));
+	const read = (previous: ReviewSession | null = null) => service.applyPersistedReviewState(engine.buildSession(file.path, note.text, previous));
 	store.setSession(read(), null);
 	const editor = {
 		offsetToPos: (offset: number) => offset,
@@ -55,7 +56,7 @@ function start(note: { text: string }, saved?: unknown) {
 	const host = {
 		store,
 		registry: service,
-		getReviewNoteContext: () => ({ filePath: PATH, text: note.text, view: { editor } }),
+		getReviewNoteContext: () => ({ filePath: file.path, text: note.text, view: { editor } }),
 		getSuggestionById: (id: string) => store.getSession()?.suggestions.find((item) => item.id === id) ?? null,
 		canAcceptSuggestion: () => true,
 		getCurrentSessionTrackingContext: () => ({ sessionId: "b1", sessionStartedAt: 1 }),
@@ -73,6 +74,11 @@ function start(note: { text: string }, saved?: unknown) {
 		rebuild: () => store.setSession(read(store.getSession()), null),
 		all: () => store.getSession()!.suggestions,
 		first: () => store.getSession()!.suggestions[0]!,
+		path: () => file.path,
+		rename: async (path: string) => { const old = file.path; file.path = path; await service.renameNotePath(old, path); store.renameNotePath(old, path); },
+		/** Another note was opened, and this one again. */
+		reopen: () => store.setSession(read(), null),
+		failSaves: (fail: boolean) => { failing = fail; },
 		sync: () => service.syncReviewerSignalsForSession(store.getSession()),
 		save: () => JSON.parse(JSON.stringify(service.buildPluginData([]))) as unknown,
 	};
@@ -114,7 +120,7 @@ async function expectAccepted(note: { text: string }, saved: unknown): Promise<u
 // A review block an AI wrote into the note: it has no batch until it is formalized.
 const raw = (entry: string) => createReviewBlock(`Reviewer: QA Editor\n${entry}`);
 
-async function formalize(note: { text: string }, run: ReturnType<typeof start>): Promise<void> {
+async function formalize(note: { text: string }, run: ReturnType<typeof start>, record: () => Promise<void> = async () => undefined): Promise<void> {
 	const importEngine = {
 		inspectBatch: async () => ({ batchId: "b7", createdAt: 1, summary: { totalSuggestions: 1 }, results: [], groups: [] }),
 	};
@@ -123,15 +129,17 @@ async function formalize(note: { text: string }, run: ReturnType<typeof start>):
 		// The panel is rebuilt as the note changes.
 		setValue: (text: string) => { note.text = text; run.rebuild(); },
 	};
+	const context = () => ({ filePath: run.path(), text: note.text, view: { file: { path: run.path(), basename: "Scene" }, editor } });
 	await new ReviewBatchProcessor({
-		getActiveNoteContext: () => ({ filePath: PATH, text: note.text, view: { file: { path: PATH, basename: "Scene" }, editor } }),
+		app: { vault: { getAbstractFileByPath: () => null } },
+		getActiveNoteContext: context,
+		getNoteContextByPath: context,
 		getImportEngine: () => importEngine,
 		persistContributorProfilesIfNeeded: async () => undefined,
 		findDuplicateSweep: () => null,
-		recordImportedBatch: async () => undefined,
+		recordImportedBatch: record,
 		saveRawAcceptances: (...args: Parameters<typeof run.service.saveRawAcceptances>) => run.service.saveRawAcceptances(...args),
 	} as unknown as ReviewBatchProcessorHost).formalizeAuthoredReviewBlockInActiveNote(false);
-	expect(note.text).toContain("BatchId: b7");
 }
 
 // What 3.8.1 does, checked by running this same table on it: entries with the
@@ -499,6 +507,80 @@ describe("an accepted suggestion after a restart", () => {
 			await formalize(note, run);
 			expect(run.first().status).toBe("pending");
 			expect(decisions(run)).toEqual([]);
+		});
+
+		it("keeps every other decision of the block when it is formalized", async () => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${raw(`${EDIT}\n\n${EDIT}`)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			await run.service.persistReviewDecision(PATH, run.all()[1]!, "rejected");
+			run.rebuild();
+			expect(statuses(run)).toEqual(["accepted", "rejected"]);
+			await formalize(note, run);
+			for (const each of [run, start(note, run.save())]) expect(statuses(each)).toEqual(["accepted", "rejected"]);
+		});
+
+		it.each([
+			["the note is renamed", (run: ReturnType<typeof start>) => run.rename("Opening.md")],
+			["its folder is renamed", async (run: ReturnType<typeof start>) => { run.service.moveRawAcceptances("Book", "Novel"); await run.rename("Novel/Scene.md"); }],
+		])("follows when %s", async (_name, move) => {
+			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append"))}` };
+			const run = start(note);
+			await run.rename("Book/Scene.md");
+			run.reopen();
+			await run.machine.applySuggestionById(run.first().id);
+			await move(run);
+			run.reopen();
+			expect(statuses(run)).toEqual(["accepted"]);
+			await formalize(note, run);
+			expect(statuses(run)).toEqual(["accepted"]);
+			expect(Object.values(run.service.buildPluginData([]).reviewDecisionIndex)).toHaveLength(1);
+		});
+
+		it.each([["added text", "The rain fell.\n\nShe left.", added("append")], ["an edit", "She smiled. The rain fell. She grinned widely.", EDIT]])("is there again after another note was open, and open once it is undone: %s", async (_name, prose, entry) => {
+			const note = { text: `${prose}\n\n${raw(entry)}` };
+			const before = note.text;
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			const after = note.text;
+			run.reopen();
+			expect(statuses(run)).toEqual(["accepted"]);
+			await run.sync();
+			note.text = before;
+			run.reopen();
+			expect(statuses(run)).toEqual(["pending"]);
+			if (entry !== EDIT) return;
+			note.text = after;
+			run.reopen();
+			await run.service.persistReviewDecision(PATH, run.first(), "rejected");
+			run.reopen();
+			expect(statuses(run)).toEqual(["rejected"]);
+		});
+
+		it("does not mark either of two blocks that read the same", async () => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${raw(EDIT)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			note.text = `She grinned widely. ${note.text}\n\n${raw(EDIT)}`;
+			run.reopen();
+			expect(statuses(run)).not.toContain("accepted");
+		});
+
+		it.each([["the acceptances", true], ["the import", false]])("leaves the block as it was when saving %s fails, and can be tried again", async (_name, isFirst) => {
+			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append"))}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			const before = note.text;
+			run.failSaves(isFirst);
+			await formalize(note, run, async () => { throw new Error("disk full"); });
+			expect(note.text).toBe(before);
+			expect(statuses(run)).toEqual(["accepted"]);
+			expect(decisions(run)).toEqual([]);
+			run.failSaves(false);
+			await formalize(note, run);
+			expect(note.text).toContain("BatchId: b7");
+			for (const each of [run, start(note, run.save())]) expect(statuses(each)).toEqual(["accepted"]);
+			expect(note.text.match(/^The door closed\.$/gm)).toHaveLength(1);
 		});
 
 		it("is not saved by formalizing after the revision history is reset", async () => {

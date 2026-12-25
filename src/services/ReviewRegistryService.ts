@@ -1,5 +1,5 @@
-import { isChangeUndone, recordAppliedChange, type NoteChange } from "../core/AppliedChange";
-import { knownManuscriptFolders } from "../core/ManuscriptReassociation";
+import { isChangeUndone, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
+import { knownManuscriptFolders, moveFolderPath } from "../core/ManuscriptReassociation";
 import { resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
 import { saveOpenEditors } from "./SaveOpenEditors";
 import { normalizeEditorialDeliveries, updateDelivery, type EditorialDelivery } from "../core/EditorialDeliveries";
@@ -104,6 +104,8 @@ interface TrackingIdentitySummary {
 	trackedCount: number;
 }
 
+interface RawAcceptance { change: NoteChange; applied?: AppliedChange }
+
 export class ReviewRegistryService {
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
@@ -131,9 +133,9 @@ export class ReviewRegistryService {
 	private readonly sweepManager: SweepRegistryManager;
 	private readonly inventoryBuilder: SceneInventoryBuilder;
 	private readonly decisionIndex: ReviewDecisionIndex;
-	// What was accepted in raw review blocks since the plugin started. It is only
-	// saved once the block is formalized and so belongs to a pass.
-	private readonly rawAcceptances = new Map<string, { notePath: string; block: string; entryIndex: number; change: NoteChange }>();
+	// What was accepted in raw review blocks since the plugin started, by
+	// `rawKeyOf`. It is only saved once the block is formalized and so belongs to a pass.
+	private rawAcceptances = new Map<string, RawAcceptance>();
 
 	constructor(
 		private readonly app: App,
@@ -149,8 +151,9 @@ export class ReviewRegistryService {
 	) {
 		this.reviewEngine.savedAcceptance = (notePath, noteText, suggestion) => {
 			const record = this.decisionIndex.getRecord(this.reviewDecisionIndex, notePath, suggestion);
-			if (record?.status !== "accepted") return this.undoneRawAcceptance(notePath, noteText, suggestion) ? { status: "pending" } : null;
-			return { status: record.applied && isChangeUndone(noteText, record.applied) ? "pending" : "accepted", change: record.applied };
+			const raw = this.rawAcceptances.size > 0 ? this.rawAcceptances.get(this.rawKeyOf(notePath, noteText, suggestion)) : undefined;
+			const accepted = raw ?? (record?.status === "accepted" ? record : null);
+			return accepted && { status: accepted.applied && isChangeUndone(noteText, accepted.applied) ? "pending" : "accepted", change: accepted.applied };
 		};
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
@@ -187,6 +190,7 @@ export class ReviewRegistryService {
 			return false;
 		}
 
+		this.moveRawAcceptances(oldPath, newPath);
 		let changed = false;
 		const moveIndex = <T extends { key: string }>(index: Record<string, T>): Record<string, T> => {
 			const next = { ...index };
@@ -774,54 +778,68 @@ export class ReviewRegistryService {
 		options?: { persist?: boolean; sessionId?: string; sessionStartedAt?: number; change?: NoteChange },
 	): Promise<void> {
 		const { change } = options ?? {};
-		const { batchId, blockIndex, entryIndex } = suggestion.source;
-		const rawKey = `${notePath}::${suggestion.id}`;
+		const applied = change && recordAppliedChange(change.before, change.after);
+		const rawKey = this.rawKeyOf(notePath, change?.before ?? this.openNoteTextResolver(notePath), suggestion);
 		this.rawAcceptances.delete(rawKey);
-		if (status === "accepted" && !batchId && change) {
-			const blocks = extractReviewBlocks(change.before, { stopAtFence: false }).map((each) => change.before.slice(each.startOffset, each.endOffset));
-			const block = blocks[blockIndex];
-			// Two blocks that read the same can't be told apart later.
-			if (block && blocks.indexOf(block) === blocks.lastIndexOf(block)) this.rawAcceptances.set(rawKey, { notePath, block, entryIndex, change });
-		}
+		if (status === "accepted" && change && rawKey) this.rawAcceptances.set(rawKey, { change, applied });
 		const changed = this.decisionIndex.persist(this.reviewDecisionIndex, notePath, suggestion, status, {
 			sessionId: options?.sessionId,
 			sessionStartedAt: options?.sessionStartedAt,
-			applied: change && recordAppliedChange(change.before, change.after),
+			applied,
 		});
 		if (changed && options?.persist !== false) {
 			await this.persistData();
 		}
 	}
 
+	// Names an entry of a raw block by its note, the block's text and its place
+	// in the block. Empty for any other entry, and when two blocks in the note
+	// read the same: those can't be told apart later.
+	private rawKeyOf(notePath: string, noteText: string | null, { source }: ReviewSuggestion): string {
+		if (source.batchId || noteText === null) return "";
+		const blocks = extractReviewBlocks(noteText, { stopAtFence: false }).map((each) => noteText.slice(each.startOffset, each.endOffset));
+		const block = blocks[source.blockIndex];
+		return block && blocks.indexOf(block) === blocks.lastIndexOf(block) ? JSON.stringify([notePath, block, source.entryIndex]) : "";
+	}
+
+	/** What was accepted in raw blocks follows a renamed note, or every note of a renamed folder. */
+	moveRawAcceptances(oldPath: string, newPath: string): void {
+		this.rawAcceptances = new Map([...this.rawAcceptances].map(([key, accepted]) => {
+			const [notePath, ...entry] = JSON.parse(key) as [string, string, number];
+			return [JSON.stringify([moveFolderPath(notePath, oldPath, newPath), ...entry]), accepted];
+		}));
+	}
+
 	// The raw block with `rawBlock` for its text was given a batch: `stamp` does
 	// that to a note, and `stampedNote` is the open one. What the author accepted
 	// in it since the plugin started is saved under that batch. Call it before the
-	// open note changes: the next session is built from the note.
-	async saveRawAcceptances(notePath: string, rawBlock: string, stampedNote: string, batchId: string, stamp: (noteText: string) => string): Promise<void> {
+	// open note changes: the next session is built from the note. When the block
+	// loses its batch again because saving failed, `undo` takes all of it back.
+	saveRawAcceptances(notePath: string, rawBlock: string, stampedNote: string, batchId: string, stamp: (noteText: string) => string): { saved: Promise<void>; undo: () => void } {
 		const { suggestions } = this.reviewEngine.buildSession(notePath, stampedNote, null);
-		let saved = false;
-		for (const [key, { block, entryIndex, change, ...accepted }] of this.rawAcceptances) {
-			if (accepted.notePath !== notePath || block !== rawBlock) continue;
-			this.rawAcceptances.delete(key);
-			const suggestion = suggestions.find(({ source }) => source.batchId === batchId && source.entryIndex === entryIndex);
-			if (!suggestion) continue;
-			const applied = recordAppliedChange(stamp(change.before), stamp(change.after));
-			saved = this.decisionIndex.persist(this.reviewDecisionIndex, notePath, suggestion, "accepted", { applied }) || saved;
+		const moved: Array<{ rawKey: string; accepted: RawAcceptance; key: string }> = [];
+		for (const suggestion of suggestions.filter(({ source }) => source.batchId === batchId)) {
+			const rawKey = JSON.stringify([notePath, rawBlock, suggestion.source.entryIndex]);
+			const accepted = this.rawAcceptances.get(rawKey);
+			if (!accepted) continue;
+			const { before, after } = accepted.change;
+			const key = this.decisionIndex.saveAcceptance(this.reviewDecisionIndex, notePath, suggestion, batchId, recordAppliedChange(stamp(before), stamp(after)));
+			if (!key) continue;
+			this.rawAcceptances.delete(rawKey);
+			moved.push({ rawKey, accepted, key });
 		}
-		if (saved) await this.persistData();
-	}
-
-	// The key in `rawAcceptances` of a raw block's entry whose change was undone in the note.
-	private undoneRawAcceptance(notePath: string, noteText: string, { source }: ReviewSuggestion): string | undefined {
-		if (source.batchId || this.rawAcceptances.size === 0) return undefined;
-		const at = extractReviewBlocks(noteText, { stopAtFence: false })[source.blockIndex];
-		const block = at && noteText.slice(at.startOffset, at.endOffset);
-		for (const [key, accepted] of this.rawAcceptances) {
-			if (accepted.notePath !== notePath || accepted.block !== block || accepted.entryIndex !== source.entryIndex) continue;
-			const applied = recordAppliedChange(accepted.change.before, accepted.change.after);
-			if (applied && isChangeUndone(noteText, applied)) return key;
-		}
-		return undefined;
+		return {
+			saved: moved.length > 0 ? this.persistData() : Promise.resolve(),
+			undo: () => {
+				for (const { rawKey, accepted, key } of moved) {
+					// Undone or decided otherwise since.
+					if (this.reviewDecisionIndex[key]?.status !== "accepted") continue;
+					delete this.reviewDecisionIndex[key];
+					this.rawAcceptances.set(rawKey, accepted);
+				}
+				delete this.sweepRegistry[batchId];
+			},
+		};
 	}
 
 	// Ends the acceptance of a suggestion whose change was undone.
@@ -830,7 +848,7 @@ export class ReviewRegistryService {
 		suggestion: ReviewSuggestion,
 		options?: { persist?: boolean },
 	): Promise<void> {
-		this.rawAcceptances.delete(`${notePath}::${suggestion.id}`);
+		this.rawAcceptances.delete(this.rawKeyOf(notePath, this.openNoteTextResolver(notePath), suggestion));
 		const removed = this.decisionIndex.clearAcceptance(this.reviewDecisionIndex, notePath, suggestion);
 		if (removed && options?.persist !== false) {
 			await this.persistData();
@@ -864,8 +882,9 @@ export class ReviewRegistryService {
 			const noteText = this.openNoteTextResolver(session.notePath) ?? (file instanceof TFile ? await this.app.vault.cachedRead(file) : null);
 			for (const { suggestion, record } of undone) {
 				if (noteText === null) break;
-				const rawKey = this.undoneRawAcceptance(session.notePath, noteText, suggestion);
-				if (rawKey) this.rawAcceptances.delete(rawKey);
+				const rawKey = this.rawKeyOf(session.notePath, noteText, suggestion);
+				const raw = this.rawAcceptances.get(rawKey)?.applied;
+				if (raw && isChangeUndone(noteText, raw)) this.rawAcceptances.delete(rawKey);
 				if (!record?.applied || !isChangeUndone(noteText, record.applied)) continue;
 				acceptanceEnded = this.decisionIndex.clearAcceptance(this.reviewDecisionIndex, session.notePath, suggestion) || acceptanceEnded;
 			}

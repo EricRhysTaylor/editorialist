@@ -64,6 +64,14 @@ describe("folder-based manuscript recovery", () => {
 		expect(mock.peek("Editorialist/Old/Letter.md")).toBe(agenda().replace("book: Old", 'book: "New"'));
 		expect(migratePluginData(saved).settings.manuscriptNames?.folders.New).toBe("New");
 	});
+	it("moves what was accepted in review blocks not imported yet, whether the folder is reconnected or renamed", async () => {
+		const { service, registry } = fixture();
+		const move = vi.spyOn(registry, "moveRawAcceptances");
+		await service.apply(await service.preview(change));
+		expect(move).toHaveBeenLastCalledWith("Old", "New");
+		await service.followRename("Notes", "Drafts");
+		expect(move).toHaveBeenLastCalledWith("Notes", "Drafts");
+	});
 	it("finds a reconnected Editorialism for subsequent imports at its retained location", async () => {
 		const { service, app } = fixture();
 		const preview = await service.preview(change);
