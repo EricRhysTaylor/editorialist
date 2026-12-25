@@ -528,6 +528,9 @@ export class ReviewRegistryService {
 		const { book: next, changed } = recordLiveEdits(this.editLedger.books[book], live, Date.now());
 		if (changed) {
 			this.editLedger = { ...this.editLedger, books: { ...this.editLedger.books, [book]: next } };
+		}
+		// An unchanged retry can still represent decisions held only in memory.
+		if (changed || this.writeOwed) {
 			await this.persistData();
 			assertBook();
 		}

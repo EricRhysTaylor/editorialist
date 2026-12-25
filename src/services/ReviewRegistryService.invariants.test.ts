@@ -184,6 +184,7 @@ function reviewNote(batchId: string): string {
 }
 
 function makeService(options?: {
+	save?: () => Promise<void>;
 	app?: ConstructorParameters<typeof ReviewRegistryService>[0];
 	engine?: ReviewEngine;
 	profiles?: ContributorProfile[];
@@ -197,6 +198,7 @@ function makeService(options?: {
 		directory,
 		async () => {
 			persistCalls += 1;
+			await options?.save?.();
 		},
 		// Tests do not exercise the "live editor buffer" branch — every read
 		// falls through to vault.cachedRead. Inject a constant null resolver
@@ -529,6 +531,16 @@ describe("invariant: scene-inventory rebuild is deterministic and idempotent", (
 		expect(service.buildPluginData([]).editLedger).toEqual(ledger);
 		// Records outside the active book remain available to the all-books view.
 		expect(service.getSceneReviewRecords().map((record) => record.notePath)).toEqual(["BookA/s1.md", "BookB/s1.md"]);
+	});
+
+	it("keeps blocking cleanup until an unchanged ledger is actually saved", async () => {
+		const save = vi.fn().mockRejectedValueOnce(new Error("no space")).mockRejectedValueOnce(new Error("no space")).mockResolvedValue(undefined);
+		const { service } = makeService({ save });
+		await expect(service.collectEditMatrix([])).rejects.toThrow("no space");
+		await expect(service.collectEditMatrix([])).rejects.toThrow("no space");
+		await service.collectEditMatrix([]);
+		await service.collectEditMatrix([]);
+		expect(save).toHaveBeenCalledTimes(3);
 	});
 
 	it("two independent services over identical inputs produce identical inventory", async () => {

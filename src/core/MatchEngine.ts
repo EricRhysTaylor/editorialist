@@ -62,6 +62,12 @@ export class MatchEngine {
 	}
 
 	private resolveEditSuggestion(noteText: string, suggestion: EditSuggestion, scene: string): EditSuggestion {
+		// Apply all refreshes the existing cards between edits. Resolve the
+		// original instruction against the updated text after each insertion.
+		const [source, proposed] = suggestion.parsedParts ?? [];
+		if (source && proposed && anchorEditBody(source, proposed)) {
+			suggestion = { ...suggestion, payload: { ...suggestion.payload, original: source, revised: proposed } };
+		}
 		const rewritten = this.rewriteForAnchorDirective(noteText, suggestion);
 		// A restart can lose the acceptance of a pasted block. Even after
 		// import, avoid automatically inserting the same passage twice.
@@ -636,6 +642,12 @@ export class MatchEngine {
 function additionPresent(note: string, body: string): boolean {
 	// Structural lines can sit directly beside a new paragraph. Ignore
 	// blank lines, while preserving complete lines and their order.
-	const lines = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).join("\n");
-	return ("\n" + lines(note) + "\n").includes("\n" + lines(body) + "\n");
+	const lines = (text: string) => text.split(/\r?\n/).map(normalizeMatchText).filter(Boolean).join("\n");
+	const contains = (scene: string, passage: string) =>
+		passage.length > 0 && ("\n" + scene + "\n").includes("\n" + passage + "\n");
+	if (contains(lines(note), lines(body))) return true;
+	// Applying an addition can leave an existing inline comment attached
+	// to its last line. Compare again without comments, keeping line breaks.
+	const visible = (text: string) => lines(text.replace(/%%[\s\S]*?%%/g, comment => comment.replace(/[^\n]/g, " ")));
+	return contains(visible(note), visible(body));
 }
