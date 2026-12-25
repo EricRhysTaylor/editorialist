@@ -149,7 +149,7 @@ export class ReviewRegistryService {
 	) {
 		this.reviewEngine.savedAcceptance = (notePath, noteText, suggestion) => {
 			const record = this.decisionIndex.getRecord(this.reviewDecisionIndex, notePath, suggestion);
-			if (record?.status !== "accepted") return null;
+			if (record?.status !== "accepted") return this.undoneRawAcceptance(notePath, noteText, suggestion) ? { status: "pending" } : null;
 			return { status: record.applied && isChangeUndone(noteText, record.applied) ? "pending" : "accepted", change: record.applied };
 		};
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
@@ -794,16 +794,12 @@ export class ReviewRegistryService {
 	}
 
 	// The raw block with `rawBlock` for its text was given a batch: `stamp` does
-	// that to a note, and `stampedNote` is the open one. What the author decided
-	// in it is saved under that batch: what they accepted since the plugin
-	// started, and what was saved of the rest. Call it before the open note
-	// changes: the next session is built from the note.
-	async saveRawDecisions(notePath: string, rawBlock: string, stampedNote: string, batchId: string, stamp: (noteText: string) => string): Promise<void> {
+	// that to a note, and `stampedNote` is the open one. What the author accepted
+	// in it since the plugin started is saved under that batch. Call it before the
+	// open note changes: the next session is built from the note.
+	async saveRawAcceptances(notePath: string, rawBlock: string, stampedNote: string, batchId: string, stamp: (noteText: string) => string): Promise<void> {
 		const { suggestions } = this.reviewEngine.buildSession(notePath, stampedNote, null);
 		let saved = false;
-		for (const suggestion of suggestions) {
-			if (suggestion.source.batchId === batchId) saved = this.decisionIndex.moveRawDecision(this.reviewDecisionIndex, notePath, suggestion) || saved;
-		}
 		for (const [key, { block, entryIndex, change, ...accepted }] of this.rawAcceptances) {
 			if (accepted.notePath !== notePath || block !== rawBlock) continue;
 			this.rawAcceptances.delete(key);
@@ -813,6 +809,19 @@ export class ReviewRegistryService {
 			saved = this.decisionIndex.persist(this.reviewDecisionIndex, notePath, suggestion, "accepted", { applied }) || saved;
 		}
 		if (saved) await this.persistData();
+	}
+
+	// The key in `rawAcceptances` of a raw block's entry whose change was undone in the note.
+	private undoneRawAcceptance(notePath: string, noteText: string, { source }: ReviewSuggestion): string | undefined {
+		if (source.batchId || this.rawAcceptances.size === 0) return undefined;
+		const at = extractReviewBlocks(noteText, { stopAtFence: false })[source.blockIndex];
+		const block = at && noteText.slice(at.startOffset, at.endOffset);
+		for (const [key, accepted] of this.rawAcceptances) {
+			if (accepted.notePath !== notePath || accepted.block !== block || accepted.entryIndex !== source.entryIndex) continue;
+			const applied = recordAppliedChange(accepted.change.before, accepted.change.after);
+			if (applied && isChangeUndone(noteText, applied)) return key;
+		}
+		return undefined;
 	}
 
 	// Ends the acceptance of a suggestion whose change was undone.
@@ -849,12 +858,15 @@ export class ReviewRegistryService {
 		let acceptanceEnded = false;
 		const undone = session.suggestions.filter((suggestion) => suggestion.status === "pending" || suggestion.status === "unresolved")
 			.map((suggestion) => ({ suggestion, record: this.decisionIndex.getRecord(this.reviewDecisionIndex, session.notePath, suggestion) }))
-			.filter(({ record }) => record?.status === "accepted" && record.applied);
+			.filter(({ suggestion, record }) => (record?.status === "accepted" && record.applied) || (!suggestion.source.batchId && this.rawAcceptances.size > 0));
 		if (undone.length > 0) {
 			const file = this.app.vault.getAbstractFileByPath(session.notePath);
 			const noteText = this.openNoteTextResolver(session.notePath) ?? (file instanceof TFile ? await this.app.vault.cachedRead(file) : null);
 			for (const { suggestion, record } of undone) {
-				if (noteText === null || !record?.applied || !isChangeUndone(noteText, record.applied)) continue;
+				if (noteText === null) break;
+				const rawKey = this.undoneRawAcceptance(session.notePath, noteText, suggestion);
+				if (rawKey) this.rawAcceptances.delete(rawKey);
+				if (!record?.applied || !isChangeUndone(noteText, record.applied)) continue;
 				acceptanceEnded = this.decisionIndex.clearAcceptance(this.reviewDecisionIndex, session.notePath, suggestion) || acceptanceEnded;
 			}
 		}
@@ -929,11 +941,6 @@ export class ReviewRegistryService {
 				continue;
 			}
 
-			// First, so each entry reads its own pass's decision below.
-			const restampedDecisions = this.decisionIndex.restampSessionBatchAttribution(
-				this.reviewDecisionIndex,
-				this.reviewEngine.buildSession(notePath, noteText, null),
-			);
 			const session = this.applyPersistedReviewState(
 				this.reviewEngine.buildSession(notePath, noteText, null),
 			);
@@ -944,6 +951,10 @@ export class ReviewRegistryService {
 					...new Set([...this.getNoteIdentityKeys(path), ...this.getHistoricalNoteIdentityKeys(path)]),
 				],
 				{ sessionId: this.resolveCurrentBatchId(null, noteText) ?? undefined },
+			);
+			const restampedDecisions = this.decisionIndex.restampSessionBatchAttribution(
+				this.reviewDecisionIndex,
+				session,
 			);
 			if (didChange) {
 				index = nextIndex;

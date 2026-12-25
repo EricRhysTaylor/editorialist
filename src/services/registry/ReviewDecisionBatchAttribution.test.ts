@@ -320,11 +320,10 @@ describe("migration of pre-fix decision records", () => {
 
 		const sessionId = options && "sessionId" in options ? options.sessionId : "batch-a";
 		const index = Object.fromEntries(
-			Object.values(decisionIndexOf(service)).map((record) => {
-				// Keys named no pass then.
-				const key = record.key.replace(/::pass::.*$/, "");
-				return [key, { ...record, key, sessionId, sessionStartedAt: FIXED_NOW }];
-			}),
+			Object.entries(decisionIndexOf(service)).map(([key, record]) => [
+				key,
+				{ ...record, sessionId, sessionStartedAt: FIXED_NOW },
+			]),
 		);
 		return {
 			reviewDecisionIndex: index,

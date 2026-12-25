@@ -111,6 +111,58 @@ async function expectAccepted(note: { text: string }, saved: unknown): Promise<u
 	return again.save();
 }
 
+// A review block an AI wrote into the note: it has no batch until it is formalized.
+const raw = (entry: string) => createReviewBlock(`Reviewer: QA Editor\n${entry}`);
+
+async function formalize(note: { text: string }, run: ReturnType<typeof start>): Promise<void> {
+	const importEngine = {
+		inspectBatch: async () => ({ batchId: "b7", createdAt: 1, summary: { totalSuggestions: 1 }, results: [], groups: [] }),
+	};
+	const editor = {
+		getValue: () => note.text,
+		// The panel is rebuilt as the note changes.
+		setValue: (text: string) => { note.text = text; run.rebuild(); },
+	};
+	await new ReviewBatchProcessor({
+		getActiveNoteContext: () => ({ filePath: PATH, text: note.text, view: { file: { path: PATH, basename: "Scene" }, editor } }),
+		getImportEngine: () => importEngine,
+		persistContributorProfilesIfNeeded: async () => undefined,
+		findDuplicateSweep: () => null,
+		recordImportedBatch: async () => undefined,
+		saveRawAcceptances: (...args: Parameters<typeof run.service.saveRawAcceptances>) => run.service.saveRawAcceptances(...args),
+	} as unknown as ReviewBatchProcessorHost).formalizeAuthoredReviewBlockInActiveNote(false);
+	expect(note.text).toContain("BatchId: b7");
+}
+
+// What 3.8.1 does, checked by running this same table on it: entries with the
+// same words share the last decision, whichever block they are in.
+describe("a rejection, deferral or rewrite is shared as in 3.8.1", () => {
+	const layouts: Array<[string, string, boolean]> = [
+		["one entry", block(EDIT), false],
+		["two equal entries", block(`${EDIT}\n\n${EDIT}`), false],
+		["two passes", `${block(EDIT)}\n\n${block(EDIT, "b2")}`, false],
+		["one raw entry", raw(EDIT), true],
+		["two equal raw entries", raw(`${EDIT}\n\n${EDIT}`), true],
+		["a pass and a raw block", `${block(EDIT)}\n\n${raw(EDIT)}`, true],
+	];
+	const cases = layouts.flatMap(([name, blocks, isRaw]) => (["rejected", "deferred", "rewritten"] as const).map((status) => ({ name, blocks, isRaw, status })));
+	it.each(cases)("$status, $name", async ({ blocks, isRaw, status }) => {
+		const note = { text: `The rain fell. She grinned widely.\n\n${blocks}` };
+		const run = start(note);
+		const count = run.all().length;
+		const later = status === "rejected" ? "deferred" : "rejected";
+		const shown = (saved: unknown) => start(note, saved).all().map((item) => item.status);
+		const decide = async (at: number, to: typeof status) => run.service.persistReviewDecision(PATH, run.all()[at]!, to, { sessionId: "b1" });
+		await decide(count - 1, status);
+		expect(shown(run.save())).toEqual(Array(count).fill(status));
+		await decide(0, later);
+		expect(shown(run.save())).toEqual(Array(count).fill(later));
+		await decide(count - 1, status);
+		if (isRaw) await formalize(note, run);
+		expect(shown(run.save())).toEqual(Array(count).fill(status));
+	});
+});
+
 describe("an accepted suggestion after a restart", () => {
 	it.each([
 		["an edit whose new wording is also elsewhere", "She smiled. The rain fell. She grinned widely.", EDIT],
@@ -337,17 +389,8 @@ describe("an accepted suggestion after a restart", () => {
 				expect(records(next)).toEqual([[status, "b2"]]);
 				const again = start(note, next.save());
 				expect(again.all()[1]!.status).toBe(status);
-				expect(["pending", "unresolved"]).toContain(again.first().status);
+				expect(again.first().status).not.toBe("accepted");
 			}
-		});
-
-		it("does not share a rejection with another pass", async () => {
-			const note = { text: `The rain fell. She grinned widely.\n\n${block(EDIT)}\n\n${block(EDIT, "b2")}` };
-			const run = start(note);
-			await run.service.persistReviewDecision(PATH, run.first(), "rejected");
-			expect(statuses(start(note, run.save()))).toEqual(["rejected", "pending"]);
-			await run.service.persistReviewDecision(PATH, run.all()[1]!, "deferred");
-			expect(statuses(start(note, run.save()))).toEqual(["rejected", "deferred"]);
 		});
 
 		it("does not end the same entry's rejection in another pass when it is saved", async () => {
@@ -372,7 +415,7 @@ describe("an accepted suggestion after a restart", () => {
 		const older = (run: ReturnType<typeof start>, sessionId?: string) => {
 			const data = run.save() as { reviewDecisionIndex: Record<string, { key: string; sessionId?: string }> };
 			const [record] = Object.values(data.reviewDecisionIndex);
-			const key = record!.key.replace(/::pass::b1::0$/, "");
+			const key = record!.key.replace(/::accepted::b1::0$/, "");
 			data.reviewDecisionIndex = { [key]: { ...record!, key, sessionId } };
 			return data;
 		};
@@ -387,6 +430,17 @@ describe("an accepted suggestion after a restart", () => {
 			expect(statuses(start(note, next.save()))).toEqual(["accepted", "rejected"]);
 		});
 
+		it("ends an older acceptance when its change is undone", async () => {
+			const { note, before, run } = await acceptFirst("The rain fell. She grinned widely.", EDIT);
+			const saved = older(run, "b1");
+			note.text = before;
+			const next = start(note, saved);
+			expect(next.first().status).toBe("pending");
+			await next.sync();
+			write(note, (prose) => prose.replace("grinned widely", "laughed"));
+			expect(start(note, next.save()).first().status).not.toBe("accepted");
+		});
+
 		it("takes an older acceptance without a session as before", async () => {
 			const { note, run } = await acceptFirst("She smiled. The rain fell. She grinned widely.", EDIT);
 			note.text += `\n\n${block(EDIT, "b2")}`;
@@ -395,28 +449,6 @@ describe("an accepted suggestion after a restart", () => {
 	});
 
 	describe("in a review block an AI wrote into the note", () => {
-		const raw = (entry: string) => createReviewBlock(`Reviewer: QA Editor\n${entry}`);
-
-		async function formalize(note: { text: string }, run: ReturnType<typeof start>): Promise<void> {
-			const importEngine = {
-				inspectBatch: async () => ({ batchId: "b7", createdAt: 1, summary: { totalSuggestions: 1 }, results: [], groups: [] }),
-			};
-			const editor = {
-				getValue: () => note.text,
-				// The panel is rebuilt as the note changes.
-				setValue: (text: string) => { note.text = text; run.rebuild(); },
-			};
-			await new ReviewBatchProcessor({
-				getActiveNoteContext: () => ({ filePath: PATH, text: note.text, view: { file: { path: PATH, basename: "Scene" }, editor } }),
-				getImportEngine: () => importEngine,
-				persistContributorProfilesIfNeeded: async () => undefined,
-				findDuplicateSweep: () => null,
-				recordImportedBatch: async () => undefined,
-				saveRawDecisions: (...args: Parameters<typeof run.service.saveRawDecisions>) => run.service.saveRawDecisions(...args),
-			} as unknown as ReviewBatchProcessorHost).formalizeAuthoredReviewBlockInActiveNote(false);
-			expect(note.text).toContain("BatchId: b7");
-		}
-
 		it.each([
 			["added text", "The rain fell.\n\nShe left.", added("append")],
 			["an edit whose new wording is also elsewhere", "She smiled. The rain fell. She grinned widely.", EDIT],
@@ -428,7 +460,7 @@ describe("an accepted suggestion after a restart", () => {
 			await formalize(note, run);
 			expect(run.first().status).toBe("accepted");
 			expect(run.saves.at(-1)).toEqual(run.save());
-			expect(Object.values(run.service.buildPluginData([]).reviewDecisionIndex).map((record) => [record.status, record.sessionId, record.key.split("::").slice(-3)])).toEqual([["accepted", "b7", ["pass", "b7", "0"]]]);
+			expect(Object.values(run.service.buildPluginData([]).reviewDecisionIndex).map((record) => [record.status, record.sessionId, record.key.split("::").slice(-3)])).toEqual([["accepted", "b7", ["accepted", "b7", "0"]]]);
 			await expectAccepted(note, run.save());
 		});
 
@@ -451,28 +483,22 @@ describe("an accepted suggestion after a restart", () => {
 			}
 		});
 
-		it.each([["saved now", false], ["saved by 3.8.1", true]])("keeps the same entry's rejection in an imported pass, %s", async (_name, isOlder) => {
-			const note = { text: `The rain fell. She grinned widely.\n\n${block(EDIT)}\n\n${raw(EDIT)}` };
-			const first = start(note);
-			await first.service.persistReviewDecision(PATH, first.first(), "rejected");
-			const data = first.save() as { reviewDecisionIndex: Record<string, { key: string }> };
-			const [record] = Object.values(data.reviewDecisionIndex);
-			const key = record!.key.replace(/::pass::b1::0$/, "");
-			if (isOlder) data.reviewDecisionIndex = { [key]: { ...record!, key } };
-			const run = start(note, data);
-			await run.machine.applySuggestionById(run.all()[1]!.id);
-			const next = start(note, run.save());
-			expect(next.first().status).toBe("rejected");
-			expect(next.all()[1]!.status).not.toBe("rejected");
-		});
-
-		it.each(["rejected", "deferred", "rewritten"] as const)("keeps an entry %s when it is formalized", async (status) => {
-			const note = { text: `The rain fell. She grinned widely.\n\n${block(CUT)}\n\n${raw(EDIT)}` };
+		it.each([["an edit", "The rain fell. She grinned widely.", EDIT], ["added text", "The rain fell.\n\nShe left.", added("append")]])("opens again when it is undone in the editor, and stays open after a later rewrite: %s", async (_name, prose, entry) => {
+			const note = { text: `${prose}\n\n${raw(entry)}` };
+			const before = note.text;
 			const run = start(note);
-			// The note's first imported pass is the current one for every entry in it.
-			await run.service.persistReviewDecision(PATH, run.all()[1]!, status, { sessionId: "b1" });
+			await run.machine.applySuggestionById(run.first().id);
+			run.rebuild();
+			await run.sync();
+			expect(run.first().status).toBe("accepted");
+			note.text = before;
+			run.rebuild();
+			expect(run.first().status).toBe("pending");
+			await run.sync();
+			note.text = note.text.replace("The rain fell.", "The rain stopped.");
 			await formalize(note, run);
-			for (const each of [run, start(note, run.save())]) expect(statuses(each)).toEqual(["pending", status]);
+			expect(run.first().status).toBe("pending");
+			expect(decisions(run)).toEqual([]);
 		});
 
 		it("is not saved by formalizing after the revision history is reset", async () => {

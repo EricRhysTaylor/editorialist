@@ -386,7 +386,7 @@ export default class EditorialistPlugin extends Plugin {
 			const contributor = firstNamedReviewer(groups);
 			if (contributor) await this.linkBatchToDelivery(batch.batchId, contributor.displayName, formatReviewerTypeLabel(passReviewerType(contributor)), contributor.kind === "ai");
 		},
-		saveRawDecisions: (...args) => this.registry.saveRawDecisions(...args),
+		saveRawAcceptances: (...args) => this.registry.saveRawAcceptances(...args),
 		getSweepRegistryEntry: (batchId) => this.getSweepRegistryEntry(batchId),
 		updateSweepRegistry: (batchId, updates, options) =>
 			this.registry.updateSweepRegistry(batchId, updates, options),
