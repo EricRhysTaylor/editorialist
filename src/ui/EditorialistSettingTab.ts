@@ -1367,6 +1367,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			}
 
 			const outcome = await this.plugin.cleanupAllSceneReviewNotes(this.activeBookOnly);
+			if (!outcome) return;
 			void this.displayAsync(false);
 			new Notice(
 				(outcome.removedCount > 0
@@ -1384,6 +1385,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			}
 
 			const outcome = await this.plugin.cleanupCompletedSceneReviewNotes(this.activeBookOnly);
+			if (!outcome) return;
 			void this.displayAsync(false);
 			new Notice(
 				(outcome.removedCount > 0

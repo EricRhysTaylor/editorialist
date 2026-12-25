@@ -2264,12 +2264,12 @@ export default class EditorialistPlugin extends Plugin {
 	// The response to an editor is composed from the review blocks alone, and the
 	// author's replies are saved under the pass's own ID, so importing the
 	// feedback again would not bring them back. Asked only for a finished pass
-	// from a person (Eric, 2026-12-24). Clear feedback from scenes, Clean review
-	// blocks and Clean resolved passes all ask here.
-	private async confirmClearingAnsweredPass(batchIds: readonly string[]): Promise<boolean> {
+	// from a person (Eric, 2026-12-24). Every action that clears
+	// feedback asks here, once. With `notePaths`, only the feedback in those notes goes.
+	private async confirmClearingAnsweredPass(batchIds: readonly string[], notePaths?: readonly string[]): Promise<boolean> {
 		for (const batchId of batchIds) {
 			if (this.getSweepRegistryEntry(batchId)?.status !== "completed") continue;
-			const scenes = (await this.collectBatchScenes(batchId))?.scenes ?? [];
+			const scenes = ((await this.collectBatchScenes(batchId))?.scenes ?? []).filter((scene) => !notePaths || notePaths.includes(scene.notePath));
 			if (!batchResponder(scenes.flatMap((scene) => [...scene.suggestions, ...scene.memos]), batchId)) continue;
 			return await openEditorialistChoiceModal(this.app, {
 				title: "Clear feedback from scenes?",
@@ -2281,6 +2281,13 @@ export default class EditorialistPlugin extends Plugin {
 			}) === "clear";
 		}
 		return true;
+	}
+
+	private confirmClearingNotes(notePaths: readonly string[]): Promise<boolean> {
+		const batchIds = this.registry.getSweepRegistryEntries()
+			.filter((entry) => entry.importedNotePaths.some((path) => notePaths.includes(path)))
+			.map((entry) => entry.batchId);
+		return this.confirmClearingAnsweredPass(batchIds, notePaths);
 	}
 
 	// Sweep batches in the active book that are fully decided and still carry a
@@ -3940,7 +3947,7 @@ export default class EditorialistPlugin extends Plugin {
 		// confirmDestructiveAction; this single-scene path was the one destructive
 		// action in the product that fired straight off the click.
 		const sceneName = notePath.split("/").pop()?.replace(/\.md$/i, "")?.trim() || notePath;
-		if (!(await this.confirmReviewBlockRemoval(`This removes the imported review blocks from “${sceneName}”.`))) {
+		if (!(await this.confirmReviewBlockRemoval(`This removes the imported review blocks from “${sceneName}”.`)) || !(await this.confirmClearingNotes([notePath]))) {
 			return;
 		}
 
@@ -3981,7 +3988,9 @@ export default class EditorialistPlugin extends Plugin {
 		);
 	}
 
-	async cleanupSceneReviewNotes(notePaths: string[]): Promise<CleanupOutcome> {
+	// Null when the author chose to keep the feedback.
+	async cleanupSceneReviewNotes(notePaths: string[]): Promise<CleanupOutcome | null> {
+		if (!(await this.confirmClearingNotes(notePaths))) return null;
 		let removedCount = 0;
 		let skippedUnfencedCount = 0;
 		for (const notePath of notePaths) {
@@ -4016,14 +4025,14 @@ export default class EditorialistPlugin extends Plugin {
 		return { removedCount, skippedUnfencedCount };
 	}
 
-	async cleanupCompletedSceneReviewNotes(activeBookOnly = false): Promise<CleanupOutcome> {
+	async cleanupCompletedSceneReviewNotes(activeBookOnly = false): Promise<CleanupOutcome | null> {
 		const notePaths = this.getSceneReviewRecords({ activeBookOnly })
 			.filter((record) => record.status === "completed")
 			.map((record) => record.notePath);
 		return this.cleanupSceneReviewNotes(notePaths);
 	}
 
-	async cleanupAllSceneReviewNotes(activeBookOnly = false): Promise<CleanupOutcome> {
+	async cleanupAllSceneReviewNotes(activeBookOnly = false): Promise<CleanupOutcome | null> {
 		const notePaths = this.getSceneReviewRecords({ activeBookOnly })
 			.filter((record) => record.batchCount > 0)
 			.map((record) => record.notePath);
@@ -4204,7 +4213,7 @@ export default class EditorialistPlugin extends Plugin {
 			batchIds.length === 1
 				? "This removes this pass's imported review blocks from their scenes."
 				: `This removes the imported review blocks of ${batchIds.length} passes from their scenes.`;
-		if (!(await this.confirmReviewBlockRemoval(prompt))) {
+		if (!(await this.confirmReviewBlockRemoval(prompt)) || !(await this.confirmClearingAnsweredPass(batchIds))) {
 			return;
 		}
 		for (const batchId of batchIds) {

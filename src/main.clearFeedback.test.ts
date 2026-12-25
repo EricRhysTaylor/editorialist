@@ -26,22 +26,30 @@ const AUTHOR = "Reviewer: June\nReviewerType: author";
 const EDIT = "=== EDIT ===\nOriginal: She grinned widely.\nRevised: She smiled.";
 const MEMO = "=== MEMO ===\nBody: A strong opening.";
 
-// The three commands that take a pass's feedback out of the scenes.
+// Every action that takes a pass's feedback out of the scenes. Settings asks its own question before it calls the plugin.
 const COMMANDS = {
 	"Clear feedback from scenes": (plugin: EditorialistPlugin) => plugin.endCurrentReviewRound(),
 	"Clean review blocks": (plugin: EditorialistPlugin) => plugin.cleanupCompletedSweepReviewBlocks(),
 	"Clean resolved passes": (plugin: EditorialistPlugin) => plugin.cleanReadyBatches(),
+	"Clean in Recent Reviews": (plugin: EditorialistPlugin, ids: string[]) => plugin.cleanupReviewBatchesById(ids),
+	"Clean on one scene": (plugin: EditorialistPlugin) => plugin.cleanSceneReviewNote("Book/1.md"),
+	"Clean all scenes in Settings": (plugin: EditorialistPlugin) => plugin.cleanupAllSceneReviewNotes(),
+	"Clean completed scenes in Settings": (plugin: EditorialistPlugin) => plugin.cleanupCompletedSceneReviewNotes(),
 };
 type Command = keyof typeof COMMANDS;
 const EVERY_COMMAND = Object.keys(COMMANDS) as Command[];
+const FIRST_QUESTION: Partial<Record<Command, string>> = {
+	"Clear feedback from scenes": "Clear this feedback?", "Clean review blocks": "Clean review blocks?", "Clean resolved passes": "Clean review blocks?",
+	"Clean in Recent Reviews": "Clean review blocks?", "Clean on one scene": "Clean review blocks?",
+};
 
 // One command, run on a book of one-scene passes; `answers` maps each dialog's title to the button chosen.
-async function run(command: Command, passes: { reviewer: string; status?: string; entry?: string }[], answers: Record<string, string | null> = {}) {
+async function run(command: Command, passes: { reviewer: string; status?: string; entry?: string; scene?: number }[], answers: Record<string, string | null> = {}) {
 	const texts = new Map<string, string>();
 	const entries = new Map<string, ReviewSweepRegistryEntry>();
-	passes.forEach(({ reviewer, status = "completed", entry = EDIT }, index) => {
-		const batchId = `pass-${index + 1}`, path = `Book/${index + 1}.md`;
-		texts.set(path, `She smiled.\n\n${createReviewBlock(`${reviewer}\nBatchId: ${batchId}\nImportedBy: Editorialist\n\n${entry}`)}`);
+	passes.forEach(({ reviewer, status = "completed", entry = EDIT, scene }, index) => {
+		const batchId = `pass-${index + 1}`, path = `Book/${scene ?? index + 1}.md`;
+		texts.set(path, `${texts.get(path) ?? "She smiled."}\n\n${createReviewBlock(`${reviewer}\nBatchId: ${batchId}\nImportedBy: Editorialist\n\n${entry}`)}`);
 		entries.set(batchId, { batchId, status, importedNotePaths: [path], sceneOrder: [path], importedAt: 1, totalSuggestions: 1 } as unknown as ReviewSweepRegistryEntry);
 	});
 	const files = new Map([...texts.keys()].map((path) => [path, Object.assign(new TFile(), { path })]));
@@ -68,7 +76,8 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 		getGuidedSweep: () => null, getCurrentBatchId: () => null, getNoteContextByPath: () => null, resolveOpenNoteText: () => null,
 		getNoteDisplayLabel: (path: string) => path, savePluginData: async () => {},
 		resyncSessionForActiveNote: () => {}, refreshReviewPanel: () => {},
-		manuscriptPathSet: () => new Set(texts.keys()),
+		manuscriptPathSet: () => new Set(texts.keys()), syncSceneReviewIndex: async () => {},
+		getSceneReviewRecords: () => [...texts.keys()].map((notePath) => ({ notePath, status: "completed", batchCount: 1 })),
 	});
 	Object.assign(plugin, {
 		batchProcessor: new ReviewBatchProcessor({
@@ -88,7 +97,7 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 		const chosen: Record<string, string | null> = { "Clear feedback from scenes": "all", "Clear this feedback?": "end", "Clean review blocks?": "confirm", ...answers };
 		return (chosen[options.title] ?? null) as never;
 	});
-	await COMMANDS[command](plugin);
+	await COMMANDS[command](plugin, [...entries.keys()]);
 	return {
 		titles: dialogs.map((dialog) => dialog.title),
 		warnings: dialogs.filter((dialog) => dialog.title === WARNING),
@@ -128,12 +137,12 @@ describe.each(EVERY_COMMAND)("%s", (command) => {
 
 	it("asks its usual question first", async () => {
 		const { titles } = await run(command, [{ reviewer: EDITOR }], { [WARNING]: "clear" });
-		expect(titles.at(-2)).toBe(command === "Clear feedback from scenes" ? "Clear this feedback?" : "Clean review blocks?");
+		expect(titles.at(-2)).toBe(FIRST_QUESTION[command]);
 		expect(titles.at(-1)).toBe(WARNING);
 	});
 
-	// Clean review blocks works on the one pass just finished.
-	it.runIf(command !== "Clean review blocks")("warns once when an editor's pass is among several", async () => {
+	// These two work on the one pass just finished, or on one scene.
+	it.runIf(command !== "Clean review blocks" && command !== "Clean on one scene")("warns once when an editor's pass is among several", async () => {
 		const { warnings, untouched } = await run(command, [{ reviewer: MODEL }, { reviewer: EDITOR }, { reviewer: EDITOR }]);
 		expect(warnings).toHaveLength(1);
 		expect(untouched).toBe(true);
@@ -147,5 +156,19 @@ describe.each(EVERY_COMMAND)("%s", (command) => {
 		const { warnings, cleared } = await run(command, [pass]);
 		expect(warnings).toEqual([]);
 		expect(cleared).toBe(true);
+	});
+});
+
+describe("Clean on one scene", () => {
+	beforeEach(() => { vi.mocked(openEditorialistChoiceModal).mockReset(); });
+
+	it("warns once when the scene holds two editors' passes", async () => {
+		const { warnings, untouched } = await run("Clean on one scene", [{ reviewer: EDITOR }, { reviewer: EDITOR, scene: 1 }]);
+		expect(warnings).toHaveLength(1);
+		expect(untouched).toBe(true);
+	});
+
+	it("does not warn about an editor's pass in another scene", async () => {
+		expect((await run("Clean on one scene", [{ reviewer: MODEL }, { reviewer: EDITOR }])).warnings).toEqual([]);
 	});
 });
