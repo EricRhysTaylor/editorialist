@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
+import { makeEditorialismService } from "../../tests/mocks/editorialismVault";
 import { createMockApp } from "../../tests/mocks/vault";
 import { passReviewerType } from "../core/ContributorIdentity";
 import { ImportEngine, IncompleteRollbackError } from "../core/ImportEngine";
@@ -205,6 +206,29 @@ describe("Studio AI feedback", () => {
 			expect(saved).not.toMatch(/#loved|:\/\/|www\./);
 			expect(host.attribute).toHaveBeenCalledWith(reader ? "Community readers" : "Model ［test］", reader ? "beta-reader" : "ai-editor");
 		}
+	});
+	it("saves selected round replies once through the Editorialism file service and leaves the manuscript alone", async () => {
+		const { host, bridge, events } = fixture();
+		const { service, vault, markAsScene } = makeEditorialismService();
+		markAsScene(edit.path);
+		await vault.create("Research.md", "Unrelated note");
+		const original = new Map(vault.contents);
+		host.save = agenda => service.saveEditorialismFile(agenda, async () => false);
+		host.candidates = () => [...vault.contents.keys()].filter(path => path.startsWith("Editorialist/"));
+		host.load = async path => vault.contents.has(path) ? parseEditorialism(path, vault.contents.get(path)!) : null;
+		const first = { ...item, quote: "", note: "Round 1 · Version 2", answer: "@alice · Needs time.\n- [ ] Extra [scope:: 8] [[Research]]" };
+		const second = { ...first, id: note.id, answer: "@bob · #agree\n---\nreviewer: Other" };
+		const input = { ...feedback, reviewer: "Community readers", items: [first, second] };
+		const receipt = await bridge.importReaderFeedback(input);
+		expect(receipt.key).toMatch(/^Editorialist\/Book\/Reader feedback .*\.md$/);
+		const saved = vault.contents.get(receipt.key)!;
+		expect(saved).not.toMatch(/\[\[Research\]\]|\[scope:: 8\]|#agree|\nreviewer: Other/);
+		const parsed = parseEditorialism(receipt.key, saved);
+		expect(parsed.sections.flatMap(section => section.items.map(row => row.studioId))).toEqual([first.id, second.id]);
+		expect(await bridge.savedReaderFeedback(input)).toEqual({ [first.id]: receipt.key, [second.id]: receipt.key });
+		expect(await bridge.importReaderFeedback(input)).toEqual(receipt);
+		expect(vault.contents).toEqual(new Map([...original, [receipt.key, saved]]));
+		expect(events).toEqual([]);
 	});
 	it("keeps a reader reply attached to its Studio turn without taking a reviewer name or task syntax from it", async () => {
 		const { bridge, events, files } = fixture();

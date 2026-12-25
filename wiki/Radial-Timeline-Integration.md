@@ -27,7 +27,7 @@ Edits from Studio use the Author role for that pass, even if the same person has
 
 ### A second opinion from an AI editor
 
-In Writing Studio, choose **Ask AI editor**. Check the notes to share and optionally ask the editor to focus on a concern. **Quoted passages only** is the default. **Include full selected scenes** shares the prose from the scenes containing those notes. Check the model, price estimate and text in **Preview AI request**. Expand **View full prompt and response format** to inspect the instructions as well. **Send to AI editor** starts the request.
+In Writing Studio, choose **Get feedback → Ask AI editor**. Check the notes to share and optionally ask the editor to focus on a concern. **Quoted passages only** is the default. **Include full selected scenes** shares the prose from the scenes containing those notes. Check the model, price estimate and text in **Preview AI request**. Expand **View full prompt and response format** to inspect the instructions as well. **Send to AI editor** starts the request.
 
 Review each answer beside the original note. Check the replies worth keeping and choose **Import into Editorialist**. The new Editorialism credits the model and links the feedback to numbered scenes. Your marks stay open and the manuscript stays unchanged. You can also copy selected replies. Closing the window discards unsaved replies.
 
