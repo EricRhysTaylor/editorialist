@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { writeOpenNote } from "./OpenNoteText";
 
-const BLOCK = "```editorialist-review\nBatchId: b1\nImportedBy: Editorialist\n```";
+const BLOCK = "```editorialist-review\nReviewer: Test\nBatchId: b1\nImportedBy: Editorialist\n=== EDIT ===\nOriginal: She smiled.\nRevised: She grinned.\n```";
 const PROSE = "She smiled. He left.";
 const NOTE = `${PROSE}\n\n${BLOCK}\n`;
 
@@ -16,11 +16,25 @@ function open(text: string, anchor: number, head = anchor) {
 		setValue: (next: string) => change(0, state.doc.length, next),
 		offsetToPos: (offset: number) => offset,
 		replaceRange: (next: string, from: number, to: number) => change(from, to, next),
+		transaction: ({ changes }: { changes: { from: number; to: number; text: string }[] }) => {
+			state = state.update({ changes: changes.map(({ from, to, text }) => ({ from, to, insert: text })) }).state;
+		},
 		selection: () => [state.selection.main.anchor, state.selection.main.head],
 	};
 }
 
 describe("writeOpenNote", () => {
+	it.each([[4, 12], [12, 4], [7, 7]])("preserves a selection between two removed blocks and on rollback (%i to %i)", (anchor, head) => {
+		const start = BLOCK + "\n\n";
+		const full = start + NOTE;
+		const editor = open(full, start.length + anchor, start.length + head);
+		writeOpenNote(editor, "\n\n" + PROSE + "\n\n");
+		expect(editor.getValue()).toBe("\n\n" + PROSE + "\n\n");
+		expect(editor.selection()).toEqual([2 + anchor, 2 + head]);
+		writeOpenNote(editor, full);
+		expect(editor.selection()).toEqual([start.length + anchor, start.length + head]);
+	});
+
 	// Why no open note is written with setValue.
 	it("is needed because setValue leaves the whole note selected when words in it were selected", () => {
 		const editor = open(NOTE, 12, 20);

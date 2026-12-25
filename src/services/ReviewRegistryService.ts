@@ -1,6 +1,6 @@
 import { findAppliedChange, isChangeUndone, keepCuts, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
 import { knownManuscriptFolders, moveFolderPath } from "../core/ManuscriptReassociation";
-import { resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
+import { manuscriptScopeKey, resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
 import { saveOpenEditors } from "./SaveOpenEditors";
 import { normalizeEditorialDeliveries, updateDelivery, type EditorialDelivery } from "../core/EditorialDeliveries";
 import { normalizeRevisionPlans, emptyRevisionPlan, type RevisionPlan, type RevisionPlanStore } from "../core/planning/RevisionPlan";
@@ -504,7 +504,12 @@ export class ReviewRegistryService {
 	// the review blocks now, the agendas' directives the caller gathered, and
 	// the last known state of edits whose scene has since been cleaned.
 	// Reading it brings the record up to date.
-	async collectEditMatrix(directives: readonly LiveEdit[]): Promise<{ scenes: EditMatrixScene[]; startedAt: number; rounds: EditRound[] }> {
+	async collectEditMatrix(directives: readonly LiveEdit[], expected = manuscriptScopeKey(this.activeBookScope)): Promise<{ scenes: EditMatrixScene[]; startedAt: number; rounds: EditRound[] }> {
+		const assertBook = () => {
+			if (expected !== manuscriptScopeKey(this.activeBookScope)) throw new Error("The active book changed. Refresh the panel and try again.");
+		};
+		assertBook();
+		const book = this.editLedgerBookKey();
 		const live: LiveEdit[] = [...directives];
 		const pass = (batchId: string | undefined) => {
 			const entry = batchId ? this.sweepManager.getEntry(this.sweepRegistry, batchId) : undefined;
@@ -515,14 +520,16 @@ export class ReviewRegistryService {
 			const file = this.app.vault.getAbstractFileByPath(record.notePath);
 			if (!(file instanceof TFile)) continue;
 			const noteText = this.openNoteTextResolver(record.notePath) ?? (await this.app.vault.cachedRead(file));
+			assertBook();
 			const session = this.applyPersistedReviewState(this.reviewEngine.buildSession(record.notePath, noteText, null));
 			live.push(...liveEdits(record.notePath, record.noteTitle, session.suggestions, pass));
 		}
-		const book = this.editLedgerBookKey();
+		assertBook();
 		const { book: next, changed } = recordLiveEdits(this.editLedger.books[book], live, Date.now());
 		if (changed) {
 			this.editLedger = { ...this.editLedger, books: { ...this.editLedger.books, [book]: next } };
 			await this.persistData();
+			assertBook();
 		}
 		return { scenes: ledgerScenes(next), startedAt: next.startedAt, rounds: structuredClone(next.rounds) };
 	}

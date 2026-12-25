@@ -2433,14 +2433,16 @@ export default class EditorialistPlugin extends Plugin {
 	// The round's edits: review edits from the scenes, plus each directive of
 	// the active book's Editorialism agendas that are still in use.
 	async collectEditMatrix(): Promise<{ scenes: EditMatrixScene[]; startedAt: number; rounds: EditRound[] }> {
+		const scope = this.getActiveBookScopeInfo();
+		const expected = manuscriptScopeKey(scope);
 		const directives: LiveEdit[] = [];
-		for (const summary of await this.listEditorialismsForActiveBook(this.getActiveBookScopeInfo().label)) {
+		for (const summary of await this.listEditorialismsForActiveBook(scope.label)) {
 			if (!isEditorialismActive(summary)) continue;
 			const editorialism = await this.loadEditorialism(summary.filePath);
 			const file = this.app.vault.getAbstractFileByPath(summary.filePath);
 			if (editorialism && file instanceof TFile) directives.push(...directiveEdits(editorialism, file.stat.ctime));
 		}
-		return this.registry.collectEditMatrix(directives);
+		return this.registry.collectEditMatrix(directives, expected);
 	}
 
 	// Opens an Editorialism agenda in its panel with one directive in view.

@@ -62,6 +62,19 @@ export class MatchEngine {
 	}
 
 	private resolveEditSuggestion(noteText: string, suggestion: EditSuggestion): EditSuggestion {
+		// Before import, an acceptance is only known for this session. On
+		// restart don't offer a second automatic insertion of the same paragraph.
+		if (!suggestion.source.batchId && suggestion.status !== "accepted") {
+			const { original, revised } = suggestion.payload;
+			const body = anchorEditBody(original, revised);
+			if (body && noteText.split(/\n\s*\n/).some(line => line.trim() === body)) {
+				return {
+					...suggestion,
+					status: this.preserveTerminalStatus(suggestion.status, "unresolved"),
+					location: { primary: { text: original, matchType: "none", reason: "This addition already appears in the scene. Check it before inserting another copy." } },
+				};
+			}
+		}
 		const rewritten = this.rewriteForAnchorDirective(noteText, suggestion);
 		const effective = rewritten ?? suggestion;
 

@@ -769,6 +769,16 @@ describe("an accepted suggestion after a restart", () => {
 			}
 		});
 
+		it.each(["append", "prepend", "insert after rain", "insert before left"])("guards a repeated %s after restart before import", async directive => {
+			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added(directive))}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			expect(run.first().status).toBe("accepted");
+			const restarted = start(note, run.save());
+			expect(restarted.first().status).not.toBe("pending");
+			expect(note.text.split("```")[0]!.match(/The door closed\./g)).toHaveLength(1);
+		});
+
 		it("does not offer added text a second time once it is formalized", async () => {
 			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append"))}` };
 			const run = start(note);
@@ -920,9 +930,10 @@ describe("an accepted suggestion after a restart", () => {
 				return { before, applied, after: (text: string) => { note.text = text; return statuses(start(note, saved)); } };
 			};
 
-			// With both put back in this order, the added words stay accepted: a known limit.
+			// Either acceptance order supports restoring both edits.
 			it("open again when they alone are taken out, accepted after that edit", async () => {
-				const { applied, after } = await accepted(inTurn);
+				const { before, applied, after } = await accepted(inTurn);
+				expect(after(before)).toEqual(["pending", "pending"]);
 				expect(after(applied)).toEqual(["accepted", "accepted"]);
 				expect(after(applied.replace("ran fast!", "ran!"))).toEqual(["accepted", "pending"]);
 				expect(after(applied.replace("fast!", "fast."))).toEqual(["pending", "accepted"]);
@@ -930,9 +941,10 @@ describe("an accepted suggestion after a restart", () => {
 				expect(after(applied.replace("ran fast!", "ran quick!"))).toEqual(["accepted", "accepted"]);
 			});
 
-			// Taken out alone in this order, the added words stay accepted: a known limit.
+			// Undo the insertion while keeping the punctuation, or restore both.
 			it("open again with that edit when the scene is put back, accepted before it", async () => {
 				const { before, applied, after } = await accepted(lastFirst);
+				expect(after(applied.replace("ran fast!", "ran!"))).toEqual(["accepted", "pending"]);
 				expect(after(applied)).toEqual(["accepted", "accepted"]);
 				expect(after(applied.replace("fast!", "fast."))).toEqual(["pending", "accepted"]);
 				expect(after(before)).toEqual(["pending", "pending"]);
@@ -1104,6 +1116,18 @@ describe("an accepted suggestion after a restart", () => {
 			const target = getSuggestionPrimaryTarget(suggestion);
 			expect(note.text.slice(target?.startOffset, target?.endOffset)).toBe(SIGHS);
 		}
+	});
+
+	it.each([
+		["The door closed.\n\nShe left.\n", added("append"), "The door closed."],
+		['"Go," he smiled.\n\n“Go,” he grinned.', edit('"Go," he grinned.', '"Go," he smiled.'), '"Go," he smiled.'],
+	])("locates repeated text after a leading review block in %s", async (prose, entry, wording) => {
+		const note = { text: `${block(entry)}\n\n${prose}` };
+		const run = start(note);
+		await run.machine.applySuggestionById(run.first().id);
+		expect(run.first().status).toBe("accepted");
+		const target = getSuggestionPrimaryTarget(start(note, run.save()).first());
+		expect(target?.startOffset).toBe(note.text.lastIndexOf(wording));
 	});
 
 	it.each([

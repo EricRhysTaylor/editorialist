@@ -60,10 +60,15 @@ export class ReviewEngine {
 			const at = findAppliedChange(noteText, acceptedChange);
 			if (at === -1) return suggestion;
 			const wording = prose.slice(found.startOffset, found.endOffset);
-			// The new wording opens like the old text up to the change, at least. So it
-			// starts that far before the change, or earlier, and the nearest such place
-			// is the one. The same wording any nearer the change is another place.
-			const startOffset = prose.lastIndexOf(wording, at - sameStart(found.text, wording));
+			// A shortened sentence can end exactly at the edit. Insertions may
+			// instead begin after a new blank line. Prefer the occurrence containing
+			// the saved change over an earlier copy with the same wording.
+			const shared = sameStart(found.text, wording);
+			let startOffset = prose.lastIndexOf(wording, at - shared);
+			if (startOffset < 0 || startOffset + wording.length < at) {
+				const next = prose.indexOf(wording, Math.max(0, at - wording.length + 1));
+				if (next >= 0 && (next <= at || !prose.slice(at, next).trim())) startOffset = next;
+			}
 			if (startOffset === -1) return suggestion;
 			const target = { ...found, startOffset, endOffset: startOffset + wording.length };
 			return { ...suggestion, location: location.primary ? { ...location, primary: target } : { ...location, target } };
