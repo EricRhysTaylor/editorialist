@@ -810,6 +810,18 @@ describe("an accepted suggestion after a restart", () => {
 			expect(statuses(start(note, restarted.save()))).not.toContain("pending");
 		});
 
+		it.each(["## Later\n\nShe woke.", "She %%quietly%% woke.", "~~~\na note\n~~~\n\nShe woke.", "## Later"])("recognizes a previously added passage with structure: %s", async body => {
+			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append", body))}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			expect(run.first().status).toBe("accepted");
+			const restarted = start(note, run.save());
+			expect(restarted.first().status).not.toBe("pending");
+			await formalize(note, restarted);
+			expect(note.text).toContain("BatchId: b7");
+			expect(start(note, restarted.save()).first().status).not.toBe("pending");
+		});
+
 		it("does not offer added text a second time once it is formalized", async () => {
 			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append"))}` };
 			const run = start(note);
