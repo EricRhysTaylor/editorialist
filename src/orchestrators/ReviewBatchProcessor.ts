@@ -1,6 +1,5 @@
 import { removeEditorialismFromText } from "../core/EditorialismImport";
 import { saveOpenEditors } from "../services/SaveOpenEditors";
-import { isBatchReadyToClean } from "../core/review/SweepCompletion";
 // Owns review-batch orchestration: clipboard load + inspect, duplicate-sweep
 // detection, importing a batch (into routed notes or the active note),
 // recording the imported batch, and the cleanup / reset paths. Extracted
@@ -64,6 +63,12 @@ export interface ReviewBatchProcessorHost {
 	// Confirmation and duplicate-import prompts, reached through the host so
 	// this module holds no runtime UI import.
 	openChoiceModal<T extends string>(options: EditorialistChoiceModalOptions<T>): Promise<T | null>;
+	// The check every clean-up of finished passes goes through; see main.ts.
+	confirmPassCleanup(
+		candidates: () => readonly string[],
+		ask: (passes: readonly ReviewSweepRegistryEntry[]) => Promise<boolean>,
+		nothingReady?: () => string,
+	): Promise<string[]>;
 	// registry
 	findDuplicateSweep(batch: ReviewImportBatch): ReviewSweepRegistryEntry | null;
 	recordImportedBatch(
@@ -472,36 +477,34 @@ export class ReviewBatchProcessor {
 			return;
 		}
 
-		// Cleaning is batch-wide. A batch with undecided suggestions in other
-		// scenes must never be cleaned from here: that would delete review
-		// blocks the author has not worked through. Refuse clearly.
-		const entry = this.host.getSweepRegistryEntry(completedSweep.batchId);
-		if (entry && entry.status !== "cleaned" && !isBatchReadyToClean(entry, this.host.getBatchDecisionStats(entry.batchId))) {
-			new Notice("This pass still has scenes with suggestions to review. Finish them before cleaning its review blocks.");
-			return;
-		}
-
+		const { batchId } = completedSweep;
 		// Cleanup deletes the review-block fences from the notes. After that
 		// the audit view ("Review changes") has no data to render, since
 		// suggestion prose only lives inside those fences (the persisted
 		// decision index stores status only). Warn the user before destroying
 		// that affordance.
-		const details = await this.describeBatchReviewBlocks(completedSweep.batchId);
-		const choice = await this.host.openChoiceModal({
+		const ask = async (): Promise<boolean> => await this.host.openChoiceModal({
 			title: "Clean review blocks?",
 			description:
 				"This removes the imported review blocks from your notes. After cleanup you will no longer be able to walk through this pass with \"Review changes\" — the audit data only lives inside those blocks.",
-			details,
+			details: await this.describeBatchReviewBlocks(batchId),
 			choices: [
 				{ label: "Clean review blocks", value: "confirm" },
 				{ label: "Cancel", value: "cancel" },
 			],
-		});
-		if (choice !== "confirm") {
-			return;
+		}) === "confirm";
+		// Cleaning is batch-wide. A batch with undecided suggestions in other
+		// scenes must never be cleaned from here: that would delete review
+		// blocks the author has not worked through. Refuse clearly.
+		const nothingReady = (): string => {
+			const status = this.host.getSweepRegistryEntry(batchId)?.status;
+			return !status || status === "cleaned"
+				? "No completed revision pass is available to clean."
+				: "This pass still has scenes with suggestions to review. Finish them before cleaning its review blocks.";
+		};
+		for (const confirmed of await this.host.confirmPassCleanup(() => [batchId], ask, nothingReady)) {
+			await this.cleanupReviewBatch(confirmed);
 		}
-
-		await this.cleanupReviewBatch(completedSweep.batchId);
 	}
 
 	async removeImportedReviewBlocksInCurrentNote(): Promise<void> {

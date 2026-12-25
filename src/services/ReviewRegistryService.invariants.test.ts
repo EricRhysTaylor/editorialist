@@ -915,6 +915,90 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		exactCount: 0, declaredCount: 0, inferredCount: 0, exactInferredCount: 0, advisoryCount: 0, unresolvedCount: 0, mismatchCount: 0, isReady: true,
 	});
 
+	it("reads the notes again when a newer scan overtakes the first", async () => {
+		const texts = new Map([["1.md", `Prose.\n\n${reviewNote("a")}\n`]]);
+		const items = [suggestion("r1", "accepted")];
+		const app = mutableApp(texts);
+		const { service } = makeService({ app, engine: makeEngine({ "1.md": items }) });
+		await service.recordImportedBatch(batch("a", 1), [group("1.md")], "in_progress", "1.md");
+		await service.syncSceneInventory();
+		expect(service.getSweepRegistryEntry("a")?.status).toBe("completed");
+
+		items[0]!.status = "pending";
+		// The newer scan starts while the first reads the note, and is still reading when the first gives up.
+		let finishNewer!: () => void;
+		let newer: Promise<void> | undefined;
+		let reads = 0;
+		app.vault.cachedRead = async (file: TFile) => {
+			reads += 1;
+			if (reads === 1) newer = service.syncSceneInventory();
+			else if (reads === 2) await new Promise<void>((resolve) => { finishNewer = resolve; });
+			return texts.get(file.path)!;
+		};
+		await service.rereadSceneInventory();
+		expect(service.getSweepRegistryEntry("a")?.status).toBe("in_progress");
+		finishNewer();
+		await newer;
+	});
+
+	it("shares one reading between two callers, and reads again for the one who joined partway", async () => {
+		const texts = new Map([["1.md", `Prose.\n\n${reviewNote("a")}\n`]]);
+		const items = [suggestion("r1", "accepted")];
+		const app = mutableApp(texts);
+		const { service } = makeService({ app, engine: makeEngine({ "1.md": items }) });
+		await service.recordImportedBatch(batch("a", 1), [group("1.md")], "in_progress", "1.md");
+		await service.syncSceneInventory();
+
+		let second: Promise<void> | undefined;
+		let reads = 0;
+		app.vault.cachedRead = async (file: TFile) => {
+			reads += 1;
+			if (reads > 20) throw new Error("The two readings keep overtaking each other.");
+			const text = texts.get(file.path)!;
+			// The second caller asks after the first has already read the note.
+			if (reads === 1) queueMicrotask(() => { items[0]!.status = "pending"; second = service.rereadSceneInventory(); });
+			return text;
+		};
+		const first = service.rereadSceneInventory();
+		await first;
+		await second;
+		expect(second).toBe(first);
+		expect(reads).toBe(2);
+		expect(service.getSweepRegistryEntry("a")?.status).toBe("in_progress");
+	});
+
+	it("finishes both of two readings started together, and can read again after them", async () => {
+		const texts = new Map([["1.md", `Prose.\n\n${reviewNote("a")}\n`]]);
+		const app = mutableApp(texts);
+		const { service } = makeService({ app, engine: makeEngine({ "1.md": [suggestion("r1", "accepted")] }) });
+		await service.recordImportedBatch(batch("a", 1), [group("1.md")], "in_progress", "1.md");
+		let reads = 0;
+		app.vault.cachedRead = async (file: TFile) => {
+			reads += 1;
+			if (reads > 20) throw new Error("The two readings keep overtaking each other.");
+			return texts.get(file.path)!;
+		};
+		await Promise.all([service.rereadSceneInventory(), service.rereadSceneInventory()]);
+		texts.set("1.md", "Prose.\n");
+		await service.rereadSceneInventory();
+		expect(service.getSweepRegistryEntry("a")?.status).toBe("cleaned");
+	});
+
+	it("reads a tracked scene outside the current target too", async () => {
+		const texts = new Map([["1.md", `Prose.\n\n${reviewNote("a")}\n`], ["2.md", "Prose.\n"]]);
+		const items = [suggestion("r1", "accepted")];
+		const app = mutableApp(texts);
+		const { service } = makeService({ app, engine: makeEngine({ "1.md": items }) });
+		await service.recordImportedBatch(batch("a", 1), [group("1.md")], "in_progress", "1.md");
+		await service.syncSceneInventory();
+		const listed = app.vault.getMarkdownFiles.bind(app.vault);
+		app.vault.getMarkdownFiles = () => listed().filter((file) => file.path !== "1.md");
+		items[0]!.status = "pending";
+		await service.rereadSceneInventory();
+		expect(service.getSceneReviewRecords()).toMatchObject([{ notePath: "1.md", status: "in_progress" }]);
+		expect(service.getSweepRegistryEntry("a")?.status).toBe("in_progress");
+	});
+
 	it("keeps a cleared pass's full counts when a scene it shares with an open pass is read again", async () => {
 		const from = (batchId: string, blockIndex: number) => ({ source: { blockIndex, entryIndex: 0, batchId } });
 		const shared = [suggestion("r1", "accepted", from("a", 0)), suggestion("r2", "pending", from("b", 1))];

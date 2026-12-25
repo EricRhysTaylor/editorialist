@@ -98,14 +98,15 @@ export function isSweepCompleteFromTally(tally: ReviewStatusTally): boolean {
 
 // Whether a single sweep-registry batch can have its review block removed now.
 //
-// Check the batch's own terminal decisions against its suggestion count. A
-// second batch sharing a scene must never make this batch cleanable. A
-// `cleaned` batch has already had its block removed, so there is nothing left.
+// The one rule for offering Clean and for cleaning. The latest reading of the
+// scenes must call the pass completed: the decision counts are kept as history,
+// so on their own they can still look complete after a suggestion reopens. Then
+// the batch's own decisions must cover its suggestion count.
 export function isBatchReadyToClean(
 	entry: { status: string; totalSuggestions: number },
 	stats: { accepted: number; rejected: number; rewritten: number; deferred: number },
 ): boolean {
-	if (entry.status === "cleaned" || entry.status === "ended_early") {
+	if (entry.status !== "completed") {
 		return false;
 	}
 	if (entry.totalSuggestions <= 0 || stats.deferred > 0) {

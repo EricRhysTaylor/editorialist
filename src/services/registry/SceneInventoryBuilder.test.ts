@@ -70,7 +70,7 @@ function makeDeps(over: Partial<SceneInventoryBuilderDeps> = {}): SceneInventory
 		getSceneId: () => undefined,
 		getBookHint: () => undefined,
 		getSceneReviewIndex: () => ({}),
-		fileExists: () => true,
+		getFile: file,
 		now: () => FIXED_NOW,
 		...over,
 	};
@@ -244,7 +244,7 @@ describe("SceneInventoryBuilder.buildFullInventory — ghost records", () => {
 			getMarkdownFiles: () => [live],
 			resolveNoteText: async () => reviewNote("b1"),
 			getSceneReviewIndex: () => ({ [ghost.notePath]: ghost }),
-			fileExists: (path) => path === live.path,
+			getFile: (path) => path === live.path ? file(path) : null,
 		});
 		const { nextIndex } = await new SceneInventoryBuilder(deps).buildFullInventory();
 		expect(Object.keys(nextIndex)).toEqual([live.path]);
@@ -254,7 +254,7 @@ describe("SceneInventoryBuilder.buildFullInventory — ghost records", () => {
 		const deps = makeDeps({
 			getMarkdownFiles: () => [],
 			getSceneReviewIndex: () => ({ [ghost.notePath]: ghost }),
-			fileExists: () => false,
+			getFile: () => null,
 		});
 		const { nextIndex } = await new SceneInventoryBuilder(deps).buildFullInventory();
 		expect(nextIndex[ghost.notePath]).toEqual(ghost);
@@ -266,7 +266,7 @@ describe("SceneInventoryBuilder.buildFullInventory — ghost records", () => {
 			getMarkdownFiles: () => [scanned],
 			resolveNoteText: async () => "no block",
 			getSceneReviewIndex: () => ({ [ghost.notePath]: ghost }),
-			fileExists: () => true,
+			getFile: file,
 		});
 		const { nextIndex } = await new SceneInventoryBuilder(deps).buildFullInventory();
 		expect(nextIndex[ghost.notePath]).toEqual(ghost);

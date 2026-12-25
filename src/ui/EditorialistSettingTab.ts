@@ -1358,15 +1358,12 @@ export class EditorialistSettingTab extends PluginSettingTab {
 
 		const cleanupActions = cleanupRow.createDiv({ cls: "editorialist-settings__maintenance-actions" });
 		this.createActionButton(cleanupActions, "brush-cleaning", `Clean all ${vocabulary.pluralLabelLower}`, async () => {
-			if (!(await this.confirmDestructiveAction({
+			const outcome = await this.plugin.cleanupAllSceneReviewNotes(this.activeBookOnly, () => this.confirmDestructiveAction({
 				title: `Clean all ${vocabulary.pluralLabelLower}`,
 				description: `This removes imported Editorialist review blocks from tracked ${vocabulary.pluralLabelLower}. Accepted manuscript edits and saved review history stay in place.`,
 				confirmLabel: `Clean all ${vocabulary.pluralLabelLower}`,
-			}))) {
-				return;
-			}
-
-			const outcome = await this.plugin.cleanupAllSceneReviewNotes(this.activeBookOnly);
+			}));
+			if (!outcome) return;
 			void this.displayAsync(false);
 			new Notice(
 				(outcome.removedCount > 0
@@ -1375,15 +1372,12 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			);
 		});
 		this.createActionButton(cleanupActions, "archive-x", `Clean completed ${vocabulary.pluralLabelLower}`, async () => {
-			if (!(await this.confirmDestructiveAction({
+			const outcome = await this.plugin.cleanupCompletedSceneReviewNotes(this.activeBookOnly, () => this.confirmDestructiveAction({
 				title: `Clean completed ${vocabulary.pluralLabelLower}`,
 				description: `This removes imported Editorialist review blocks only from completed ${vocabulary.pluralLabelLower}. Accepted manuscript edits and saved review history stay in place.`,
 				confirmLabel: `Clean completed ${vocabulary.pluralLabelLower}`,
-			}))) {
-				return;
-			}
-
-			const outcome = await this.plugin.cleanupCompletedSceneReviewNotes(this.activeBookOnly);
+			}));
+			if (!outcome) return;
 			void this.displayAsync(false);
 			new Notice(
 				(outcome.removedCount > 0

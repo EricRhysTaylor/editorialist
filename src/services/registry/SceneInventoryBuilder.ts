@@ -30,7 +30,7 @@ export interface SceneInventoryBuilderDeps {
 	getSceneId(file: TFile): string | undefined;
 	getBookHint(notePath: string): string | undefined;
 	getSceneReviewIndex(): Record<string, SceneReviewRecord>;
-	fileExists(notePath: string): boolean;
+	getFile(notePath: string): TFile | null;
 	preserveMissingRecord?(notePath: string): boolean;
 	now?: () => number;
 }
@@ -94,7 +94,8 @@ export class SceneInventoryBuilder {
 	// Full vault rebuild. Returns the computed index + batch presence + the
 	// single `now` the caller must thread into SweepRegistryManager so the
 	// retire-stale records and the sweep build agree on the same clock.
-	async buildFullInventory(): Promise<FullInventoryResult> {
+	// `includeTracked` also reads tracked notes outside the current target.
+	async buildFullInventory(options?: { includeTracked?: boolean }): Promise<FullInventoryResult> {
 		const nextIndex: Record<string, SceneReviewRecord> = {};
 		const batchPresence = new Map<string, Set<string>>();
 		const now = this.now();
@@ -105,7 +106,16 @@ export class SceneInventoryBuilder {
 		// review blocks (present in the note, invisible to cleanup).
 		const scannedPaths = new Set<string>();
 
-		for (const file of this.deps.getMarkdownFiles()) {
+		const scoped = this.deps.getMarkdownFiles();
+		const scopedPaths = new Set(scoped.map((file) => file.path));
+		const outside = options?.includeTracked
+			? Object.values(this.deps.getSceneReviewIndex())
+				.filter((record) => record.batchCount > 0 && !scopedPaths.has(record.notePath))
+				.map((record) => this.deps.getFile(record.notePath))
+				.filter((file): file is TFile => file !== null)
+			: [];
+
+		for (const file of [...scoped, ...outside]) {
 			scannedPaths.add(file.path);
 			const noteText = await this.deps.resolveNoteText(file);
 			const importedBlocks = findImportedReviewBlocks(noteText);
@@ -125,7 +135,10 @@ export class SceneInventoryBuilder {
 			const session = this.deps.applyPersistedReviewState(
 				this.deps.buildEngineSession(file.path, noteText),
 			);
-			nextIndex[file.path] = this.composeRecord(file, file.path, session.suggestions, batchIds);
+			const record = this.composeRecord(file, file.path, session.suggestions, batchIds);
+			// The book hint describes the current target, so a note outside it keeps its own.
+			if (!scopedPaths.has(file.path)) record.bookLabel = this.deps.getSceneReviewIndex()[file.path]?.bookLabel;
+			nextIndex[file.path] = record;
 		}
 
 		for (const existing of Object.values(this.deps.getSceneReviewIndex())) {
@@ -145,7 +158,7 @@ export class SceneInventoryBuilder {
 			// a rename without a matching index move left behind. Only drop when
 			// the scan actually saw files, so an empty vault listing can never
 			// wipe the index wholesale.
-			if (scannedPaths.size > 0 && !this.deps.fileExists(existing.notePath) && !this.deps.preserveMissingRecord?.(existing.notePath)) {
+			if (scannedPaths.size > 0 && !this.deps.getFile(existing.notePath) && !this.deps.preserveMissingRecord?.(existing.notePath)) {
 				continue;
 			}
 

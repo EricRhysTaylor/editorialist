@@ -116,6 +116,8 @@ function rawEntryOf({ operation, executionMode, contributor: { raw }, why, sourc
 export class ReviewRegistryService {
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
+	private reread: Promise<void> | null = null;
+	private rereadAgain = false;
 	private disconnectedManuscriptFolders: string[] = [];
 	private activeBookScope: ActiveBookScopeInfo = {
 		label: null,
@@ -182,7 +184,10 @@ export class ReviewRegistryService {
 			getSceneId: (file) => getSceneIdForFile(this.app, file),
 			getBookHint: (notePath) => getBookHintForPath(notePath, this.activeBookScope),
 			getSceneReviewIndex: () => this.sceneReviewIndex,
-			fileExists: (notePath) => this.app.vault.getAbstractFileByPath(notePath) instanceof TFile,
+			getFile: (notePath) => {
+				const file = this.app.vault.getAbstractFileByPath(notePath);
+				return file instanceof TFile ? file : null;
+			},
 			preserveMissingRecord: (notePath) => this.disconnectedManuscriptFolders.some((folder) => notePath.startsWith(`${folder}/`)),
 		});
 	}
@@ -1124,21 +1129,49 @@ export class ReviewRegistryService {
 		await this.syncSceneInventory();
 	}
 
+	// Reads every tracked note, for a caller that is about to write what the
+	// reading says. A scan that a newer one overtakes changes nothing, so it scans
+	// again until one takes effect. Callers at the same time share one reading:
+	// with their own, each would overtake the other. Someone who joins partway
+	// gets a scan that started after they asked.
+	rereadSceneInventory(): Promise<void> {
+		this.rereadAgain = true;
+		this.reread ??= this.runReread();
+		return this.reread;
+	}
+
+	private async runReread(): Promise<void> {
+		try {
+			let applied: boolean;
+			do {
+				this.rereadAgain = false;
+				applied = await this.scanSceneInventory({ includeTracked: true });
+			} while (!applied || this.rereadAgain);
+		} finally {
+			this.reread = null;
+		}
+	}
+
 	async syncSceneInventory(options?: { persist?: boolean }): Promise<void> {
+		await this.scanSceneInventory(options);
+	}
+
+	// False when a newer scan or a new target overtook this one, so nothing changed.
+	private async scanSceneInventory(options?: { persist?: boolean; includeTracked?: boolean }): Promise<boolean> {
 		const run = ++this.inventoryResolution;
 		// RT can switch books while this plugin stays loaded. Resolve the scope
 		// before scanning so inventory and book-dependent UI share one identity.
 		await this.refreshActiveBookScope();
 		const scope = JSON.stringify(this.activeBookScope);
 		this.disconnectedManuscriptFolders = knownManuscriptFolders(this.buildPluginData([])).filter((folder) => !(this.app.vault.getAbstractFileByPath(folder) instanceof TFolder));
-		const { nextIndex, batchPresence, now } = await this.inventoryBuilder.buildFullInventory();
-		if (run !== this.inventoryResolution || scope !== JSON.stringify(this.activeBookScope)) return;
+		const { nextIndex, batchPresence, now } = await this.inventoryBuilder.buildFullInventory(options);
+		if (run !== this.inventoryResolution || scope !== JSON.stringify(this.activeBookScope)) return false;
 
 		const nextRegistry = this.sweepManager.buildFromSceneInventory(this.sweepRegistry, batchPresence, nextIndex, now);
 		const inventoryChanged = !this.sameJsonValue(this.sceneReviewIndex, nextIndex);
 		const registryChanged = !this.sameJsonValue(this.sweepRegistry, nextRegistry);
 		if (!inventoryChanged && !registryChanged) {
-			return;
+			return true;
 		}
 
 		this.sceneReviewIndex = nextIndex;
@@ -1146,6 +1179,7 @@ export class ReviewRegistryService {
 		if (options?.persist !== false) {
 			await this.persistData();
 		}
+		return true;
 	}
 
 	async syncSceneInventoryForSession(

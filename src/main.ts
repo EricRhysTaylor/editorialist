@@ -394,6 +394,7 @@ export default class EditorialistPlugin extends Plugin {
 		formatRelativeTime: (timestamp: number) => formatRelativeTime(timestamp),
 		getBatchDecisionStats: (batchId) => this.registry.getBatchDecisionStats(batchId),
 		openChoiceModal: (options) => openEditorialistChoiceModal(this.app, options),
+		confirmPassCleanup: (...args) => this.confirmPassCleanup(...args),
 		resetBatchHistoryInRegistry: (batchId) => this.registry.resetBatchHistory(batchId),
 		openExistingSweep: (entry) => this.workflow.openExistingSweep(entry),
 		startGuidedSweep: (batchId, importedAt, notePaths) =>
@@ -2238,7 +2239,7 @@ export default class EditorialistPlugin extends Plugin {
 					{ label: "Cancel", value: "cancel" },
 				],
 			});
-			if (choice !== "end") return;
+			if (choice !== "end" || !(await this.confirmClearingAnsweredPass(selected.map((entry) => entry.batchId)))) return;
 			if (selected.some((entry) => JSON.stringify(entry.importedNotePaths) !== JSON.stringify(this.getSweepRegistryEntry(entry.batchId)?.importedNotePaths))) {
 				throw new Error("The selected scenes changed. Choose Clear feedback from scenes again.");
 			}
@@ -2268,6 +2269,35 @@ export default class EditorialistPlugin extends Plugin {
 		}
 	}
 
+	// The response to an editor is composed from the review blocks alone, and the
+	// author's replies are saved under the pass's own ID, so importing the
+	// feedback again would not bring them back. Asked only for a finished pass
+	// from a person (Eric, 2026-12-24). Every action that clears
+	// feedback asks here, once. With `notePaths`, only the feedback in those notes goes.
+	private async confirmClearingAnsweredPass(batchIds: readonly string[], notePaths?: readonly string[]): Promise<boolean> {
+		for (const batchId of batchIds) {
+			if (this.getSweepRegistryEntry(batchId)?.status !== "completed") continue;
+			const scenes = ((await this.collectBatchScenes(batchId))?.scenes ?? []).filter((scene) => !notePaths || notePaths.includes(scene.notePath));
+			if (!batchResponder(scenes.flatMap((scene) => [...scene.suggestions, ...scene.memos]), batchId)) continue;
+			return await openEditorialistChoiceModal(this.app, {
+				title: "Clear feedback from scenes?",
+				description: "Your response to your editor is built from this feedback. Once it's cleared, you can't build that response from these scenes.",
+				choices: [
+					{ label: "Cancel", value: "cancel" },
+					{ label: "Clear anyway", value: "clear" },
+				],
+			}) === "clear";
+		}
+		return true;
+	}
+
+	private confirmClearingNotes(notePaths: readonly string[]): Promise<boolean> {
+		const batchIds = this.registry.getSweepRegistryEntries()
+			.filter((entry) => entry.importedNotePaths.some((path) => notePaths.includes(path)))
+			.map((entry) => entry.batchId);
+		return this.confirmClearingAnsweredPass(batchIds, notePaths);
+	}
+
 	// Sweep batches in the active book that are fully decided and still carry a
 	// review block — i.e. cleanable right now. Powers the panel header's Clean
 	// action so the user never has to hunt for per-card clean links.
@@ -2283,19 +2313,78 @@ export default class EditorialistPlugin extends Plugin {
 			.map((entry) => entry.batchId);
 	}
 
+	// Every clean-up confirms here. The notes are read before the question and
+	// again right after the last answer. If what would be cleaned has changed, it
+	// asks again. Null when the author chose to keep the feedback.
+	private async confirmUnchanged<T>(
+		read: () => readonly T[],
+		describe: (item: T) => string,
+		ask: (items: readonly T[]) => Promise<boolean>,
+	): Promise<readonly T[] | null> {
+		const readPlan = async () => {
+			await this.registry.rereadSceneInventory();
+			const items = read();
+			return { items, key: JSON.stringify(items.map(describe).sort()) };
+		};
+		let plan = await readPlan();
+		for (;;) {
+			if (!(await ask(plan.items))) return null;
+			const current = await readPlan();
+			if (current.key === plan.key) return current.items;
+			plan = current;
+		}
+	}
+
+	// Asks before cleaning finished passes, and returns the passes to clean, or none.
+	private async confirmPassCleanup(
+		candidates: () => readonly string[],
+		ask: (passes: readonly ReviewSweepRegistryEntry[]) => Promise<boolean>,
+		nothingReady: () => string = () => "No resolved passes are ready to clean.",
+	): Promise<string[]> {
+		const passes = await this.confirmUnchanged(
+			() => {
+				const ids = new Set(candidates());
+				return this.getSweepRegistryEntries().filter((entry) =>
+					ids.has(entry.batchId) && isBatchReadyToClean(entry, this.getBatchDecisionStats(entry.batchId)));
+			},
+			(entry) => [entry.batchId, ...[...entry.importedNotePaths].sort()].join("\n"),
+			async (ready) => {
+				if (ready.length === 0) {
+					this.refreshReviewPanel();
+					new Notice(nothingReady());
+					return false;
+				}
+				return (await ask(ready)) && (await this.confirmClearingAnsweredPass(ready.map((entry) => entry.batchId)));
+			},
+		);
+		return passes?.map((entry) => entry.batchId) ?? [];
+	}
+
+	// The same for clean-ups that work scene by scene. A pass that finishes or
+	// reopens counts as a change, because the warning about an editor's pass depends on it.
+	private async confirmSceneCleanup(
+		candidates: () => readonly SceneReviewRecord[],
+		ask: (scenes: readonly SceneReviewRecord[]) => Promise<boolean>,
+	): Promise<string[] | null> {
+		const scenes = await this.confirmUnchanged(
+			candidates,
+			(record) => [
+				record.notePath,
+				...record.batchIds.map((id) => `${id} ${this.getSweepRegistryEntry(id)?.status === "completed"}`).sort(),
+			].join("\n"),
+			async (records) => (await ask(records)) && (await this.confirmClearingNotes(records.map((record) => record.notePath))),
+		);
+		return scenes?.map((record) => record.notePath) ?? null;
+	}
+
 	// Remove the review blocks of every cleanable batch in one pass — one sync,
 	// one summary notice, one panel refresh. Returns the batch count cleaned.
 	async cleanReadyBatches(): Promise<number> {
-		const batchIds = this.getCleanableBatchIds();
+		const batchIds = await this.confirmPassCleanup(
+			() => this.getCleanableBatchIds(),
+			({ length }) => this.confirmReviewBlockRemoval(`This removes the imported review blocks of ${length} resolved ${length === 1 ? "pass" : "passes"} from their scenes.`),
+		);
 		if (batchIds.length === 0) {
-			new Notice("No resolved passes are ready to clean.");
-			return 0;
-		}
-		if (
-			!(await this.confirmReviewBlockRemoval(
-				`This removes the imported review blocks of ${batchIds.length} resolved ${batchIds.length === 1 ? "pass" : "passes"} from their scenes.`,
-			))
-		) {
 			return 0;
 		}
 		let blocksRemoved = 0;
@@ -3923,8 +4012,20 @@ export default class EditorialistPlugin extends Plugin {
 		// like every other cleanup does. Settings' bulk cleanups already gate on
 		// confirmDestructiveAction; this single-scene path was the one destructive
 		// action in the product that fired straight off the click.
+		// Offered on a finished scene only, so it cleans only while the scene is finished.
 		const sceneName = notePath.split("/").pop()?.replace(/\.md$/i, "")?.trim() || notePath;
-		if (!(await this.confirmReviewBlockRemoval(`This removes the imported review blocks from “${sceneName}”.`))) {
+		const confirmed = await this.confirmSceneCleanup(
+			() => this.getSceneReviewRecords().filter((record) => record.notePath === notePath && record.status === "completed"),
+			async (scenes) => {
+				if (scenes.length === 0) {
+					this.refreshReviewPanel();
+					new Notice(`No completed ${this.getSweepUnitLabel(2, notePath)} were ready for cleanup.`);
+					return false;
+				}
+				return this.confirmReviewBlockRemoval(`This removes the imported review blocks from “${sceneName}”.`);
+			},
+		);
+		if (!confirmed) {
 			return;
 		}
 
@@ -3965,7 +4066,16 @@ export default class EditorialistPlugin extends Plugin {
 		);
 	}
 
-	async cleanupSceneReviewNotes(notePaths: string[]): Promise<CleanupOutcome> {
+	// `confirm` asks Settings' own question. Null when the author chose to keep the feedback.
+	private async cleanupSceneReviewNotes(candidates: () => readonly SceneReviewRecord[], confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
+		let asked = false;
+		const notePaths = await this.confirmSceneCleanup(candidates, async (scenes) => {
+			// Every scene dropped out after the first answer: nothing is left to ask about.
+			if (asked && scenes.length === 0) return true;
+			asked = true;
+			return confirm();
+		});
+		if (!notePaths) return null;
 		let removedCount = 0;
 		let skippedUnfencedCount = 0;
 		for (const notePath of notePaths) {
@@ -4000,18 +4110,13 @@ export default class EditorialistPlugin extends Plugin {
 		return { removedCount, skippedUnfencedCount };
 	}
 
-	async cleanupCompletedSceneReviewNotes(activeBookOnly = false): Promise<CleanupOutcome> {
-		const notePaths = this.getSceneReviewRecords({ activeBookOnly })
-			.filter((record) => record.status === "completed")
-			.map((record) => record.notePath);
-		return this.cleanupSceneReviewNotes(notePaths);
+	async cleanupCompletedSceneReviewNotes(activeBookOnly: boolean, confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
+		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly }).filter((record) => record.status === "completed"), confirm);
 	}
 
-	async cleanupAllSceneReviewNotes(activeBookOnly = false): Promise<CleanupOutcome> {
-		const notePaths = this.getSceneReviewRecords({ activeBookOnly })
-			.filter((record) => record.batchCount > 0)
-			.map((record) => record.notePath);
-		return this.cleanupSceneReviewNotes(notePaths);
+	// Clears every tracked scene, finished or not, as its question says.
+	async cleanupAllSceneReviewNotes(activeBookOnly: boolean, confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
+		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly }).filter((record) => record.batchCount > 0), confirm);
 	}
 
 	// A contributor's imported passes, newest first, labelled for choosing one.
@@ -4184,38 +4289,17 @@ export default class EditorialistPlugin extends Plugin {
 		if (batchIds.length === 0) {
 			return;
 		}
-		// The passes that can be cleaned now and their scenes, read from the notes.
-		const readPlan = async () => {
-			await this.registry.syncSceneInventory();
-			const passes = this.getSweepRegistryEntries()
-				.filter((entry) => batchIds.includes(entry.batchId) && isBatchReadyToClean(entry, this.getBatchDecisionStats(entry.batchId)));
-			return {
-				batchIds: passes.map((entry) => entry.batchId),
-				sceneCount: countPassScenes(passes),
-				key: JSON.stringify(passes.map((entry) => [entry.batchId, ...[...entry.importedNotePaths].sort()].join("\n")).sort()),
-			};
-		};
-		let plan = await readPlan();
-		for (;;) {
-			if (plan.batchIds.length === 0) {
-				this.refreshReviewPanel();
-				new Notice("No resolved passes are ready to clean.");
-				return;
-			}
-			const scenes = `${plan.sceneCount} ${plan.sceneCount === 1 ? "scene" : "scenes"}`;
-			const prompt =
-				plan.batchIds.length === 1
-					? `This removes this pass's imported review blocks from ${scenes}.`
-					: `This removes the imported review blocks of ${plan.batchIds.length} passes from ${scenes}.`;
-			if (!(await this.confirmReviewBlockRemoval(prompt))) {
-				return;
-			}
-			// Clean only what the confirmation described; if it changed while open, ask again.
-			const current = await readPlan();
-			if (current.key === plan.key) break;
-			plan = current;
+		const confirmed = await this.confirmPassCleanup(() => batchIds, (passes) => {
+			const sceneCount = countPassScenes(passes);
+			const scenes = `${sceneCount} ${sceneCount === 1 ? "scene" : "scenes"}`;
+			return this.confirmReviewBlockRemoval(passes.length === 1
+				? `This removes this pass's imported review blocks from ${scenes}.`
+				: `This removes the imported review blocks of ${passes.length} passes from ${scenes}.`);
+		});
+		if (confirmed.length === 0) {
+			return;
 		}
-		for (const batchId of plan.batchIds) {
+		for (const batchId of confirmed) {
 			await this.batchProcessor.cleanupReviewBatchById(batchId);
 		}
 		// Refresh so the Recent Reviews row that triggered this (and its Clean
