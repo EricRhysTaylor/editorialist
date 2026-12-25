@@ -511,6 +511,40 @@ describe("an accepted suggestion after a restart", () => {
 			expect(decisions(run)).toEqual([]);
 		});
 
+		// The plugin has not read the note since the author put the words back.
+		it.each([
+			["an edit", "The rain fell. She grinned widely.", EDIT],
+			["an edit whose new wording is also elsewhere", "She smiled. The rain fell. She grinned widely.", EDIT],
+			["added text", "The rain fell.\n\nShe left.", added("append")],
+			["a cut", "The rain fell. She grinned widely.", "=== CUT ===\nTarget: She grinned widely."],
+		])("is open, with nothing saved, when it is undone in the editor and the block is formalized right after: %s", async (_name, prose, entry) => {
+			const note = { text: `${prose}\n\n${raw(entry)}` };
+			const before = note.text;
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			expect(note.text).not.toBe(before);
+			note.text = before;
+			await formalize(note, run);
+			expect(note.text).toContain("BatchId: b7");
+			expect(decisions(run)).toEqual([]);
+			for (const each of [run, start(note, run.save())]) expect(statuses(each)).toEqual(["pending"]);
+		});
+
+		it("keeps the acceptance when the import can't be saved, unless it was undone in the editor first", async () => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${raw(EDIT)}` };
+			const before = note.text;
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			note.text = before;
+			await formalize(note, run, async () => { throw new Error("disk full"); });
+			expect(note.text).toBe(before);
+			run.rebuild();
+			expect(statuses(run)).toEqual(["pending"]);
+			await run.machine.applySuggestionById(run.first().id);
+			expect(note.text.match(/She smiled\./g)).toHaveLength(2);
+			expect(statuses(run)).toEqual(["accepted"]);
+		});
+
 		it("keeps every other decision of the block when it is formalized", async () => {
 			const note = { text: `The rain fell. She grinned widely.\n\n${raw(`${EDIT}\n\n${EDIT}`)}` };
 			const run = start(note);

@@ -872,6 +872,8 @@ export class ReviewRegistryService {
 			if (!accepted) continue;
 			// Taken here, so the next entry with the same words finds its own.
 			this.rawAcceptances.delete(rawKey);
+			// Undone in the note since, before anything read the note again: the acceptance ends here.
+			if (accepted.applied && isChangeUndone(noteText, accepted.applied)) continue;
 			found.push({ suggestion, rawKey, accepted });
 		}
 		// Saved in the order they were accepted: each is recorded beside the earlier ones, as the note read then.
