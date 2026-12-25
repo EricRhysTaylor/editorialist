@@ -747,6 +747,83 @@ describe("an accepted suggestion after a restart", () => {
 		});
 	});
 
+	describe("two edits close together", () => {
+		const NODDED = edit("He nodded.", "He left.");
+		const statuses = (run: ReturnType<typeof start>) => run.all().map((item) => item.status);
+		const both = async (accept: (run: ReturnType<typeof start>) => Promise<unknown>) => {
+			const note = { text: `She grinned widely. He nodded.\n\n${block(`${EDIT}\n\n${NODDED}`)}` };
+			const before = note.text;
+			const run = start(note);
+			await accept(run);
+			expect(note.text.startsWith("She smiled. He left.\n")).toBe(true);
+			return { note, before, run };
+		};
+		const together = (run: ReturnType<typeof start>) => run.machine.applySuggestionsAsBatch(run.all().map((item) => item.id));
+		const inTurn = async (run: ReturnType<typeof start>) => { for (const { id } of run.all()) await run.machine.applySuggestionById(id); };
+		const lastFirst = async (run: ReturnType<typeof start>) => { for (const { id } of [...run.all()].reverse()) await run.machine.applySuggestionById(id); };
+
+		it.each([["together", together], ["one after the other", inTurn], ["the later one first", lastFirst]])("both open again when the scene is put back as it was, accepted %s", async (_name, accept) => {
+			const { note, before, run } = await both(accept);
+			let saved = run.save();
+			for (let restarts = 0; restarts < 2; restarts++) {
+				const next = start(note, saved);
+				expect(statuses(next)).toEqual(["accepted", "accepted"]);
+				await next.sync();
+				saved = next.save();
+			}
+			note.text = before;
+			const undone = start(note, saved);
+			expect(statuses(undone)).toEqual(["pending", "pending"]);
+			await undone.sync();
+			expect(statuses(start(note, undone.save()))).toEqual(["pending", "pending"]);
+			expect(Object.keys(undone.service.buildPluginData([]).reviewDecisionIndex)).toHaveLength(0);
+		});
+
+		it.each([["together", together], ["one after the other", inTurn], ["the later one first", lastFirst]])("only the one undone by hand opens again, accepted %s", async (_name, accept) => {
+			const { note, run } = await both(accept);
+			const applied = note.text;
+			note.text = applied.replace("He left.", "He nodded.");
+			expect(statuses(start(note, run.save()))).toEqual(["accepted", "pending"]);
+			note.text = applied.replace("She smiled.", "She grinned widely.");
+			expect(statuses(start(note, run.save()))).toEqual(["pending", "accepted"]);
+		});
+
+		const RAN = edit("They ran.", "They walked.");
+		it.each([[[0, 1, 2]], [[2, 1, 0]], [[1, 0, 2]], [[0, 2, 1]], [[1, 2, 0]]])("three in one line open again, accepted in the order %j", async (order) => {
+			const note = { text: `She grinned widely. He nodded. They ran.\n\n${block(`${EDIT}\n\n${NODDED}\n\n${RAN}`)}` };
+			const before = note.text;
+			const run = start(note);
+			for (const at of order) await run.machine.applySuggestionById(run.all()[at]!.id);
+			const applied = note.text;
+			expect(applied.startsWith("She smiled. He left. They walked.\n")).toBe(true);
+			const next = start(note, run.save());
+			expect(statuses(next)).toEqual(["accepted", "accepted", "accepted"]);
+			await next.sync();
+			for (const [at, [revised, original]] of [["She smiled.", "She grinned widely."], ["He left.", "He nodded."], ["They walked.", "They ran."]].entries()) {
+				note.text = applied.replace(revised!, original!);
+				expect(statuses(start(note, next.save()))).toEqual(["accepted", "accepted", "accepted"].map((status, index) => index === at ? "pending" : status));
+			}
+			note.text = before;
+			const undone = start(note, next.save());
+			expect(statuses(undone)).toEqual(["pending", "pending", "pending"]);
+			await undone.sync();
+			expect(Object.keys(undone.service.buildPluginData([]).reviewDecisionIndex)).toHaveLength(0);
+		});
+
+		it.each([["in turn", inTurn], ["the later one first", lastFirst]])("both open again when they were accepted %s in a block an AI wrote, formalized since", async (_name, accept) => {
+			const note = { text: `She grinned widely. He nodded.\n\n${raw(`${EDIT}\n\n${NODDED}`)}` };
+			const before = note.text;
+			const run = start(note);
+			await accept(run);
+			await formalize(note, run);
+			const saved = run.save();
+			expect(statuses(start(note, saved))).toEqual(["accepted", "accepted"]);
+			note.text = note.text.replace("She smiled. He left.", "She grinned widely. He nodded.");
+			expect(note.text).not.toBe(before);
+			expect(statuses(start(note, saved))).toEqual(["pending", "pending"]);
+		});
+	});
+
 	it.each([
 		["a shortening with the same words later", "She ran quickly. She ran to him.", edit("She ran quickly", "She ran"), 0, "She ran"],
 		["a shortening with the same words earlier", "She ran to him. She ran quickly.", edit("She ran quickly", "She ran"), 16, "She ran"],

@@ -795,7 +795,7 @@ export class ReviewRegistryService {
 		options?: { persist?: boolean; sessionId?: string; sessionStartedAt?: number; change?: NoteChange },
 	): Promise<void> {
 		const { change } = options ?? {};
-		const applied = change && recordAppliedChange(change.before, change.after);
+		const applied = change && recordAppliedChange(change.before, change.after, this.acceptedChangesIn(notePath));
 		const noteText = change?.before ?? this.openNoteTextResolver(notePath);
 		this.rawAcceptances.delete(this.findRawKey(notePath, noteText, suggestion));
 		const rawKey = this.rawKeyOf(notePath, noteText, suggestion);
@@ -808,6 +808,15 @@ export class ReviewRegistryService {
 		if (changed && options?.persist !== false) {
 			await this.persistData();
 		}
+	}
+
+	// What is saved of every accepted change in the note. A change accepted beside
+	// one of them cuts back what that one says of the text around it.
+	private acceptedChangesIn(notePath: string): AppliedChange[] {
+		const heads = this.getNoteIdentityKeys(notePath).map((identity) => `${identity}::`);
+		const saved = Object.values(this.reviewDecisionIndex).filter(({ key, status }) => status === "accepted" && heads.some((head) => key.startsWith(head)));
+		const raw = [...this.rawAcceptances].filter(([key]) => (JSON.parse(key) as [string])[0] === notePath).map(([, accepted]) => accepted);
+		return [...saved, ...raw].flatMap(({ applied }) => applied ? [applied] : []);
 	}
 
 	// Names an entry of a raw block by its note, the block's text and its place
@@ -852,19 +861,26 @@ export class ReviewRegistryService {
 		const entries = this.reviewEngine.buildSession(notePath, noteText, null).suggestions;
 		const { suggestions } = this.reviewEngine.buildSession(notePath, stamp(noteText, rawBlock), null);
 		const moved: Array<{ rawKey: string; accepted: RawAcceptance; key: string }> = [];
+		const accepting = [...this.rawAcceptances.keys()];
+		const found: Array<{ suggestion: ReviewSuggestion; rawKey: string; accepted: RawAcceptance }> = [];
 		for (const suggestion of suggestions.filter(({ source }) => source.batchId === batchId)) {
 			const { blockIndex, entryIndex } = suggestion.source;
 			const entry = entries.find(({ source }) => source.blockIndex === blockIndex && source.entryIndex === entryIndex);
 			const rawKey = entry ? this.findRawKey(notePath, noteText, entry, JSON.stringify([notePath, rawBlock, entryIndex])) : "";
 			const accepted = this.rawAcceptances.get(rawKey);
 			if (!accepted) continue;
+			// Taken here, so the next entry with the same words finds its own.
+			this.rawAcceptances.delete(rawKey);
+			found.push({ suggestion, rawKey, accepted });
+		}
+		// Saved in the order they were accepted: each is recorded beside the earlier ones, as the note read then.
+		for (const { suggestion, rawKey, accepted } of found.sort((one, other) => accepting.indexOf(one.rawKey) - accepting.indexOf(other.rawKey))) {
 			const { before, after } = accepted.change;
 			// The note as it read then has the block as it read then.
 			const [, block] = JSON.parse(rawKey) as [string, string, number];
-			const key = this.decisionIndex.saveAcceptance(this.reviewDecisionIndex, notePath, suggestion, batchId, recordAppliedChange(stamp(before, block), stamp(after, block)));
-			if (!key) continue;
-			this.rawAcceptances.delete(rawKey);
-			moved.push({ rawKey, accepted, key });
+			const key = this.decisionIndex.saveAcceptance(this.reviewDecisionIndex, notePath, suggestion, batchId, recordAppliedChange(stamp(before, block), stamp(after, block), this.acceptedChangesIn(notePath)));
+			if (key) moved.push({ rawKey, accepted, key });
+			else this.rawAcceptances.set(rawKey, accepted);
 		}
 		return {
 			saved: moved.length > 0 ? this.persistData() : Promise.resolve(),
