@@ -11,6 +11,7 @@ import type {
 	ReviewTargetRef,
 } from "../models/ReviewSuggestion";
 import { anchorEditBody, rewriteAnchorEdit } from "./AnchorDirective";
+import { keepsPunctuationChange } from "./AcceptedChange";
 import { FORMATTING_CONFLICT_REASON, FORMATTING_KEPT_REASON, planEmphasisReplacement } from "./EmphasisCarry";
 import { createSuggestionApplyPlan, getSuggestionPrimaryTarget, getSuggestionSignatureParts } from "./OperationSupport";
 import { findApproximateMatch, findExactMatches, findFuzzyMatches, normalizeMatchText } from "./TextMatching";
@@ -78,7 +79,7 @@ export class MatchEngine {
 		if (matched.operation === "move") {
 			return Boolean(matched.location.relocation?.canApply);
 		}
-		const body = parsed.operation === "edit" && matched.parsedParts ? anchorEditBody(parsed.payload.original, parsed.payload.revised) : null;
+		const body = parsed.operation === "edit" && (matched.parsedParts || insertion) ? anchorEditBody(parsed.payload.original, parsed.payload.revised) : null;
 		if (body) {
 			return !this.isInserted(noteText, body, insertion);
 		}
@@ -87,14 +88,20 @@ export class MatchEngine {
 		if ((target?.matchType !== "exact" && target?.matchType !== "formatting") || startOffset === undefined || endOffset === undefined) {
 			return false;
 		}
-		const replacements = matched.operation === "edit"
-			? [matched.payload.revised]
-			: matched.operation === "cut" ? [] : [matched.payload.suggestion];
-		return !replacements.some((text) => text && [
-			...findExactMatches(noteText, text).map((start) => ({ startOffset: start, endOffset: start + text.length })),
-			// The very same words are the old text when only punctuation or italics changed.
-			...findFuzzyMatches(noteText, text).filter((range) => range.endOffset - range.startOffset > endOffset - startOffset),
-		].some((range) => range.startOffset <= startOffset && endOffset <= range.endOffset));
+		const revised = matched.operation === "edit" ? matched.payload.revised : matched.operation === "cut" ? "" : matched.payload.suggestion;
+		if (!revised) {
+			return true;
+		}
+		// The words are the same before and after, so finding them decides nothing. A
+		// payload that matching took from the note is not the old text to compare with.
+		const kept = matched.parsedParts ? null : keepsPunctuationChange(noteText, startOffset, endOffset, target.text, revised);
+		if (kept !== null) {
+			return !kept;
+		}
+		return ![
+			...findExactMatches(noteText, revised).map((start) => ({ startOffset: start, endOffset: start + revised.length })),
+			...findFuzzyMatches(noteText, revised),
+		].some((range) => range.startOffset <= startOffset && endOffset <= range.endOffset);
 	}
 
 	/** Whether text added next to a paragraph is still in the note, wherever the author has written since. */
@@ -151,17 +158,13 @@ export class MatchEngine {
 		noteText: string,
 		suggestion: EditSuggestion,
 	): (EditSuggestion & { directiveReason: string }) | null {
-		const rewrite = rewriteAnchorEdit(
-			noteText,
-			suggestion.payload.original,
-			suggestion.payload.revised,
-		);
+		// Once it is in, the directive could point at a paragraph written since, or at none.
+		const saved = suggestion.status === "accepted" ? suggestion.insertion : undefined;
+		const rewrite = saved ?? rewriteAnchorEdit(noteText, suggestion.payload.original, suggestion.payload.revised);
 		if (!rewrite) {
 			return null;
 		}
-		// Once it is in, the directive could point at a paragraph written since.
-		const saved = suggestion.status === "accepted" ? suggestion.insertion : undefined;
-		const { original, revised } = saved ?? rewrite;
+		const { original, revised } = rewrite;
 		const body = anchorEditBody(suggestion.payload.original, suggestion.payload.revised) ?? "";
 
 		return {
@@ -169,7 +172,7 @@ export class MatchEngine {
 			parsedParts: suggestion.parsedParts ?? getSuggestionSignatureParts(suggestion),
 			insertion: saved ?? { original, revised, copies: countMatches(noteText, body) },
 			payload: { original, revised },
-			directiveReason: rewrite.reason,
+			directiveReason: "reason" in rewrite ? rewrite.reason : "",
 		};
 	}
 
