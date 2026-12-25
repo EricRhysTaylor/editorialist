@@ -337,8 +337,17 @@ describe("an accepted suggestion after a restart", () => {
 				expect(records(next)).toEqual([[status, "b2"]]);
 				const again = start(note, next.save());
 				expect(again.all()[1]!.status).toBe(status);
-				expect(again.first().status).not.toBe("accepted");
+				expect(["pending", "unresolved"]).toContain(again.first().status);
 			}
+		});
+
+		it("does not share a rejection with another pass", async () => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${block(EDIT)}\n\n${block(EDIT, "b2")}` };
+			const run = start(note);
+			await run.service.persistReviewDecision(PATH, run.first(), "rejected");
+			expect(statuses(start(note, run.save()))).toEqual(["rejected", "pending"]);
+			await run.service.persistReviewDecision(PATH, run.all()[1]!, "deferred");
+			expect(statuses(start(note, run.save()))).toEqual(["rejected", "deferred"]);
 		});
 
 		it("does not end the same entry's rejection in another pass when it is saved", async () => {
@@ -363,7 +372,7 @@ describe("an accepted suggestion after a restart", () => {
 		const older = (run: ReturnType<typeof start>, sessionId?: string) => {
 			const data = run.save() as { reviewDecisionIndex: Record<string, { key: string; sessionId?: string }> };
 			const [record] = Object.values(data.reviewDecisionIndex);
-			const key = record!.key.replace(/::accepted::b1::0$/, "");
+			const key = record!.key.replace(/::pass::b1::0$/, "");
 			data.reviewDecisionIndex = { [key]: { ...record!, key, sessionId } };
 			return data;
 		};
@@ -403,7 +412,7 @@ describe("an accepted suggestion after a restart", () => {
 				persistContributorProfilesIfNeeded: async () => undefined,
 				findDuplicateSweep: () => null,
 				recordImportedBatch: async () => undefined,
-				saveRawAcceptances: (...args: Parameters<typeof run.service.saveRawAcceptances>) => run.service.saveRawAcceptances(...args),
+				saveRawDecisions: (...args: Parameters<typeof run.service.saveRawDecisions>) => run.service.saveRawDecisions(...args),
 			} as unknown as ReviewBatchProcessorHost).formalizeAuthoredReviewBlockInActiveNote(false);
 			expect(note.text).toContain("BatchId: b7");
 		}
@@ -419,13 +428,61 @@ describe("an accepted suggestion after a restart", () => {
 			await formalize(note, run);
 			expect(run.first().status).toBe("accepted");
 			expect(run.saves.at(-1)).toEqual(run.save());
-			expect(Object.values(run.service.buildPluginData([]).reviewDecisionIndex).map((record) => [record.status, record.sessionId, record.key.split("::").slice(-3)])).toEqual([["accepted", "b7", ["accepted", "b7", "0"]]]);
+			expect(Object.values(run.service.buildPluginData([]).reviewDecisionIndex).map((record) => [record.status, record.sessionId, record.key.split("::").slice(-3)])).toEqual([["accepted", "b7", ["pass", "b7", "0"]]]);
 			await expectAccepted(note, run.save());
 		});
 
 		const SMILED = "She smiled. The rain fell on the town all day, and no one came to the door.";
 		const statuses = (run: ReturnType<typeof start>) => run.all().map((item) => item.status);
 		const decisions = (run: ReturnType<typeof start>) => Object.keys(run.service.buildPluginData([]).reviewDecisionIndex);
+
+		it.each([
+			["added text", "The rain fell.\n\nShe left.", added("append"), "The door closed."],
+			["a condense by its first and last words", "The rain fell hard on the town all day and stopped at dusk. The end.", "=== CONDENSE ===\nTarget: \"The rain fell\" → \"stopped at dusk.\"\nSuggestion: The rain fell and stopped at dusk.", "The rain fell and stopped at dusk."],
+		])("stays accepted when the panel is rebuilt: %s", async (_name, prose, entry, text) => {
+			const note = { text: `${prose}\n\n${raw(entry)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			for (let times = 0; times < 2; times++) {
+				run.rebuild();
+				expect(run.first().status).toBe("accepted");
+				await run.machine.applySuggestionsAsBatch(run.all().filter((item) => item.status === "pending").map((item) => item.id));
+				expect(note.text.split("```")[0]!.split(text)).toHaveLength(2);
+			}
+		});
+
+		it.each([["saved now", false], ["saved by 3.8.1", true]])("keeps the same entry's rejection in an imported pass, %s", async (_name, isOlder) => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${block(EDIT)}\n\n${raw(EDIT)}` };
+			const first = start(note);
+			await first.service.persistReviewDecision(PATH, first.first(), "rejected");
+			const data = first.save() as { reviewDecisionIndex: Record<string, { key: string }> };
+			const [record] = Object.values(data.reviewDecisionIndex);
+			const key = record!.key.replace(/::pass::b1::0$/, "");
+			if (isOlder) data.reviewDecisionIndex = { [key]: { ...record!, key } };
+			const run = start(note, data);
+			await run.machine.applySuggestionById(run.all()[1]!.id);
+			const next = start(note, run.save());
+			expect(next.first().status).toBe("rejected");
+			expect(next.all()[1]!.status).not.toBe("rejected");
+		});
+
+		it.each(["rejected", "deferred", "rewritten"] as const)("keeps an entry %s when it is formalized", async (status) => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${block(CUT)}\n\n${raw(EDIT)}` };
+			const run = start(note);
+			// The note's first imported pass is the current one for every entry in it.
+			await run.service.persistReviewDecision(PATH, run.all()[1]!, status, { sessionId: "b1" });
+			await formalize(note, run);
+			for (const each of [run, start(note, run.save())]) expect(statuses(each)).toEqual(["pending", status]);
+		});
+
+		it("is not saved by formalizing after the revision history is reset", async () => {
+			const note = { text: `She smiled. The rain fell. She grinned widely.\n\n${raw(EDIT)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			await run.service.resetAllRevisionHistory();
+			await formalize(note, run);
+			expect(decisions(run)).toEqual([]);
+		});
 
 		it("saves no acceptance, and drops an earlier decision, before it is formalized", async () => {
 			const note = { text: `The rain fell. She grinned widely.\n\n${raw(EDIT)}` };

@@ -794,12 +794,16 @@ export class ReviewRegistryService {
 	}
 
 	// The raw block with `rawBlock` for its text was given a batch: `stamp` does
-	// that to a note, and `stampedNote` is the open one. What the author accepted
-	// in it since the plugin started is saved under that batch. Call it before the
-	// open note changes: the next session is built from the note.
-	async saveRawAcceptances(notePath: string, rawBlock: string, stampedNote: string, batchId: string, stamp: (noteText: string) => string): Promise<void> {
+	// that to a note, and `stampedNote` is the open one. What the author decided
+	// in it is saved under that batch: what they accepted since the plugin
+	// started, and what was saved of the rest. Call it before the open note
+	// changes: the next session is built from the note.
+	async saveRawDecisions(notePath: string, rawBlock: string, stampedNote: string, batchId: string, stamp: (noteText: string) => string): Promise<void> {
 		const { suggestions } = this.reviewEngine.buildSession(notePath, stampedNote, null);
 		let saved = false;
+		for (const suggestion of suggestions) {
+			if (suggestion.source.batchId === batchId) saved = this.decisionIndex.moveRawDecision(this.reviewDecisionIndex, notePath, suggestion) || saved;
+		}
 		for (const [key, { block, entryIndex, change, ...accepted }] of this.rawAcceptances) {
 			if (accepted.notePath !== notePath || block !== rawBlock) continue;
 			this.rawAcceptances.delete(key);
@@ -925,6 +929,11 @@ export class ReviewRegistryService {
 				continue;
 			}
 
+			// First, so each entry reads its own pass's decision below.
+			const restampedDecisions = this.decisionIndex.restampSessionBatchAttribution(
+				this.reviewDecisionIndex,
+				this.reviewEngine.buildSession(notePath, noteText, null),
+			);
 			const session = this.applyPersistedReviewState(
 				this.reviewEngine.buildSession(notePath, noteText, null),
 			);
@@ -935,10 +944,6 @@ export class ReviewRegistryService {
 					...new Set([...this.getNoteIdentityKeys(path), ...this.getHistoricalNoteIdentityKeys(path)]),
 				],
 				{ sessionId: this.resolveCurrentBatchId(null, noteText) ?? undefined },
-			);
-			const restampedDecisions = this.decisionIndex.restampSessionBatchAttribution(
-				this.reviewDecisionIndex,
-				session,
 			);
 			if (didChange) {
 				index = nextIndex;
@@ -1336,6 +1341,7 @@ export class ReviewRegistryService {
 		this.reviewerSignalIndex = {};
 		this.sceneReviewIndex = {};
 		this.sweepRegistry = {};
+		this.rawAcceptances.clear();
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
 

@@ -206,7 +206,8 @@ export class ReviewEngine {
 			suggestion.executionMode,
 			suggestion.contributor.displayName,
 			getLegacyContributorSignatureKind(suggestion.contributor),
-			...getSuggestionSignatureParts(suggestion),
+			// Matching can replace the payload, so the entry's own words identify it.
+			...(suggestion.parsedParts ?? getSuggestionSignatureParts(suggestion)),
 			suggestion.why ?? "",
 		].join("\u0000");
 	}
