@@ -66,6 +66,7 @@ const READ_AS: ((text: string) => string)[] = [
 	(text) => text.replace(new RegExp(LITERAL.slice(2, 4).join("|"), "g"), "1"),
 	(text) => text.replace(/\[\[(?:[^[\]\n]*\|)?([^[\]|\n]*)\]\]/g, "$1"),
 	(text) => text.replace(/\[([^[\]\n]*)\](?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^[\]\n]*\])/g, "$1"),
+	(text) => text.replace(/(?<=\p{N})(?:\s*<(su[bp])\b[^<>]*>.*?<\/\1>|<([a-z]+)\b[^<>]*>.*?<\/\2>|[\p{Lm}ªº]+)/giu, ""), // a raised letter, or a tag's text right on a number
 	(text) => text.replace(new RegExp(LITERAL[6]!, "gi"), ""),
 	(text) => text.replace(/&(#?)\w+;/g, (code, number: string) => number || /\d/.test(code) ? "1" : " "),
 ];
@@ -80,7 +81,12 @@ function endsInNumber(text: string): boolean {
 	const read = READ_AS.reduce((left, change) => change(left), line);
 	// A link or a tag that is still there was not read, so any number in it may be the amount.
 	if (/\]\(|\]\[|\[\[|<\/?[a-z]/i.test(read)) return /\p{N}/u.test(line);
-	return /\p{N}[^\p{L}\p{N}.,;:!?…\p{Pd}]*$/u.test(read);
+	// Neither a footnote or a remark in brackets, nor a mark with a name such as ^a, separates a number from its sign.
+	let bare = read;
+	for (let left = ""; left !== bare;) [left, bare] = [bare, bare.replace(/[([{][^()[\]{}]*[)\]}]/g, " ")];
+	bare = bare.replace(/(?<!\p{L})[^\p{L}\p{N}\s.,;:!?…\p{Pd}"'“”‘’]+\p{L}[^\s]*/gu, " ");
+	if (/[([{]/.test(bare)) return /\p{N}/u.test(line);
+	return [read, bare].some((each) => /\p{N}[^\p{L}\p{N}.,;:!?…\p{Pd}]*$/u.test(each));
 }
 /** Whether a comment is a paragraph of its own, which is read right whatever came before it. */
 function isAlone(text: string, item: Removed): boolean {

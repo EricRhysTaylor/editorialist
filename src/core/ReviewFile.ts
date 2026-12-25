@@ -133,7 +133,7 @@ function isInParagraph(text: string, at: number, linkEnd: number): boolean {
 			column = indent + widthOf(mark[0]);
 		}
 		// After a blank line, only the author knows whether an indented line belongs to a list item above.
-		if (index === lines.length - 1) return open || indent - base > 3 || (line.slice(0, line.indexOf("[")).match(/(?<=[-+*.)>])[ \t]+/g) ?? []).some((gap) => widthOf(gap) > 4);
+		if (index === lines.length - 1) return open || indent - base > 3 || (quote && widthOf(/^[ \t]*/.exec(line)![0]) > 3) || (line.slice(0, line.indexOf("[")).match(/(?<=[-+*.)>])[ \t]+/g) ?? []).some((gap) => widthOf(gap) > 4);
 		const rest = item ? line.slice(marks.length).trim() : content;
 		if (!open && !item && indent < column) {
 			column = 0;

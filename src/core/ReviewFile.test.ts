@@ -367,7 +367,7 @@ it.each(["*Move*", "**Cut**", "_Memo_", "* Memo", "*Memory*", "*Memo* she read."
 	expect(file.content).toContain(raw);
 });
 
-it.each(["Before 10:30 the street was empty.", "Before she left: nothing.", "He asked why, and after that: nothing.", "And one more scene: the house.", "Tom, note: it is late."])("keeps a scene where a line like a review header comes before a line that only holds a field's name (%s)", line => {
+it.each(["Before she left: nothing.", "He asked why, and after that: nothing.", "And one more scene: the house.", "“Why?” he asked her: “now?”"])("keeps a scene where a line like a review header comes before a line that only holds a field's name (%s)", line => {
 	for (const header of ["*Move.*", "# Cut"]) {
 		const raw = "Opening.\n\n" + header + "\n\nShe ran.\n\n" + line;
 		expect(reviewProse(raw)).toBe(raw);
@@ -468,9 +468,8 @@ describe("variants", () => {
 		expect(outcome(`Opening.\n\n## Cut\n${line}\n\nEnding.`)).toMatch(UNFENCED);
 	});
 	it.each([
-		"Before 10:30 the street was empty.", "Before 10:30, the street was empty.", "After 9:15 she knew one thing: he was gone.", "After 9:15, she knew one thing: he was gone.",
-		"Why 10:30 and not noon?", "She left before 10:30: nobody saw.", "The clock said 10:30. Before that, nothing.", "Nobody knew why: not even Tom.",
-		"He came after 10:30 and she asked him why: he did not say.", "Before she left: nothing.", "Tom, note: it is late.", "She had one scene to write: the last.",
+		"She left before 10:30: nobody saw.", "The clock said 10:30. Before that, nothing.", "Nobody knew why: not even Tom.",
+		"He came after 10:30 and she asked him why: he did not say.", "Before she left: nothing.", "She had one scene to write: the last.",
 	].flatMap((line) => ["", "> ", "- "].map((start) => [start + line])))("keeps ordinary prose under a one-word line (%s)", (line) => {
 		const raw = `Opening.\n\n*Cut.*\n\n${line}\n\nEnding.`;
 		expect(outcome(raw)).toBe(raw);
@@ -526,8 +525,20 @@ describe("variants", () => {
 		expect(outcome(`Opening.\n\n## Cut\n${line}\n\nEnding.`)).toMatch(UNFENCED);
 	});
 	it.each([
+		"Tom, note: it is late.", "Jane, note: private words", "Before 4:12 cut this line", "before 4:12, cut this line", "Before 10:30 the street was empty.", "After 9:15 she knew one thing: he was gone.", "Why 10:30 and not noon?", "She left, after 10:30, alone.", "At last, before 10:30, she ran.",
+		"“Why?” It was 10:30.", "“Why?” at 4:12 cut this", "“Why?” he said: cut this", "“Why?” Tom asked. Cut at 4:12.", "“Note?” he said: cut this", "“After,” it is late: private",
+	])("stops where a word before the first colon may be a review's field (%s)", (line) => {
+		for (const start of ["", "> ", "- "]) for (const title of ["## Cut", "*Move.*"]) expect([title, outcome(`Opening.\n\n${title}\n\n${start}${line}\n\nEnding.`)]).toEqual([title, expect.stringMatching(UNFENCED)]);
+	});
+	it.each([
+		"Editor notes on the ending", "The editor's notes for Jane", "My notes on how it ends", "Jane's thoughts and notes on the end", "Editor's second round notes on pace", "Reviewer comments on the ending", "Editorial feedback", "Beta reader feedback on the ending", "Notes on the ending", "Notes for Jane", "Note to self", "A note on the ending", "Some notes about 4:12", "Comments", "Line 4, editor notes on the end",
+		"Editor on the ending", "Editor", "The reviewer, on page 4", "Editor says", "Proofreader at 4:12", "**Editor notes** on the _ending_", "Scene notes on the ending", "Private notes from June",
+	])("stops at an editorial label with any words after it (%s)", (label) => {
+		for (const value of ["PRIVATE", "private words"]) expect(outcome(`Opening.\n\n## Cut\n${label}: ${value}\n\nEnding.`)).toMatch(UNFENCED);
+	});
+	it.each([
 		"The editor knew why: he had read it.", "Nobody left any notes: they had fled.",
-		"She left, after 10:30, alone.", "“Why?” he asked. “It is 10:30.”", "“Why?” he asked her: “now?”", "“Why?” my mother asked: “now?”", "She stopped. “Why?” It was 10:30.", "At last, before 10:30, she ran.",
+		"“Why?” he asked. “It is 10:30.”", "“Why?” he asked her: “now?”", "“Why?” my mother asked: “now?”", "\"Why?\" asked Tom: \"now?\"", "The note said: come at once.", "Before long she knew: he was gone.",
 	])("keeps ordinary prose with a time or a question in it (%s)", (line) => {
 		const raw = `Opening.\n\n*Cut.*\n\n${line}\n\nEnding.`;
 		expect(outcome(raw)).toBe(raw);
@@ -550,6 +561,9 @@ describe("variants", () => {
 	it.each([
 		"100 %% sure. %% PRIVATE %% and 50\n%% off.", "100\n%% sure. %% PRIVATE %% and 50 %% off.", "> 100\n> %% sure. %% PRIVATE %% and 50\n> %% off.", "100  \n%% sure. %% PRIVATE %% and 50\\\n%% off.", "- 100\n  %% sure. %% PRIVATE %% and 50\n  %% off.",
 	])("stops when a line break stands between a number and its percent sign (%j)", (raw) => {
+		expect(outcome(raw)).toBe(UNSURE);
+	});
+	it.each(["^[footnote]", "^[see [a](b) and [[c]]]", "^[a [b] c]", "^[a (b", "^a", " ^note-1", "{.small}", " #tag", " (half)", " [about]", "<sup>a</sup>", " <sup><b>a</b></sup>", "<b>a</b>", "ᵃ", "†", "\\", "*^[a]*"].flatMap((mark) => [[mark, `100 %% sure. %% PRIVATE %% and 50${mark} %% off.`], [mark, `100${mark} %% sure. %% PRIVATE %% and 50 %% off.`]]))("stops when %s stands between a number and its percent sign: %s", (_mark, raw) => {
 		expect(outcome(raw)).toBe(UNSURE);
 	});
 	it.each(["She ran in 1912\nand fell. %%PRIVATE%% The end.", "It was 1912.\n%%PRIVATE%%\nThe end 2."])("still leaves out a comment on a line after a number (%j)", (raw) => {
@@ -581,6 +595,7 @@ describe("variants", () => {
 		expect(outcome(`[1]: url ${title}\n[//]: # (KEPT)\n\nEnding.`)).toMatch(/^Close the unfinished comment/);
 	});
 	it.each([
+		"She ran.\n\n    > [//]: # (KEPT)", "    > [//]: # (KEPT)", "She ran.\n\n\t> [//]: # (KEPT)", "She ran.\n\n    > > [//]: # (KEPT)", "She ran.\n\n>     > [//]: # (KEPT)", "- She ran.\n\n      > [//]: # (KEPT)", "She ran.\n\n    > [//]: #\n    > \"KEPT\"",
 		"She ran.\n\n    [//]: # (KEPT)", "    [//]: # (KEPT)", "She ran.\n\n\t[//]: # (KEPT)", "She ran.\n\n    - [//]: # (KEPT)", ">     [//]: # (KEPT)", "-     [//]: # (KEPT)", "# One\n    [//]: # (KEPT)", "- She ran.\n\n      [//]: # (KEPT)", "She ran.\n\n    [//]: #\n    \"KEPT\"",
 	])("stops at an indented line that looks like a link comment (%j)", (raw) => {
 		expect(outcome(`${raw}\n\nEnding.`)).toMatch(/^Close the unfinished comment/);

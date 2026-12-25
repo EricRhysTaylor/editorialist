@@ -37,58 +37,49 @@ const SENTENCE_MARK = /[\p{L},'"‘’“”]$/u;
 // A number, a time or a range, with the words that lead to it: "at 4:12", "line 4", "4:12-4:20".
 const REFERENCE = /(?:\b(?:at|from|in|on|to|lines?|pages?|pp?|para(?:graph)?|ch(?:apter)?)\b\.?\s*)*\d+(?:[:.\p{Pd}]\d+)*/giu;
 const BRACKETS = /[([{]([^()[\]{}]*)[)\]}]/g;
-// "Before 10:30 she knew one thing: he was gone."
-const TIMED_SENTENCE = /^(?:after|before)\s+\d{1,2}(?::\d{2})+,?\s+(?:[\p{L}'’]+\s+){2,}\p{L}/iu;
 // What can come before the first word of a line: a quote's or a list's marks, a task's box, a callout's type.
 const LINE_START = /^[\s>]*(?:(?:[-+]|[([]?(?:\d{1,9}[a-z]?|[a-z]|[ivx]{1,5})[.)\]])\s+)*(?:\[(?:.|![^\]]*)\][-+]?\s+)?/i;
 
-/** The names before a line's first colon, without the marks around them. */
+/** The names before a line's first colon, without the marks around them. A tab can be a space in a name or stand between two. */
 function namesOf(line: string): string[] {
 	const colon = line.indexOf(":");
-	const names = colon === -1 ? null : line.slice(0, colon).replace(/[*_~=\x60\\]/g, "").match(/\p{L}[\p{L}\s]*/gu);
-	return (names ?? []).map(normalizeReviewFieldKey);
+	const label = colon === -1 ? "" : line.slice(0, colon).replace(/[*_~=\x60\\]/g, "");
+	return [/\p{L}[\p{L}\s]*/gu, /\p{L}[\p{L} ]*/gu].flatMap((name) => label.match(name) ?? []).map(normalizeReviewFieldKey);
 }
 
-// Where a sentence can hold one of its names before the line's first colon. Nothing but words, commas and the
-// marks of speech stand there: a number, a bracket, a link or bold can belong to a label.
-const PROSE = String.raw`[\p{L}\s,.?!…'’"“”‘]`;
-// "Before 10:30 the street was empty.", "She stopped. “Why?” It was 10:30."
-const TIME_IN_PROSE = new RegExp(String.raw`^${PROSE}*?(?<=[\s,])\d{1,2}(?::\d{2})+(?=[,.?!’”"']|\s+\p{Ll})`, "u");
-// The names a sentence holds there: a question, or the word right before the time.
-const SAID_BEFORE_TIME = /(?<!\p{L})why\?|(?<!\p{L})(?:after|before|why)\s+(?=\d)/giu;
 // Who a note is from, or what kind it is or what it is about: "Copyeditor, note:", "Editor notes:".
 const EDITORIAL = /(?<!\p{L})(?:\p{L}*(?:editors?|editorial|reviewers?|proofreaders?)|(?:beta|critique|developmental|line|copy|margin|story|scene|chapter|page|paragraph|draft|revision|general|overall|private|personal)|authors?|writers?|readers?|agents?|publishers?|feedback|comments?|review|reviews)(?!\p{L})/iu;
-// A small-letter name right after one of those, or after a person's name, is a label too, with or without a
-// reference, a bracket or another remark after it: "Editor notes (line 4):".
-const NOTE_LABEL = new RegExp(String.raw`(?:^|\s)(\p{L}+(?:(['’])s)?),?\s+${FIELD}(?=[^\p{L}]*$|\s*[\p{Pd}([{/|;#]|(?<=notes?),)`, "iu");
-// "Tom, note: it is late." One name, and a sentence that goes on.
-const TOLD_TO_NOTE = /^\p{Lu}[\p{Ll}'’]+, note:\s+\p{Ll}/u;
-// "“Why?” he asked her: “now?”"
-const SPOKEN = /^["“‘'](?:after|before|notes?|scene|why)[,.?!…]+["”’'] \p{Ll}+ \p{Ll}[\p{Ll} ]*:/iu;
+// A small-letter name right after one of those, or after a person's name, is a label too.
+const NOTE_LABEL = new RegExp(String.raw`(?:^|\s)(\p{L}+(?:(['’])s)?),?\s+${FIELD}$`, "iu");
+// Whoever writes notes on a scene, and what those are called. With one before the colon, whatever words come
+// between do not matter: "Editor notes on the ending:", "Notes for Jane:", "A note on the end:", "Editor on the end:".
+const ROLE = String.raw`\p{L}*(?:editor|reviewer|proofreader|reader|author|writer|agent|publisher)s?`;
+const NOTE = "(?:notes?|comments?|feedback|remarks?|quer(?:y|ies)|suggestions?|critiques?)";
+const NOTES_ABOUT = [
+	`^[^\\p{L}]*${NOTE}(?!\\p{L})`,
+	`(?<!\\p{L})(?:${ROLE}|my|our|your|\\p{L}+['’]s)(?:['’]s?)?(?:[^\\p{L}]+\\p{L}+){0,2}[^\\p{L}]+${NOTE}(?!\\p{L})`,
+	`${EDITORIAL.source}[^\\p{L}]+${NOTE}(?!\\p{L})`,
+	`(?<!\\p{L})${NOTE}[^\\p{L}]+(?:on|about|re|regarding)(?!\\p{L})`,
+	`^[^\\p{L}]*(?:the\\s+)?${ROLE}(?:['’]s?)?(?:\\s*[^\\p{L}\\s]|\\s*$|\\s+(?:on|about|re|regarding|for|to|at|in|from|says?|said)(?!\\p{L}))`,
+].map((source) => new RegExp(source, "iu"));
 
-/**
- * Where in a line the first colon that can end a label may stand: 0, unless the words before the line's
- * first colon are surely a sentence's. Then it is after them.
- */
-function proseEnd(line: string): number {
-	const start = LINE_START.exec(line)![0].length;
-	const text = line.slice(start);
-	if (EDITORIAL.test(text.slice(0, text.indexOf(":")))) return 0;
-	const time = TIME_IN_PROSE.exec(text)?.[0];
-	if (time && !namesOf(time.replace(SAID_BEFORE_TIME, "")).some((name) => REVIEW_FIELDS.has(name))) return start + time.length;
-	return TOLD_TO_NOTE.test(text) || SPOKEN.test(text) ? line.indexOf(":") + 1 : 0;
-}
+const SAID = "(?:said|says|asked|asks|cried|called|whispered|replied|answered|shouted|murmured|muttered|repeated)";
+const SPEAKER = String.raw`(?:he|she|they|I|we|(?:the|my|his|her|our|their)\s\p{Ll}+|\p{Lu}[\p{Ll}'’]+)`;
+// "“Why?” he asked her: “now?”" Only more speech right after who said it makes it surely speech.
+const SPEECH = new RegExp(String.raw`(?<!\S)["“‘'](?:after|before|notes?|scene|why|After|Before|Notes?|Scene|Why)[,.?!…]+["”’'](?=\s(?:${SPEAKER}\s${SAID}|${SAID}\s${SPEAKER})(?:\s\p{Ll}+){0,3}[:.,]\s["“‘'])`, "gu");
 
 /**
  * The review field a line has before one of its colons, with marks around it, a label before it or a
  * remark after it: `**Original:**`, `Editor · Notes:`, `Revised, line 4:`, `Before (at 4:12):`.
- * Any field's name between two marks before the first colon counts, except in what is surely a sentence.
+ * Any field's name between two marks before the first colon counts, except one that is surely spoken.
  * Then numbers, and after them remarks in brackets, are read as one mark, so a colon in a time ends no
  * label. A name that a sentence often holds counts there at the start of the line, after a mark, in
  * quotes, with a capital right before the colon, or right after a word such as "editor".
  */
-function fieldOf(line: string): string {
-	const names = namesOf(line.slice(proseEnd(line))).filter((name) => REVIEW_FIELDS.has(name));
+function fieldOf(raw: string): string {
+	const colon = raw.indexOf(":");
+	const line = EDITORIAL.test(raw.slice(0, colon)) ? raw : raw.replace(SPEECH, "“x”");
+	const names = namesOf(line).filter((name) => REVIEW_FIELDS.has(name));
 	const named = names.find((name) => !SENTENCE_FIELDS.has(name)) ?? names[0];
 	if (named) return named;
 	const bare = line.replace(/<\/?[a-z][^<>]*>|&[a-z]+;/gi, " ");
@@ -97,10 +88,11 @@ function fieldOf(line: string): string {
 	const marked = numbered.replace(BRACKETS, (all, inner: string) => REVIEW_FIELDS.has(normalizeReviewFieldKey(inner)) ? inner : "#");
 	const field = [line, bare, marked].flatMap(namesOf).find((name) => REVIEW_FIELDS.has(name) && !SENTENCE_FIELDS.has(name));
 	if (field) return field;
-	for (const text of [numbered, marked]) {
+	for (const text of colon === -1 ? [] : [numbered, marked]) {
 		for (const [index, label] of text.split(":").slice(0, -1).entries()) {
-			const first = index === 0 && !TIMED_SENTENCE.test(plain) ? FIRST_FIELD.exec(label) : null;
+			const first = index === 0 ? FIRST_FIELD.exec(label) : null;
 			const last = LAST_FIELD.exec(label);
+			if (NOTES_ABOUT.some((about) => about.test(label))) return "note";
 			const note = index === 0 ? NOTE_LABEL.exec(label.trim()) : null;
 			if (note && (EDITORIAL.test(note[1]!) || /^(?:my|our|your)$/i.test(note[1]!) || (note[2] && note.index === 0 && /^note/i.test(note[3]!)))) return normalizeReviewFieldKey(note[3]!);
 			const labelled = last && (!SENTENCE_MARK.test(label.slice(0, last.index).trimEnd()) || /^\p{Lu}/u.test(last[1]!));
