@@ -1,4 +1,4 @@
-import { findAppliedChange, isChangeUndone, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
+import { findAppliedChange, isChangeUndone, keepCuts, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
 import { knownManuscriptFolders, moveFolderPath } from "../core/ManuscriptReassociation";
 import { resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
 import { saveOpenEditors } from "./SaveOpenEditors";
@@ -859,7 +859,8 @@ export class ReviewRegistryService {
 	saveRawAcceptances(notePath: string, rawBlock: string, stampedBlock: string, noteText: string, batchId: string): { saved: Promise<void>; undo: () => void } {
 		const stamp = (text: string, block: string): string => text.replace(block, () => stampedBlock);
 		const entries = this.reviewEngine.buildSession(notePath, noteText, null).suggestions;
-		const { suggestions } = this.reviewEngine.buildSession(notePath, stamp(noteText, rawBlock), null);
+		const noteNow = stamp(noteText, rawBlock);
+		const { suggestions } = this.reviewEngine.buildSession(notePath, noteNow, null);
 		const moved: Array<{ rawKey: string; accepted: RawAcceptance; key: string }> = [];
 		const accepting = [...this.rawAcceptances.keys()];
 		const found: Array<{ suggestion: ReviewSuggestion; rawKey: string; accepted: RawAcceptance }> = [];
@@ -878,7 +879,10 @@ export class ReviewRegistryService {
 			const { before, after } = accepted.change;
 			// The note as it read then has the block as it read then.
 			const [, block] = JSON.parse(rawKey) as [string, string, number];
-			const key = this.decisionIndex.saveAcceptance(this.reviewDecisionIndex, notePath, suggestion, batchId, recordAppliedChange(stamp(before, block), stamp(after, block), this.acceptedChangesIn(notePath)));
+			const applied = recordAppliedChange(stamp(before, block), stamp(after, block), this.acceptedChangesIn(notePath));
+			// An edit of another pass, accepted beside this one since, is not in the note as it read then.
+			if (applied && accepted.applied) keepCuts(applied, accepted.applied, noteNow);
+			const key = this.decisionIndex.saveAcceptance(this.reviewDecisionIndex, notePath, suggestion, batchId, applied);
 			if (key) moved.push({ rawKey, accepted, key });
 			else this.rawAcceptances.set(rawKey, accepted);
 		}

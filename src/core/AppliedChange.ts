@@ -60,11 +60,21 @@ function sameStart(one: string, other: string): number {
 }
 
 /** Cuts a side of the change back, unless its old stretch could then be found in the note as it reads now. */
-function cutBack(change: AppliedChange, side: { left: string } | { right: string }, noteNow: string): void {
+function cutBack(change: AppliedChange, side: { left?: string; right?: string }, noteNow: string): void {
 	const cut = { ...change, ...side };
 	if (cut.left !== change.left || cut.right !== change.right) {
 		if (!holds(noteNow, cut, cut.before)) Object.assign(change, side);
 	}
+}
+
+/**
+ * For a change recorded again from the note as it read when it was accepted. `earlier` is the
+ * record kept since. Changes accepted beside it later cut its sides back, and they are not in
+ * that old text. So the new record's sides are held to the lengths the earlier one has now.
+ */
+export function keepCuts(change: AppliedChange, earlier: AppliedChange, noteNow: string): void {
+	const left = change.left.slice(Math.max(0, change.left.length - earlier.left.length));
+	cutBack(change, { left, right: change.right.slice(0, earlier.right.length) }, withEnds(noteNow));
 }
 
 /**

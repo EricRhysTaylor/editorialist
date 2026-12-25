@@ -807,6 +807,26 @@ describe("an accepted suggestion after a restart", () => {
 			expect(after(before)).toEqual(["pending", "pending"]);
 		});
 
+		// One edit is in a block an AI wrote, the other in a pass. The first is recorded again when its block is formalized.
+		it.each([
+			["the raw edit first", (run: ReturnType<typeof start>) => lastFirst(run)],
+			["the pass's edit first", (run: ReturnType<typeof start>) => inTurn(run)],
+		])("each opens again alone when a raw block's edit and a pass's edit are side by side, accepted %s, formalized since", async (_name, accept) => {
+			const note = { text: `She grinned widely. He nodded.\n\n${block(NODDED)}\n\n${raw(EDIT)}` };
+			const run = start(note);
+			expect(run.all().map((item) => item.source.batchId)).toEqual(["b1", undefined]);
+			await accept(run);
+			await formalize(note, run);
+			const applied = note.text;
+			expect(applied.startsWith("She smiled. He left.\n")).toBe(true);
+			const saved = run.save();
+			const after = (text: string) => { note.text = text; return statuses(start(note, saved)); };
+			expect(after(applied)).toEqual(["accepted", "accepted"]);
+			expect(after(applied.replace("She smiled.", "She grinned widely."))).toEqual(["accepted", "pending"]);
+			expect(after(applied.replace("He left.", "He nodded."))).toEqual(["pending", "accepted"]);
+			expect(after(applied.replace("She smiled. He left.", "She grinned widely. He nodded."))).toEqual(["pending", "pending"]);
+		});
+
 		const RAN = edit("They ran.", "They walked.");
 		it.each([[[0, 1, 2]], [[2, 1, 0]], [[1, 0, 2]], [[0, 2, 1]], [[1, 2, 0]]])("three in one line open again, accepted in the order %j", async (order) => {
 			const note = { text: `She grinned widely. He nodded. They ran.\n\n${block(`${EDIT}\n\n${NODDED}\n\n${RAN}`)}` };
