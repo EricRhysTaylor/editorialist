@@ -13,7 +13,7 @@ Between sessions the panel shows:
 - **Line edits** — a grid with one dot for each copy edit and editorial-pass edit in this round, scene by scene. See [The edit grid](#the-edit-grid).
 - **Up next** — the other scenes with suggestions still to review, in story order. Click a row to open that scene's review.
 - **Reviewed** — every scene you have finished, in the same rows as Up next, directly beneath it. Click a row to reopen that scene's review and step back through what you decided. A scene you have already cleaned has no review block left, so its row simply opens the scene and shows when it was cleaned; rows whose review block is still in the note keep a **Clean** button. The list reads in **Narrative order**, like Up next. To find the scene you worked on last, choose **Last edited** in the list's header: the scenes edited most recently come first, and each row says when it was edited. Editorialist remembers your choice for this vault.
-- **Recent passes** — a disclosure with your recent passes and each one's accepted, rejected, and rewritten counts.
+- **Recent passes** — a disclosure with your recent passes and their accepted, rejected, and rewritten counts. The number beside the name counts passes. Passes over the same scenes share one row, which adds their counts together.
 - **Contributors** — a compact view of who has been suggesting what.
 - **How Editorialist works** — a collapsible overview of the workflows, opened automatically only in a new vault.
 
