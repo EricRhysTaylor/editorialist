@@ -105,6 +105,7 @@ import { migratePluginData } from "./services/PluginDataMigration";
 import { ReviewRegistryService } from "./services/ReviewRegistryService";
 import { ReviewWorkflowService } from "./services/ReviewWorkflowService";
 import { EditorialistModal } from "./ui/EditorialistModal";
+import { copyablePassage } from "./ui/ReviewFileStep";
 import { formatRelativeTime } from "./core/RelativeTime";
 import { openEditorialistChoiceModal } from "./ui/EditorialistChoiceModal";
 import { openContributorReassignmentModal } from "./ui/ContributorReassignmentModal";
@@ -815,7 +816,9 @@ export default class EditorialistPlugin extends Plugin {
 				},
 			},
 			onCopyTemplate: async (routes, passage) => {
-				await this.copyReviewTemplateToClipboard(routes ? passage : selectedText, routes);
+				// Without scenes to choose from, the passage comes from the open note.
+				const copied = routes ? passage : await copyablePassage(context?.view.file?.basename ?? "", async () => context?.text ?? "", selectedText);
+				await this.copyReviewTemplateToClipboard(copied, routes);
 			},
 			detectEditorialism: (rawText) => this.detectEditorialismInText(rawText),
 			onSaveEditorialism: async (rawText) => this.saveEditorialismFromText(rawText),
