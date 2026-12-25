@@ -94,8 +94,6 @@ Use `npm run build` for a portable bundle. Reserve `build:dev` and `deploy` for 
 
 ## Releases and the wiki: the agent runs them, Eric authorizes each stage
 
-Only a separately authorized release process may run the publishing commands from a clean, current main. Task workers never commit on main. Confirm the approved materials have merged first.
-
 Eric's instruction, November 28, 2026: run releases the way Radial Timeline's
 agents do. The agent runs every command; Eric only says yes at each stage. The
 same holds for publishing the wiki. Collect the release decisions in one sitting when Eric requests the release.
