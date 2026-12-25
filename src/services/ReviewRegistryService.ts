@@ -145,12 +145,16 @@ export class ReviewRegistryService {
 	// What was accepted in raw review blocks since the plugin started, by
 	// `rawKeyOf`. It is only saved once the block is formalized and so belongs to a pass.
 	private rawAcceptances = new Map<string, RawAcceptance>();
+	// True from a write that failed until one succeeds. What the failed write
+	// carried is already here in memory, so reading the notes again finds
+	// nothing changed, and nothing else would write it.
+	private writeOwed = false;
 
 	constructor(
 		private readonly app: App,
 		private readonly reviewEngine: ReviewEngine,
 		private readonly reviewerDirectory: ContributorDirectory,
-		private readonly persistData: () => Promise<void>,
+		private readonly writeData: () => Promise<void>,
 		// Returns the live editor buffer for `notePath` when that note is open
 		// in a markdown leaf, or null when no such leaf exists. Injected so the
 		// service does not reach `app.workspace` directly — main.ts owns the
@@ -190,6 +194,17 @@ export class ReviewRegistryService {
 			},
 			preserveMissingRecord: (notePath) => this.disconnectedManuscriptFolders.some((folder) => notePath.startsWith(`${folder}/`)),
 		});
+	}
+
+	// Every save goes through here, so a failed one is remembered.
+	private async persistData(): Promise<void> {
+		try {
+			await this.writeData();
+			this.writeOwed = false;
+		} catch (error) {
+			this.writeOwed = true;
+			throw error;
+		}
 	}
 
 	// The scene index and sweep registry are keyed by note path, so a vault
@@ -1222,6 +1237,9 @@ export class ReviewRegistryService {
 		}
 
 		if (this.sameJsonValue(this.sceneReviewIndex[session.notePath], nextRecord)) {
+			// An accepted edit is in the note by now. When the write that carried
+			// it failed, this is where it is written again.
+			if (this.writeOwed && options?.persist !== false) await this.persistData();
 			return;
 		}
 

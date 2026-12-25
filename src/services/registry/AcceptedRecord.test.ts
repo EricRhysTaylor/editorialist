@@ -44,7 +44,11 @@ function start(note: { text: string }, saved?: unknown) {
 	const directory = new ContributorDirectory();
 	const engine = new ReviewEngine(new SuggestionParser(directory), new MatchEngine());
 	let failing = false;
-	const service = new ReviewRegistryService(app, engine, directory, async () => { if (failing) throw new Error("disk full"); saves.push(JSON.parse(JSON.stringify(service.buildPluginData([])))); }, () => note.text);
+	let failingOnce = false;
+	const service = new ReviewRegistryService(app, engine, directory, async () => {
+		if (failing || failingOnce) { failingOnce = false; throw new Error("disk full"); }
+		saves.push(JSON.parse(JSON.stringify(service.buildPluginData([]))));
+	}, () => note.text);
 	if (saved) service.load(saved as Parameters<typeof service.load>[0]);
 	const store = new ReviewStore();
 	const read = (previous: ReviewSession | null = null) => service.applyPersistedReviewState(engine.buildSession(file.path, note.text, previous));
@@ -74,6 +78,7 @@ function start(note: { text: string }, saved?: unknown) {
 		saves,
 		machine: new ReviewStateMachine(host),
 		rebuild: () => store.setSession(read(store.getSession()), null),
+		session: () => store.getSession(),
 		all: () => store.getSession()!.suggestions,
 		first: () => store.getSession()!.suggestions[0]!,
 		path: () => file.path,
@@ -81,6 +86,7 @@ function start(note: { text: string }, saved?: unknown) {
 		/** Another note was opened, and this one again. */
 		reopen: () => store.setSession(read(), null),
 		failSaves: (fail: boolean) => { failing = fail; },
+		failNextSave: () => { failingOnce = true; },
 		sync: () => service.syncReviewerSignalsForSession(store.getSession()),
 		save: () => JSON.parse(JSON.stringify(service.buildPluginData([]))) as unknown,
 	};
@@ -170,6 +176,46 @@ describe("a rejection, deferral or rewrite is shared as in 3.8.1", () => {
 		await decide(count - 1, status);
 		if (isRaw) await formalize(note, run);
 		expect(shown(run.save())).toEqual(Array(count).fill(status));
+	});
+});
+
+// The data file can't be written once, and can again right after. The edit is in the note by then.
+describe("an accepted suggestion whose save fails once", () => {
+	const cases: [string, string, string][] = [
+		["an addition at the end", "The rain fell.\n\nShe left.", added("append")],
+		["an addition at the start", "The rain fell.\n\nShe left.", added("prepend")],
+		["an edit", "The rain fell. She grinned widely.", EDIT],
+		["a cut", "The rain fell. She grinned widely.", CUT],
+	];
+	it.each(cases)("is in the data last written: %s", async (_name, prose, entry) => {
+		const note = { text: `${prose}\n\n${block(entry)}` };
+		const run = start(note);
+		await run.service.syncSceneInventory();
+		const written = run.saves.length;
+		run.failNextSave();
+		await run.machine.applySuggestionById(run.first().id);
+		expect(run.first().status).toBe("accepted");
+		expect(run.saves.length).toBeGreaterThan(written);
+		// A restart reads what was last written.
+		const next = start(note, run.saves.at(-1));
+		expect(next.first().status).toBe("accepted");
+		await next.sync();
+		expect(start(note, next.save()).first().status).toBe("accepted");
+	});
+
+	it("is written by the scene's next reading when the second save fails too", async () => {
+		const note = { text: `The rain fell.\n\nShe left.\n\n${block(added("append"))}` };
+		const run = start(note);
+		run.failSaves(true);
+		await run.machine.applySuggestionById(run.first().id);
+		expect(run.saves).toEqual([]);
+		run.failSaves(false);
+		await run.service.syncSceneInventoryForSession(run.session());
+		expect(start(note, run.saves.at(-1)).first().status).toBe("accepted");
+		// Nothing is owed after that.
+		const written = run.saves.length;
+		await run.service.syncSceneInventoryForSession(run.session());
+		expect(run.saves.length).toBe(written);
 	});
 });
 
