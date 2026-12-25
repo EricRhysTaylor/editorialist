@@ -11,6 +11,7 @@ import { createReviewBlock } from "../../core/ReviewBlockFormat";
 import { ReviewEngine } from "../../core/ReviewEngine";
 import { SuggestionParser } from "../../core/SuggestionParser";
 import type { ReviewSession } from "../../models/ReviewSuggestion";
+import { ReviewBatchProcessor, type ReviewBatchProcessorHost } from "../../orchestrators/ReviewBatchProcessor";
 import { ContributorDirectory } from "../../state/ContributorDirectory";
 import { ReviewStore } from "../../state/ReviewStore";
 import { ReviewRegistryService } from "../ReviewRegistryService";
@@ -37,9 +38,10 @@ function start(note: { text: string }, saved?: unknown) {
 		metadataCache: { getFileCache: () => ({ frontmatter: {} }) },
 		workspace: { getLeavesOfType: () => [] },
 	} as unknown as ConstructorParameters<typeof ReviewRegistryService>[0];
+	const saves: unknown[] = [];
 	const directory = new ContributorDirectory();
 	const engine = new ReviewEngine(new SuggestionParser(directory), new MatchEngine());
-	const service = new ReviewRegistryService(app, engine, directory, async () => undefined, () => note.text);
+	const service = new ReviewRegistryService(app, engine, directory, async () => { saves.push(JSON.parse(JSON.stringify(service.buildPluginData([])))); }, () => note.text);
 	if (saved) service.load(saved as Parameters<typeof service.load>[0]);
 	const store = new ReviewStore();
 	const read = (previous: ReviewSession | null = null) => service.applyPersistedReviewState(engine.buildSession(PATH, note.text, previous));
@@ -66,6 +68,7 @@ function start(note: { text: string }, saved?: unknown) {
 	} as unknown as ReviewStateMachineHost;
 	return {
 		service,
+		saves,
 		machine: new ReviewStateMachine(host),
 		rebuild: () => store.setSession(read(store.getSession()), null),
 		all: () => store.getSession()!.suggestions,
@@ -259,8 +262,7 @@ describe("an accepted suggestion after a restart", () => {
 		const { note, run } = await acceptFirst("The rain fell.\n\nShe left.", "=== EDIT ===\nOriginal: (end)\nRevised: (append) The door closed.");
 		await run.service.persistReviewDecision(PATH, run.first(), "rejected");
 		expect(start(note, run.save()).first().status).not.toBe("accepted");
-		await run.service.clearPersistedReviewDecision(PATH, run.first());
-		expect(Object.keys(run.service.buildPluginData([]).reviewDecisionIndex)).toHaveLength(0);
+		expect(Object.values(run.service.buildPluginData([]).reviewDecisionIndex).map((record) => record.status)).toEqual(["rejected"]);
 	});
 
 	it("is not assumed for a suggestion the author never accepted", () => {
@@ -270,6 +272,7 @@ describe("an accepted suggestion after a restart", () => {
 
 	describe("belongs to its own pass and its own entry", () => {
 		const statuses = (run: ReturnType<typeof start>) => run.all().map((item) => item.status);
+		const records = (run: ReturnType<typeof start>) => Object.values(run.service.buildPluginData([]).reviewDecisionIndex).map((record) => [record.status, record.sessionId]);
 
 		it.each([["with the first block still there", true], ["once the first block is gone", false]])("does not mark the same edit in a later pass, %s", async (_name, keepFirst) => {
 			const { note, run } = await acceptFirst("She grinned widely. The rain fell.", EDIT);
@@ -315,6 +318,46 @@ describe("an accepted suggestion after a restart", () => {
 			expect(start(note, next.save()).first().status).toBe("accepted");
 		});
 
+		it.each([
+			["the same entry rejected in another pass", "rejected"],
+			["the same entry put off in another pass", "deferred"],
+			["the same entry rewritten in another pass", "rewritten"],
+		] as const)("ends alone when its change is undone: %s", async (_name, status) => {
+			for (const undo of ["in the editor", "with Undo"]) {
+				const note = { text: `She smiled. The rain fell. She grinned widely.\n\n${block(EDIT)}\n\n${block(EDIT, "b2")}` };
+				const before = note.text;
+				const run = start(note);
+				const batch = await run.machine.applySuggestionsAsBatch([run.first().id]);
+				await run.service.persistReviewDecision(PATH, run.all()[1]!, status);
+				if (undo === "with Undo") expect(await run.machine.undoAppliedBatch(batch!)).toBe(true);
+				note.text = before;
+				const next = start(note, run.save());
+				await next.sync();
+				expect(records(next)).toEqual([[status, "b2"]]);
+				const again = start(note, next.save());
+				expect(again.all()[1]!.status).toBe(status);
+				expect(again.first().status).not.toBe("accepted");
+			}
+		});
+
+		it("does not end the same entry's rejection in another pass when it is saved", async () => {
+			const note = { text: `She smiled. The rain fell. She grinned widely.\n\n${block(EDIT)}\n\n${block(EDIT, "b2")}` };
+			const run = start(note);
+			await run.service.persistReviewDecision(PATH, run.all()[1]!, "rejected");
+			await run.machine.applySuggestionById(run.first().id);
+			expect(statuses(start(note, run.save()))).toEqual(["accepted", "rejected"]);
+		});
+
+		it("ends alone when another entry's acceptance stays", async () => {
+			const { note, before, run } = await acceptFirst("She smiled. The rain fell. She grinned widely.", EDIT);
+			await run.service.persistReviewDecision(PATH, { ...run.first(), source: { ...run.first().source, batchId: "b2" } }, "accepted");
+			note.text = `${before}\n\n${block(EDIT, "b2")}`;
+			const next = start(note, run.save());
+			await next.sync();
+			expect(records(next)).toEqual([["accepted", "b2"]]);
+			expect(statuses(start(note, next.save()))).toEqual(["pending", "accepted"]);
+		});
+
 		// Saved before an acceptance named its pass and entry in its key.
 		const older = (run: ReturnType<typeof start>, sessionId?: string) => {
 			const data = run.save() as { reviewDecisionIndex: Record<string, { key: string; sessionId?: string }> };
@@ -338,6 +381,79 @@ describe("an accepted suggestion after a restart", () => {
 			const { note, run } = await acceptFirst("She smiled. The rain fell. She grinned widely.", EDIT);
 			note.text += `\n\n${block(EDIT, "b2")}`;
 			expect(statuses(start(note, older(run)))).toEqual(["accepted", "accepted"]);
+		});
+	});
+
+	describe("in a review block an AI wrote into the note", () => {
+		const raw = (entry: string) => createReviewBlock(`Reviewer: QA Editor\n${entry}`);
+
+		async function formalize(note: { text: string }, run: ReturnType<typeof start>): Promise<void> {
+			const importEngine = {
+				inspectBatch: async () => ({ batchId: "b7", createdAt: 1, summary: { totalSuggestions: 1 }, results: [], groups: [] }),
+			};
+			const editor = {
+				getValue: () => note.text,
+				// The panel is rebuilt as the note changes.
+				setValue: (text: string) => { note.text = text; run.rebuild(); },
+			};
+			await new ReviewBatchProcessor({
+				getActiveNoteContext: () => ({ filePath: PATH, text: note.text, view: { file: { path: PATH, basename: "Scene" }, editor } }),
+				getImportEngine: () => importEngine,
+				persistContributorProfilesIfNeeded: async () => undefined,
+				findDuplicateSweep: () => null,
+				recordImportedBatch: async () => undefined,
+				moveAcceptancesToBatch: (path: string, text: string, batchId: string) => run.service.moveAcceptancesToBatch(path, text, batchId),
+			} as unknown as ReviewBatchProcessorHost).formalizeAuthoredReviewBlockInActiveNote(false);
+			expect(note.text).toContain("BatchId: b7");
+		}
+
+		it.each([
+			["added text", "The rain fell.\n\nShe left.", added("append")],
+			["an edit whose new wording is also elsewhere", "She smiled. The rain fell. She grinned widely.", EDIT],
+			["a cut", "The rain fell. She grinned widely.", "=== CUT ===\nTarget: She grinned widely."],
+		])("stays accepted once the block is formalized: %s", async (_name, prose, entry) => {
+			const note = { text: `${prose}\n\n${raw(entry)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			await formalize(note, run);
+			expect(run.first().status).toBe("accepted");
+			expect(run.saves.at(-1)).toEqual(run.save());
+			expect(Object.values(run.service.buildPluginData([]).reviewDecisionIndex).map((record) => [record.status, record.sessionId, record.key.split("::").slice(-3)])).toEqual([["accepted", "b7", ["accepted", "b7", "0"]]]);
+			await expectAccepted(note, run.save());
+		});
+
+		it("keeps which of two equal entries was accepted, and leaves another pass alone", async () => {
+			const note = { text: `The rain fell. She grinned widely.\n\n${block(EDIT)}\n\n${raw(`${EDIT}\n\n${EDIT}`)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.all()[2]!.id);
+			write(note, (prose) => `${prose} He sat and waited a long while by the cold door. She grinned widely.`);
+			const next = start(note, run.save());
+			await formalize(note, next);
+			for (const each of [next, start(note, next.save())]) expect(each.all().map((item) => item.status)).toEqual(["pending", "pending", "accepted"]);
+		});
+
+		it("opens again when the change is undone after the block is formalized", async () => {
+			const prose = "She grinned widely. The rain fell on the town all day, and no one came to the door.";
+			const note = { text: `${prose}\n\n${raw(EDIT)}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			await formalize(note, run);
+			note.text = note.text.replace("She smiled.", "She grinned widely.");
+			expect(start(note, run.save()).first().status).toBe("pending");
+		});
+
+		it("stays accepted when it was accepted before an acceptance named its pass", async () => {
+			const note = { text: `The rain fell.\n\nShe left.\n\n${raw(added("append"))}` };
+			const run = start(note);
+			await run.machine.applySuggestionById(run.first().id);
+			const data = run.save() as { reviewDecisionIndex: Record<string, { key: string; sessionId?: string; applied?: unknown }> };
+			const [record] = Object.values(data.reviewDecisionIndex);
+			const key = record!.key.replace(/::accepted::::0$/, "");
+			data.reviewDecisionIndex = { [key]: { ...record!, key, sessionId: "b1", applied: undefined } };
+			const next = start(note, data);
+			await formalize(note, next);
+			expect(next.first().status).toBe("accepted");
+			await expectAccepted(note, next.save());
 		});
 	});
 

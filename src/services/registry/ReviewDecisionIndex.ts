@@ -249,7 +249,10 @@ export class ReviewDecisionIndex {
 		}
 
 		for (const candidate of keys) {
-			if (candidate !== key) {
+			const record = index[candidate];
+			// Accepting here does not end another pass's decision on the same words.
+			const isOthers = status === "accepted" && record?.status !== "accepted" && record?.sessionId && record.sessionId !== suggestion.source.batchId;
+			if (candidate !== key && !isOthers) {
 				delete index[candidate];
 			}
 		}
@@ -265,21 +268,31 @@ export class ReviewDecisionIndex {
 		return true;
 	}
 
+	// Ends an acceptance whose change was undone. A decision filed under the
+	// entry's words alone may be another pass's, so it stays.
 	// Mutates `index` in place; returns whether anything was removed (so the
 	// caller knows to persist).
-	// (was ReviewRegistryService.clearPersistedReviewDecision body)
-	clear(index: Index, notePath: string, suggestion: ReviewSuggestion): boolean {
-		const keys = this.ownKeys(index, notePath, suggestion);
-		let removed = false;
-		for (const key of keys) {
-			if (!index[key]) {
-				continue;
-			}
+	clearAcceptance(index: Index, notePath: string, suggestion: ReviewSuggestion): boolean {
+		const accepted = this.acceptanceKeys(notePath, suggestion).filter((key) => index[key]?.status === "accepted");
+		for (const key of accepted) delete index[key];
+		return accepted.length > 0;
+	}
 
-			delete index[key];
-			removed = true;
+	// Files the acceptances of a raw review block's entries under the batch the
+	// block is about to be stamped with. Mutates `index` in place; returns
+	// whether the caller should persist.
+	moveAcceptancesToBatch(index: Index, notePath: string, suggestions: ReviewSuggestion[], batchId: string): boolean {
+		let moved = false;
+		for (const suggestion of suggestions) {
+			if (suggestion.source.batchId) continue;
+			const record = this.getRecord(index, notePath, suggestion);
+			const [key] = this.acceptanceKeys(notePath, { ...suggestion, source: { ...suggestion.source, batchId } });
+			if (record?.status !== "accepted" || !key) continue;
+			this.clearAcceptance(index, notePath, suggestion);
+			index[key] = { ...record, key, sessionId: batchId };
+			moved = true;
 		}
-		return removed;
+		return moved;
 	}
 
 	/** Capture only this suggestion's records so a failed decision restores its exact prior state. */

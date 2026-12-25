@@ -438,10 +438,11 @@ describe("invariant: every persisted decision key resolves to a session suggesti
 		const index = service.buildPluginData([]).reviewDecisionIndex;
 		expect(Object.keys(index)).toHaveLength(2);
 
-		// Every key resolves: clearing each suggestion empties the index exactly.
+		// Undoing a change ends an acceptance and no other decision.
+		await service.persistReviewDecision("n.md", a, "accepted", { persist: false });
 		await service.clearPersistedReviewDecision("n.md", a, { persist: false });
 		await service.clearPersistedReviewDecision("n.md", b, { persist: false });
-		expect(Object.keys(service.buildPluginData([]).reviewDecisionIndex)).toHaveLength(0);
+		expect(Object.values(service.buildPluginData([]).reviewDecisionIndex).map((record) => record.status)).toEqual(["rejected"]);
 	});
 
 	it("re-persisting the same status is idempotent (no key growth)", async () => {

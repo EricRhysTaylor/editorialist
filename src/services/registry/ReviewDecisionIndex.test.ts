@@ -157,18 +157,17 @@ describe("ReviewDecisionIndex.persist", () => {
 	});
 });
 
-describe("ReviewDecisionIndex.clear", () => {
-	it("removes all key variants present and returns true; returns false when nothing matched", () => {
+describe("ReviewDecisionIndex.clearAcceptance", () => {
+	it("removes only the entry's own acceptance; returns false when it has none", () => {
 		const i = makeIndex();
 		const sug = suggestion();
-		const keys = i.keysFor("n.md", sug);
-		const index: Record<string, PersistedReviewDecisionRecord> = {
-			[keys[0]!]: { key: keys[0]!, status: "accepted", updatedAt: 1 },
-			[keys[1]!]: { key: keys[1]!, status: "accepted", updatedAt: 1 },
-		};
-		expect(i.clear(index, "n.md", sug)).toBe(true);
-		expect(Object.keys(index)).toHaveLength(0);
-		expect(i.clear(index, "n.md", sug)).toBe(false);
+		const index: Record<string, PersistedReviewDecisionRecord> = {};
+		i.persist(index, "n.md", sug, "accepted");
+		const shared = i.keysFor("n.md", sug)[0]!;
+		index[shared] = { key: shared, status: "rejected", updatedAt: 1 };
+		expect(i.clearAcceptance(index, "n.md", sug)).toBe(true);
+		expect(Object.keys(index)).toEqual([shared]);
+		expect(i.clearAcceptance(index, "n.md", sug)).toBe(false);
 	});
 });
 

@@ -780,12 +780,22 @@ export class ReviewRegistryService {
 		}
 	}
 
+	// A raw review block in `noteText` is about to be stamped with `batchId`.
+	// Call it before the note changes: the next session is built from the note.
+	async moveAcceptancesToBatch(notePath: string, noteText: string, batchId: string): Promise<void> {
+		const { suggestions } = this.reviewEngine.buildSession(notePath, noteText, null);
+		if (this.decisionIndex.moveAcceptancesToBatch(this.reviewDecisionIndex, notePath, suggestions, batchId)) {
+			await this.persistData();
+		}
+	}
+
+	// Ends the acceptance of a suggestion whose change was undone.
 	async clearPersistedReviewDecision(
 		notePath: string,
 		suggestion: ReviewSuggestion,
 		options?: { persist?: boolean },
 	): Promise<void> {
-		const removed = this.decisionIndex.clear(this.reviewDecisionIndex, notePath, suggestion);
+		const removed = this.decisionIndex.clearAcceptance(this.reviewDecisionIndex, notePath, suggestion);
 		if (removed && options?.persist !== false) {
 			await this.persistData();
 		}
@@ -818,7 +828,7 @@ export class ReviewRegistryService {
 			const noteText = this.openNoteTextResolver(session.notePath) ?? (file instanceof TFile ? await this.app.vault.cachedRead(file) : null);
 			for (const { suggestion, record } of undone) {
 				if (noteText === null || !record?.applied || !isChangeUndone(noteText, record.applied)) continue;
-				acceptanceEnded = this.decisionIndex.clear(this.reviewDecisionIndex, session.notePath, suggestion) || acceptanceEnded;
+				acceptanceEnded = this.decisionIndex.clearAcceptance(this.reviewDecisionIndex, session.notePath, suggestion) || acceptanceEnded;
 			}
 		}
 
