@@ -611,6 +611,22 @@ describe("variants", () => {
 	it.each(["[//]: # (a (b) c)", "[//]: # (a \\) b)", "[//]: # \"She said \"no\" here\"", "[//]: # 'She didn't go'", "[comment]: <> (PRIVATE)", "[//]: https://a.b \"PRIVATE\""])("still leaves out a whole link comment (%s)", (raw) => {
 		expect(outcome(`She ran.\n\n${raw}\n\nEnding.`)).toBe("She ran.\n\nEnding.");
 	});
+	// Between angle brackets, a link's address can hold spaces.
+	it.each([
+		"[//]: <draft notes.md> \"PRIVATE\"", "[//]: <draft notes.md> 'PRIVATE'", "[//]: <draft notes.md> (PRIVATE)", "[comment]: <my draft notes> (PRIVATE)", "[//]: <a \\> b> \"PRIVATE\"",
+		"[//]: <draft notes.md>\n\"PRIVATE\"", "[//]: <draft notes.md> (a\nPRIVATE)", "[//]: <draft notes.md>\t\"PRIVATE\"  ",
+	])("leaves out a whole link comment whose address has spaces (%j)", (raw) => {
+		expect(outcome(`She ran.\n\n${raw}\n\nEnding.`)).toBe("She ran.\n\nEnding.");
+	});
+	// The last one's second line could be HTML to Markdown.
+	it.each(["[//]: <draft notes.md> (PRIVATE", "[//]: <draft notes.md> \"PRIVATE", "[//]: <draft notes.md> \"a\" PRIVATE \"b\"", "[//]: <draft notes.md>\n\"PRIVATE\" a", "[//]:\n<draft notes.md> \"PRIVATE\""])("stops at a link comment whose address has spaces and that may not be a whole comment (%j)", (raw) => {
+		expect(outcome(`She ran.\n\n${raw}\n\nEnding.`)).toMatch(/^Close the unfinished comment/);
+	});
+	it("keeps a link comment whose address has spaces out of the prepared file", async () => {
+		const scene = { path: "Book/1.md", title: "One", note: "1" };
+		const file = await buildReviewFile("Book", [scene], async () => "Opening.\n\n[//]: <draft notes.md> \"PRIVATE\"\n\nEnding.");
+		expect(file.content).toBe("## One\n\nNote: 1\n\nOpening.\n\nEnding.\n");
+	});
 
 	it.each(["", " ", "\n"].flatMap((gap) => [[`She ran. ![[map.png]]${gap}%%query: Is this needed?%% He fell.`], [`She ran. %%query: Is this needed?%%${gap}![[map.png]] He fell.`], [`![[a]]![[b]]${gap}%%query: Is this needed?%%`]]))("copies a question next to an embed (%j)", (raw) => {
 		expect(reviewPassage("Scene", raw, raw).text).toContain("%%query: Is this needed?%%");
@@ -626,6 +642,7 @@ describe("private text", () => {
 	const inline = ["%%WORD%%", "%% WORD %%", "%%a\nWORD%%", "%%\nWORD\n%%", "%%a\n\nWORD\n%%", "<!-- WORD -->", "<!-- a\nWORD -->", "%%query: WORD%%"];
 	const blocks = [
 		"[//]: # (WORD)", "[//]: # \"WORD\"", "[//]: #\n\"WORD\"", "[//]: # (a\nWORD)", "[//]: # (WORD", "[comment]: <> (WORD)",
+		"[//]: <draft notes.md> \"WORD\"", "[//]: <draft notes.md> 'WORD'", "[//]: <draft notes.md> (WORD)", "[//]: <draft notes.md>\n\"WORD\"", "[//]: <draft notes.md> (a\nWORD)", "[//]: <draft notes.md> (WORD", "[comment]: <my draft notes> (WORD)",
 		"---\nSynopsis: WORD\n---", "---\n# mine\nPlot secret: WORD\nPOV: x\n---",
 		"```\nWORD\n```", "~~~\na\n\nWORD\n~~~", "```editorialist-review\n=== MEMO ===\nWORD\n```",
 		"=== MEMO ===\nWORD", "# Memo\nWORD", "*Memo*\nWORD", "**MEMO**\n\nWORD", "***Memo***\na\nWORD", "**MEMO\nWORD", "### Memo ###\n\na\n\nWORD", "## Memo\nReviewer: June\nWORD", "Reviewer: June\n\n## Memo\nWORD", "## Edit\na\nOriginal: WORD", "*Cut*\n---\nTarget: WORD",

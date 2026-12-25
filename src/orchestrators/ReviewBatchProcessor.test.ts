@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from "vitest";
 import { ReviewBatchProcessor, describeImportedEntries, type ReviewBatchProcessorHost } from "./ReviewBatchProcessor";
 import type { ReviewImportBatch, ReviewImportNoteGroup } from "../models/ReviewImport";
 import { buildReviewTemplate } from "../core/ReviewTemplate";
+import { classifyNoteReviewBlocks, createReviewBlock, removeImportedReviewBlocks } from "../core/ReviewBlockFormat";
 
 function makeHost(overrides: Partial<ReviewBatchProcessorHost> = {}) {
 	const calls: string[] = [];
@@ -52,6 +53,15 @@ function makeHost(overrides: Partial<ReviewBatchProcessorHost> = {}) {
 	return { host, calls, importEngine };
 }
 
+// An open note's editor, over what reads the note's text and what writes it.
+function editorOf(read: () => string, write: (text: string) => void) {
+	return {
+		getValue: read,
+		offsetToPos: (offset: number) => offset,
+		replaceRange: (text: string, from: number, to: number) => write(read().slice(0, from) + text + read().slice(to)),
+	};
+}
+
 const batch = {
 	batchId: "b1",
 	createdAt: 123,
@@ -70,26 +80,26 @@ describe("ReviewBatchProcessor.resetBatchHistory", () => {
 
 describe("ReviewBatchProcessor.importReviewBatch", () => {
 	it("does not write an active-note import after target validation fails", async () => {
-		const setValue = vi.fn();
-		const context = { filePath: "Other/Note.md", text: "Author prose.", view: { editor: { getValue: () => "Author prose.", setValue } } };
+		const write = vi.fn();
+		const context = { filePath: "Other/Note.md", text: "Author prose.", view: { editor: editorOf(() => "Author prose.", write) } };
 		const { host, importEngine, calls } = makeHost({ getActiveNoteContext: () => context as never });
 		const snapshot = { key: "selected-book", label: "Book", paths: ["Book/Scene.md"] };
 		importEngine.inspectBatch.mockResolvedValue({ ...batch, targetSnapshot: snapshot });
 		importEngine.validateImportTarget.mockRejectedValue(new Error("The manuscript target changed."));
 		await expect(new ReviewBatchProcessor(host).importReviewBatchToActiveNote("```editorialist-review\nReviewer: Editor\n=== EDIT ===\nOriginal: Before\nRevised: After\n```", false)).rejects.toThrow("target changed");
-		expect(setValue).not.toHaveBeenCalled();
+		expect(write).not.toHaveBeenCalled();
 		expect(calls).not.toContain("recordImportedBatch");
 	});
 
 	it("does not import into a view that opened another note during validation", async () => {
-		const setValue = vi.fn();
-		const view = { file: { path: "Book/Chapter.md" }, editor: { getValue: () => "Other prose.", setValue } };
+		const write = vi.fn();
+		const view = { file: { path: "Book/Chapter.md" }, editor: editorOf(() => "Other prose.", write) };
 		const context = { filePath: "Book/Chapter.md", text: "Author prose.", view };
 		const { host, importEngine, calls } = makeHost({ getActiveNoteContext: () => context as never });
 		importEngine.inspectBatch.mockResolvedValue({ ...batch, targetSnapshot: { key: "book", label: "Book", paths: [context.filePath] } });
 		importEngine.validateImportTarget.mockImplementation(async () => { view.file.path = "Other/Note.md"; });
 		await new ReviewBatchProcessor(host).importReviewBatchToActiveNote("```editorialist-review\nReviewer: Editor\n=== EDIT ===\nOriginal: Before\nRevised: After\n```", false);
-		expect(setValue).not.toHaveBeenCalled();
+		expect(write).not.toHaveBeenCalled();
 		expect(calls).not.toContain("recordImportedBatch");
 	});
 
@@ -186,12 +196,7 @@ describe("ReviewBatchProcessor.formalizeAuthoredReviewBlockInActiveNote", () => 
 					text: note,
 					view: {
 						file: { basename: "n", path: "n.md" },
-						editor: {
-							getValue: () => note,
-							setValue: (value: string) => {
-								capture.written = value;
-							},
-						},
+						editor: editorOf(() => note, (value) => { capture.written = value; }),
 					},
 				}) as never,
 			...overrides,
@@ -299,6 +304,54 @@ describe("ReviewBatchProcessor.formalizeAuthoredReviewBlockInActiveNote", () => 
 		expect(capture.written).toContain("=== EDIT ===");
 	});
 
+	// A fenced block is found from the line break before it. That break stays in the note.
+	describe.each([
+		["right under a sentence", "She grinned widely.\n"],
+		["after a blank line", "She grinned widely.\n\n"],
+		["right under a sentence, with Windows line ends", "She grinned widely.\r\n"],
+		["under a line of spaces", "She grinned widely.\n  \n"],
+		["at the top of the note", ""],
+	])("a block %s", (_where, above) => {
+		const fenced = (fence: string) => [fence, "Reviewer: GPT-5.4", "", "=== EDIT ===", "Original: She grinned widely.", "Revised: She smiled.", "```"].join("\n");
+		const stamped = createReviewBlock("BatchId: fb1\nImportedBy: Editorialist\nReviewer: GPT-5.4\n\n=== EDIT ===\nOriginal: She grinned widely.\nRevised: She smiled.");
+		const below = "\n\nThe end.\n";
+
+		it.each(["```editorialist-review", "```"])("keeps its own lines when it is formalized (%s)", async (fence) => {
+			const capture = { written: null as string | null };
+			const { host, importEngine } = activeNoteHost(above + fenced(fence) + below, capture);
+			importEngine.inspectBatch.mockResolvedValue(formalizeBatch());
+			await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(false);
+
+			expect(capture.written).toBe(above + stamped + below);
+			// The plugin reads it as an imported block, and clean-up takes only the block.
+			expect(classifyNoteReviewBlocks(capture.written!)).toBe("registered");
+			const cleaned = removeImportedReviewBlocks(capture.written!, "fb1");
+			expect(cleaned).toMatchObject({ removedCount: 1, skippedUnfencedCount: 0 });
+			expect(cleaned.text).not.toContain("BatchId");
+			expect(cleaned.text.startsWith(above.trimEnd())).toBe(true);
+			expect(cleaned.text).toContain("The end.");
+		});
+
+		it("is as it was when the import can't be saved", async () => {
+			const note = { text: above + fenced("```editorialist-review") + below };
+			const before = note.text;
+			const context = {
+				filePath: "n.md",
+				get text() { return note.text; },
+				view: { file: { basename: "n", path: "n.md" }, editor: editorOf(() => note.text, (value) => { note.text = value; }) },
+			};
+			const { host, importEngine } = makeHost({
+				getActiveNoteContext: () => context as never,
+				getNoteContextByPath: () => context as never,
+				app: { vault: { getAbstractFileByPath: () => null } } as never,
+				recordImportedBatch: async () => { throw new Error("disk full"); },
+			});
+			importEngine.inspectBatch.mockResolvedValue(formalizeBatch());
+			await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(false);
+			expect(note.text).toBe(before);
+		});
+	});
+
 	it("no-ops when the note holds no unimported block", async () => {
 		const capture = { written: null as string | null };
 		const registeredNote =
@@ -327,7 +380,7 @@ describe("ReviewBatchProcessor.cleanupReviewBatch", () => {
 			getSweepRegistryEntry: () => ({ importedNotePaths: ["A.md", "B.md"] }) as never,
 			isReviewTargetPath: () => true,
 			getReviewTargetKey: () => targetKey,
-			getNoteContextByPath: (path) => ({ filePath: path, view: { editor: { getValue: () => note, setValue: path === "A.md" ? () => { targetKey = "book-2"; } : writeSecond } } }) as never,
+			getNoteContextByPath: (path) => ({ filePath: path, view: { editor: editorOf(() => note, path === "A.md" ? () => { targetKey = "book-2"; } : writeSecond) } }) as never,
 		});
 		const outcome = await new ReviewBatchProcessor(host).cleanupReviewBatch("b1");
 		expect(writeSecond).not.toHaveBeenCalled();
@@ -345,7 +398,7 @@ describe("ReviewBatchProcessor.cleanupReviewBatch", () => {
 			getSweepRegistryEntry: () => ({ importedNotePaths: ["A.md", "B.md", "C.md"] }) as never,
 			isReviewTargetPath: (path) => !written.has(path),
 			getReviewTargetKey: () => "book-1",
-			getNoteContextByPath: (path) => ({ filePath: path, view: { editor: { getValue: () => note, setValue: () => { written.add(path); } } } }) as never,
+			getNoteContextByPath: (path) => ({ filePath: path, view: { editor: editorOf(() => note, () => { written.add(path); }) } }) as never,
 		});
 		const outcome = await new ReviewBatchProcessor(host).cleanupReviewBatch("b1");
 		expect([...written]).toEqual(["A.md", "B.md", "C.md"]);
@@ -392,7 +445,7 @@ describe("ReviewBatchProcessor.removeImportedReviewBlocksInCurrentNote", () => {
 				({
 					filePath: "n.md",
 					text: note,
-					view: { file: { path: "n.md" }, editor: { getValue: () => note, setValue: (v: string) => { written = v; } } },
+					view: { file: { path: "n.md" }, editor: editorOf(() => note, (v) => { written = v; }) },
 				}) as never,
 		});
 		await new ReviewBatchProcessor(host).removeImportedReviewBlocksInCurrentNote();

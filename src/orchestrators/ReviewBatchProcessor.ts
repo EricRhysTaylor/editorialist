@@ -22,6 +22,7 @@ import {
 	normalizeImportedReviewText,
 	removeImportedReviewBlocks,
 } from "../core/ReviewBlockFormat";
+import { writeOpenNote } from "../core/OpenNoteText";
 import { isReviewTemplateText } from "../core/ReviewTemplate";
 import type { EditorialistChoiceModalOptions } from "../ui/EditorialistChoiceModal";
 import type { BatchDecisionStats } from "../services/ReviewRegistryService";
@@ -232,7 +233,7 @@ export class ReviewBatchProcessor {
 			return;
 		}
 		const currentText = context.view.editor.getValue();
-		context.view.editor.setValue(appendBlockToNote(currentText, batchText.trim()));
+		writeOpenNote(context.view.editor, appendBlockToNote(currentText, batchText.trim()));
 		await this.host.recordImportedBatch(
 			batch,
 			[this.buildActiveNoteGroup(batch, context)],
@@ -322,13 +323,19 @@ export class ReviewBatchProcessor {
 		// (a generic ``` fence would otherwise survive normalization and never get
 		// the BatchId/ImportedBy stamp, orphaning the block from cleanup). The
 		// classifier guarantees this body carries no prior stamp.
-		const stampedBlock = createReviewBlock(
+		//
+		// A fenced block below other text is found from the line break before it,
+		// so that break is part of what is replaced. The stamped block keeps it.
+		// Without it the opening fence joined the sentence above, and the block
+		// was no longer read as one.
+		const lineBreakBefore = /^\r?\n/.exec(rawBlockText)?.[0] ?? "";
+		const stampedBlock = lineBreakBefore + createReviewBlock(
 			[`BatchId: ${batch.batchId}`, "ImportedBy: Editorialist", liveBlock.bodyText.trim()].join("\n"),
 		);
 		const nextText =
 			liveText.slice(0, liveBlock.startOffset) + stampedBlock + liveText.slice(liveBlock.endOffset);
 		const acceptances = this.host.saveRawAcceptances(context.filePath, rawBlockText, stampedBlock, liveText, batch.batchId);
-		context.view.editor.setValue(nextText);
+		writeOpenNote(context.view.editor, nextText);
 		try {
 			await acceptances.saved;
 			await this.host.recordImportedBatch(
@@ -367,7 +374,7 @@ export class ReviewBatchProcessor {
 		const file = this.host.app.vault.getAbstractFileByPath(notePath);
 		if (open) {
 			const text = restore(open.view.editor.getValue());
-			if (done) open.view.editor.setValue(text);
+			if (done) writeOpenNote(open.view.editor, text);
 		} else if (file instanceof TFile) {
 			await this.host.app.vault.process(file, restore);
 		}
@@ -524,7 +531,7 @@ export class ReviewBatchProcessor {
 			return;
 		}
 
-		context.view.editor.setValue(removed.text);
+		writeOpenNote(context.view.editor, removed.text);
 		await this.host.syncSceneInventory();
 		this.host.resyncSessionForActiveNote();
 		new Notice(
@@ -607,7 +614,7 @@ export class ReviewBatchProcessor {
 				const removed = removeImportedReviewBlocks(context.view.editor.getValue(), batchId);
 				skippedUnfencedCount += removed.skippedUnfencedCount;
 				if (removed.removedCount > 0) {
-					context.view.editor.setValue(removed.text);
+					writeOpenNote(context.view.editor, removed.text);
 					removedCount += removed.removedCount;
 				}
 				continue;
