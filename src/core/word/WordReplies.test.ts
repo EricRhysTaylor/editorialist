@@ -207,6 +207,19 @@ it("replies to only the selected comment after importing identical comments and 
 	expect(result.placed).toBe(1);
 	expect([...saved.comments.values()].filter(c => c.parentId).map(c => [c.parentId, c.text])).toEqual([["0", "Only for the first scene."]]);
 
+	// The author cleaned the first scene. Recover its answer only from the
+	// original pass IDs and an unchanged Word file. The second still exports.
+	const afterCleanup = { batchId: batch.batchId, scenes: scenes.slice(1),
+		replies: { [keys[0]!]: "First", [keys[1]!]: "Second" } };
+	const verified = wordAnswers({ ...afterCleanup, retainedCommentIds: new Set(links?.flatMap(row => row.ids)) });
+	const recovered = await writeWordReplies(bytes, { ...options, replyFor: verified.answerFor });
+	expect(recovered.placed).toBe(2);
+	const doc = await readWordDocument(recovered.bytes);
+	expect([...doc.comments.values()].filter(c => c.parentId).map(c => [c.parentId, c.text])).toEqual([["0", "First"], ["1", "Second"]]);
+	const unverified = wordAnswers(afterCleanup);
+	expect(unverified.expected).toBe(2);
+	expect((await writeWordReplies(bytes, { ...options, replyFor: unverified.answerFor })).placed).toBe(1);
+
 	const first = scenes[0]!;
 	const base = first.memos[0]!;
 	const commentsIn = (texts: string[], original: boolean) => texts.map((body, index) =>
