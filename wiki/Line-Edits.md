@@ -1,6 +1,6 @@
 The Line edits mode is traditional Editorialist: scene-level passes with line edits, cut / move / condense / expand suggestions, `%%query: question%%` responses, and memos for a scene. Open it with the **Open line edits** command or choose **Line edits** from the mode menu.
 
-<p align="center"><img src="images/panel-review-active.png" alt="Line edits showing one pending change in scene 1, with the original and revised sentence, the editor's reason, and Morgan Lee as its source" width="460"></p>
+<p align="center"><img src="images/panel-review-active.png" alt="Line edits showing one pending change in Darcy’s Letter, with the original and revised sentence, the editor's reason, and Morgan Lee as its source" width="460"></p>
 
 ## Idle state
 
@@ -87,6 +87,16 @@ Every change starts ticked. Untick any you don't want, then choose **Accept** fo
 **Undo all** takes back everything you just accepted in that scene, even after the scene is complete. It works as long as you haven't changed the scene in any other way since; after that, use Obsidian's own undo.
 
 When the same fix appears in a later scene of the same import, such as *grey → gray*, its row says where you accepted or rejected it before, and a fix you rejected more often than you accepted arrives unticked. Your ticks, and where you accepted or rejected each fix, are kept when you close the panel or restart Obsidian.
+
+### Checking a move
+
+Read **Move this passage** first. **Place before** or **Place after** shows which side of the destination the passage will land on. Choose **Jump** to inspect the destination in the scene. Only **Apply** moves the passage.
+
+<p align="center"><img src="images/panel-review-move.png" alt="A Move suggestion showing the passage and the sentence it will follow" width="460"></p>
+
+### When the words are already there
+
+If an addition already appears in the scene, Editorialist may ask you to check it by hand. This can happen after importing notes you started working through before the import, or when you meant to repeat a line. Read the passage in context and add a second copy yourself only if you want the repetition. Choose **Mark as rewritten** when you are finished.
 
 ### Advisory suggestions
 

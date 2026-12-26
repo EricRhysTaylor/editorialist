@@ -65,7 +65,7 @@ A card grid, one per contributor:
 
 ### Backup
 
-- **Save a backup** — saves everything Editorialist remembers to a file in **Editorialist/Backups**: your contributors, your accept and reject decisions, your replies to editors, your plans and goals, and your settings. Your notes are not in it; they are already in your vault.
+- **Save a backup** — saves everything Editorialist remembers to a file in **Editorialist/Backups**: your contributors, your accept and reject decisions, your replies to editors, your plans and goals, and your settings. The backup does not copy your note files, but it can contain full passages from suggestions and excerpts of your manuscript. Treat backups as private when sharing or syncing the vault.
 - **Restore a backup** — choose one of the backups in **Editorialist/Backups** to go back to. Everything Editorialist remembers returns to how it was then, and anything since is replaced. Your notes do not change. If you may want the current state back, save a backup first.
 - **Delete all contributors** — clears the contributor directory and saved contributor stats. Revision decisions and scene history stay in place.
 
@@ -156,13 +156,21 @@ The archive is a per-scene cut file — one per scene, named after the scene and
 
 Off by default. If an AI can edit your vault, it may write its revision notes straight into a scene instead of giving you text to paste. With **Look for notes an AI wrote into a scene** on, opening the launcher on such a scene offers to bring those notes in for review. It never changes your writing on its own.
 
+When you import a typed review block, Editorialist updates that block in the scene to identify the pass. If saving the import fails, it tries to put the original block back. If the imported block changed or cannot be found, the original may not be restored. Check the scene before retrying after an error.
+
 ### Revision effort estimate
 
 How Editorialist estimates the time an Editorialism's work will take, for planning: **Words per new scene**, **Drafting rate (words / hour)** for new prose, **Minutes per Editorialism item**, and **Daily writing hours**. Each must be a positive number; anything else is put back to its previous value.
 
 ### Maintenance
 
-Bulk operations. Cleanup actions ask for confirmation before removing review blocks:
+Work on one book at a time. If a cleanup would include notes outside the active book, Editorialist stops before clearing anything. Select the active book and check the passes before confirming.
+
+For a finished pass with an editor to reply to, you may see an extra warning after the usual confirmation. Write your response first. Once you clear that feedback, Editorialist can no longer build the response from those scenes. See [Responding to your editor](Importing-Reviews#responding-to-your-editor).
+
+<p align="center"><img src="images/release-3-9-clear-feedback-warning.webp" alt="Extra warning that clearing feedback removes the basis for your reply to the editor" width="460"></p>
+
+Cleanup actions ask for confirmation before removing review blocks.
 
 - **Clean all scenes/notes** — remove imported review blocks from tracked scenes or notes. Accepted manuscript edits and saved history stay in place.
 - **Clean completed scenes/notes** — remove imported review blocks only from completed scenes or notes.
@@ -178,6 +186,8 @@ That count reaches every cleanup route, including **Clean all scenes**, so a cle
 ---
 
 ## Good to know
+
+**About saved decisions.** As in 3.8.1, plugin data can include a suggestion’s full original and proposed wording and the reviewer’s explanation. To recognize an accepted edit after a restart, Editorialist can also save up to 480 characters of changed and surrounding text per recovery record. This limit applies only to that extra excerpt. Saved Editorialist backups in your vault also contain decision data. Treat both as manuscript material when sharing or syncing.
 
 - Importing feedback appends review blocks to scene notes; accepting suggestions is what changes manuscript prose.
 - Cleaning review blocks removes imported blocks from notes but keeps accepted edits and saved history.
