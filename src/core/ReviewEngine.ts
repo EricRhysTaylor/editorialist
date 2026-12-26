@@ -1,3 +1,4 @@
+import { reviewsOutsideNote } from "./ReviewBlockFormat";
 import type { ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
 import { findAppliedChange, sameStart, type AppliedChange } from "./AppliedChange";
 import { getLegacyContributorSignatureKind } from "./ContributorIdentity";
@@ -7,6 +8,9 @@ import { maskNonProse } from "./TextMatching";
 import type { SuggestionParser } from "./SuggestionParser";
 
 export class ReviewEngine {
+	// Parse the package separately. Only the manuscript has editable offsets.
+	externalBlocks?: (path: string) => string[];
+
 	/**
 	 * What the saved data says of a suggestion the author accepted: "accepted", or "pending" once the
 	 * change was undone in the note, with the change itself. The registry, which owns that data, sets it.
@@ -20,6 +24,18 @@ export class ReviewEngine {
 
 	buildSession(notePath: string, noteText: string, previousSession?: ReviewSession | null): ReviewSession {
 		const parsedDocument = this.parser.parse(noteText);
+		for (const block of reviewsOutsideNote(noteText, this.externalBlocks?.(notePath) ?? [])) {
+			const extra = this.parser.parse(block);
+			const index = parsedDocument.blockCount++;
+			for (const item of [...extra.suggestions, ...extra.memos]) {
+				delete item.source.startOffset;
+				delete item.source.endOffset;
+				item.source.blockIndex = index;
+				item.id = `external:${item.source.batchId}:${item.id}`;
+			}
+			parsedDocument.suggestions.push(...extra.suggestions);
+			parsedDocument.memos.push(...extra.memos);
+		}
 		const reconciledSuggestions = this.reconcileSuggestions(parsedDocument.suggestions, previousSession);
 		const resolvedSuggestions = this.match(
 			noteText,

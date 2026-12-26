@@ -26,7 +26,7 @@ export const REVIEW_SECTION_HEADER_PATTERN = new RegExp(
 // it. SuggestionParser can read no field that is not here (its `ReviewFields` type
 // sees to that), so a check for review text knows every one of them.
 export const REVIEW_SECTION_FIELDS = ["after", "answer", "before", "body", "context", "id", "issues", "note", "notes", "original", "path", "question",
-	"recommendation", "revised", "scene", "sceneid", "strengths", "studioid", "suggestion", "target", "why"] as const;
+	"recommendation", "revised", "scene", "sceneid", "strengths", "studioid", "suggestion", "target", "why", "wordcommentid"] as const;
 export interface ReviewFields { get(field: (typeof REVIEW_SECTION_FIELDS)[number]): string[] | undefined }
 
 // A generic `Key: value` field line where the key may contain spaces.
