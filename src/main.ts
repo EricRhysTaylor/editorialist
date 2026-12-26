@@ -602,6 +602,7 @@ export default class EditorialistPlugin extends Plugin {
 					if (packages.list().some(pass => pass.scenePaths.includes(null))) new Notice("Conflicting scene moves. Check the Reviews folder and sync before continuing.");
 					if (packages.issues.length) new Notice("Some review files could not be opened. Check the Reviews folder and sync.");
 					await this.registry.syncSceneInventory();
+					this.store.clearUnavailableSweeps(id => this.registry.isSeparateReviewPass(id) && packages.status(id) !== "ready");
 					this.resyncSessionForActiveNote();
 					this.refreshReviewPanel();
 				};
