@@ -245,10 +245,11 @@ export class SweepRegistryManager {
 			// A package can arrive after the manuscript on a second device.
 			// Keep absent packages until an explicit archive. For a partial
 			// scan, update the remaining scenes without marking the pass done.
-			const separate = isExternalReviewPass(entry.batchId, entry);
-			const archived = separate ? this.deps.isArchivedReview?.(entry.batchId) : false;
+			const archived = this.deps.isArchivedReview?.(entry.batchId);
+			const separate = archived !== undefined || isExternalReviewPass(entry.batchId, entry);
 			if (separate && (archived === undefined || (!archived && currentPaths.length === 0))) {
-				nextRegistry[entry.batchId] = entry;
+				nextRegistry[entry.batchId] = archived !== undefined && !entry.separateReview
+					? { ...entry, separateReview: true } : entry;
 				continue;
 			}
 			const resolveCurrentPath = (previousPath: string | undefined): string | undefined => {
@@ -325,6 +326,7 @@ export class SweepRegistryManager {
 			}
 			const candidate: ReviewSweepRegistryEntry = {
 				...entry,
+				...(archived === undefined ? {} : { separateReview: true }),
 				activeBookLabel: entry.activeBookLabel ?? activeBookScope.label ?? undefined,
 				activeBookSourceFolder: entry.activeBookSourceFolder ?? activeBookScope.sourceFolder ?? undefined,
 				cleanedAt: currentPaths.length === 0 ? entry.cleanedAt ?? now : undefined,

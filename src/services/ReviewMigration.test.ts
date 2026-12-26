@@ -463,6 +463,18 @@ describe("ReviewMigration interruptions", () => {
 		expect(vault.texts.get(TWO)).toBe(edited);
 	});
 
+	it.each(["events/missing.json", "review (conflict).json"])("refuses a readable review with a damaged companion %s", async extra => {
+		const { vault, migration } = setup();
+		const embedded = vault.texts.get(TWO)!;
+		await migration.run(await migration.preview("Book", [entry()]));
+		vault.put(TWO, embedded);
+		const resume = await migration.preview("Book", [entry()]);
+		vault.put(`${REVIEWS}/batch-a/${extra}`, "not synced");
+		await expect(migration.run(resume)).rejects.toBeInstanceOf(ReviewMigrationError);
+		await expect(migration.preview("Book", [entry()])).rejects.toBeInstanceOf(ReviewMigrationError);
+		expect(vault.texts.get(TWO)).toBe(embedded);
+	});
+
 	it("refuses to empty scenes into an archived review", async () => {
 		const { vault, store, migration } = setup();
 		const embedded = vault.texts.get(TWO) ?? "";

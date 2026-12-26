@@ -114,6 +114,8 @@ describe("planning an imported pass", () => {
 		const recordImportedBatch = vi.fn();
 		const linkBatchToDelivery = vi.fn();
 		Object.assign(plugin, {
+			importEngine: { externalReviews: undefined },
+			reviewFilesRead: Promise.resolve(),
 			app: { vault: { getAbstractFileByPath: () => file } },
 			registry: { recordImportedBatch, applyPersistedReviewState: (value: unknown) => value },
 			linkBatchToDelivery, getRevisionPlan: () => ({}), manuscriptPathSet: () => new Set([path]),

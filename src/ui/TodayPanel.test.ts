@@ -23,6 +23,17 @@ const entry = (id: string, extra: Partial<PlanEntry> = {}): PlanEntry => ({
 const withEntries = (...entries: PlanEntry[]): RevisionPlan => ({ ...emptyRevisionPlan(), entries });
 
 describe("response progress", () => {
+	it("keeps missing review and response tasks open during sync", async () => {
+		const open = [
+			{ key: sourceKey({ kind: "response", path: "Editorialist/Responses", locator: "batch-1" }), kind: "response" as const },
+			{ key: sourceKey({ kind: "batch", path: "Book 1/A.md", locator: "batch-1" }), kind: "batch" as const },
+		];
+		const plan: RevisionPlan = { ...emptyRevisionPlan(), progress: { since: "2026-11-01", open, done: [] } };
+		const host = { getRevisionPlan: () => plan, getSweepRegistryEntries: () => [], saveRevisionPlan: vi.fn(async () => {}) };
+		await EditorialistPlugin.prototype.recordRevisionProgress.call(host as never, key("Book 1"), { candidates: [], warnings: [], held: [{ kind: "batch" }, { kind: "response" }] });
+		expect(plan.progress?.open).toEqual(open);
+		expect(plan.progress?.done).toEqual([]);
+	});
 	it("holds a response open when an active pass cannot be read", async () => {
 		const response = { kind: "response" as const, path: "Editorialist/Responses", locator: "batch-1" };
 		const plan: RevisionPlan = { ...emptyRevisionPlan(), progress: { since: "2026-11-01", open: [{ key: sourceKey(response), kind: "response" }], done: [] } };

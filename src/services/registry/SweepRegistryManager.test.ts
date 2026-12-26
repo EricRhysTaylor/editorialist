@@ -309,7 +309,7 @@ it("retires a separate review only after an explicit archive event", () => {
 		getActiveBookScope: () => noScope, getSceneReviewIndex: () => ({}), isArchivedReview: () => archived,
 	});
 	const scan = () => manager.buildFromSceneInventory(saved, new Map(), {}, 999)[batchId];
-	expect(scan()).toEqual(saved[batchId]);
+	expect(scan()).toEqual({ ...saved[batchId], separateReview: true });
 	expect(makeManager().getEntries(saved)).toEqual([]);
 	expect(manager.getEntries(saved)).toHaveLength(1);
 	const partial = manager.buildFromSceneInventory({

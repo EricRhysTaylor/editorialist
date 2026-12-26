@@ -378,7 +378,13 @@ export class ExternalReviewStore {
 			report(reviewPath(batchId), error);
 			return null;
 		}
+		const beforeEvents = problems.length;
 		const eventsFolder = `${folderPath}/${EVENTS_FOLDER}`;
+		const eventsNode = this.app.vault.getAbstractFileByPath(eventsFolder);
+		if (eventsNode && !(eventsNode instanceof TFolder)) {
+			problems.push({ path: eventsFolder, batchId, code: "unexpected", message: "The review history needs a folder." });
+			return null;
+		}
 		for (const path of children) {
 			// A sync service's conflict copy, for example. Reported, never merged.
 			if (path !== reviewPath(batchId) && path !== eventsFolder) problems.push({ path, batchId, code: "unexpected", message: "This file is not part of the review." });
@@ -393,7 +399,9 @@ export class ExternalReviewStore {
 				report(path, error);
 			}
 		}
-		return this.project(review, events);
+		// A partial event history can hide an archive or a move. Keep the pass
+		// unavailable until the complete history can be read.
+		return problems.length === beforeEvents ? this.project(review, events) : null;
 	}
 
 	private project(review: ExternalReviewPackage, unsorted: ExternalReviewEvent[]): StoredReview {
