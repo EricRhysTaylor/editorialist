@@ -1445,7 +1445,9 @@ export class ReviewRegistryService {
 	// Word pass. Replies are author text, independent of revision history.
 	private resetSweepHistory(batchId: string): void {
 		const entry = this.sweepRegistry[batchId];
-		if (!entry?.importedNotePaths.length || (!entry.wordMemoLinks?.length && !entry.wordSource)) {
+		// An empty inventory may just mean that another book was active.
+		const hasSavedReply = Object.keys(this.editorReplies).some(key => key.startsWith(`word-comment::${batchId}::`));
+		if (!entry || (!entry.importedNotePaths.length && !hasSavedReply) || (!entry.wordMemoLinks?.length && !entry.wordSource)) {
 			delete this.sweepRegistry[batchId];
 			return;
 		}

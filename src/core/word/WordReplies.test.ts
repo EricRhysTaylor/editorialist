@@ -209,18 +209,15 @@ it("replies to only the selected comment after importing identical comments and 
 	expect(result.placed).toBe(1);
 	expect([...saved.comments.values()].filter(c => c.parentId).map(c => [c.parentId, c.text])).toEqual([["0", "Only for the first scene."]]);
 
-	// The author cleaned the first scene. Recover its answer only from the
-	// original pass IDs and an unchanged Word file. The second still exports.
+	// Never export a reply the author can no longer see in the dialog.
 	const afterCleanup = { batchId: batch.batchId, scenes: scenes.slice(1),
 		replies: { [keys[0]!]: "First", [keys[1]!]: "Second" } };
-	const verified = wordAnswers({ ...afterCleanup, retainedCommentIds: new Set(links?.flatMap(row => row.ids)) });
-	const recovered = await writeWordReplies(bytes, { ...options, replyFor: verified.answerFor });
-	expect(recovered.placed).toBe(2);
-	const doc = await readWordDocument(recovered.bytes);
-	expect([...doc.comments.values()].filter(c => c.parentId).map(c => [c.parentId, c.text])).toEqual([["0", "First"], ["1", "Second"]]);
 	const unverified = wordAnswers(afterCleanup);
 	expect(unverified.expected).toBe(2);
-	expect((await writeWordReplies(bytes, { ...options, replyFor: unverified.answerFor })).placed).toBe(1);
+	const savedPartial = await writeWordReplies(bytes, { ...options, replyFor: unverified.answerFor });
+	expect(savedPartial.placed).toBe(1);
+	const doc = await readWordDocument(savedPartial.bytes);
+	expect([...doc.comments.values()].filter(c => c.parentId).map(c => [c.parentId, c.text])).toEqual([["1", "Second"]]);
 
 	const first = scenes[0]!;
 	const base = first.memos[0]!;
@@ -234,6 +231,19 @@ it("replies to only the selected comment after importing identical comments and 
 	const partial = wordAnswers({ batchId: batch.batchId, scenes: [{ ...first, memos: remaining }],
 		replies: { [keys[0]!]: "A", [keys[1]!]: "B" } });
 	expect(partial).toMatchObject({ unlinked: 1, expected: 2 });
+
+	const edited = { ...base, source: { ...base.source, wordCommentId: undefined }, body: "Edited question" };
+	const changed = wordAnswers({ batchId: batch.batchId, scenes: [{ ...first, memos: [edited] }],
+		replies: { [keys[0]!]: "Hidden", [editorReplyKey(first.notePath, batch.batchId, edited)]: "Visible" } });
+	expect(changed.unlinked).toBe(1);
+	expect((await writeWordReplies(bytes, { ...options, replyFor: changed.answerFor })).placed).toBe(0);
+
+	const labeled = await engine.inspectBatch(conv.text.replace(/^Body: .*$/gm, "Body: Issues: pacing drags"));
+	const grouped = await engine.importBatch(labeled);
+	const literal = parser.parse(await app.vault.read(app.vault.getAbstractFileByPath(first.notePath)!)).memos
+		.filter(m => m.source.batchId === labeled.batchId);
+	expect(linkWordMemos(literal, first.notePath, first.sceneId, () => wordMemoLinks(grouped))[0])
+		.toMatchObject({ body: "Issues: pacing drags", source: { wordCommentId: "0" } });
 
 	const legacy = scenes.map(scene => ({
 		...scene, memos: scene.memos.map(m => ({ ...m, source: { ...m.source, wordCommentId: undefined } })),
