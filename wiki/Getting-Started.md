@@ -34,7 +34,7 @@ Editorialist registers these commands in the command palette:
 | **Go to next unprocessed anchor** | Opens the next unfinished passage anchor |
 | **Mark anchor processed and go to next** | Records the current anchor and advances |
 | **Rescan review blocks for cleanup** | Re-scans scene notes for review blocks that are ready to be cleaned up |
-| **Backup selection to cut file** | Copies selected text to the scene's cut file without changing the manuscript |
+| **Copy selection to cut file** | Copies selected text to the scene's cut file without changing the manuscript |
 | **Insert author query** | Inserts a `%%query: …%%` marker at the cursor so your next review answers it |
 | **Write your response to the editor** | Opens the response window for a pass from a person: reply to their comments and say why you kept changes, then save it into a copy of their Word file or as a letter |
 
@@ -59,7 +59,7 @@ A five-minute walkthrough of the core loop:
 
 Run **Open review launcher** and, under **1 Send your scenes out**, click **Copy instructions for AI**. **What's included** shows the format. This copies the review format, the Editorialism file format, and the scenes of your manuscript target — their scene IDs, or note names for notes without IDs — to the clipboard.
 
-<p align="center"><img src="images/panel-import.png" alt="The review launcher: Your editor's Word file with Choose Word file first, then Or work with an AI with two numbered steps, Send your scenes out and Bring the notes back" width="560"></p>
+<p align="center"><img src="images/panel-import.png" alt="The review launcher: Your editor's Word file with Choose Word file first, then Or work with an AI with two numbered steps: Send your scenes out, with the scene choice and Prepare for AI, and Bring the notes back, with Paste AI feedback" width="560"></p>
 
 ### 2. Get suggestions
 

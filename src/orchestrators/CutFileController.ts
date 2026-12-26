@@ -25,6 +25,7 @@ interface CutBackupSource {
 	suggestionId?: string;
 	contributor?: string;
 	reason?: string;
+	savedWording?: boolean;
 }
 
 export interface CutFileControllerHost {
@@ -69,7 +70,7 @@ export class CutFileController {
 		return remembered instanceof TFile ? remembered : null;
 	}
 
-	// "Backup to cut file" — a preservation-only utility. It copies the current
+	// "Copy to cut file" — a preservation-only utility. It copies the current
 	// editor selection (or a cut/condense suggestion's resolved target) into the
 	// scene's cut file. It deliberately does NOT change any suggestion status,
 	// sweep stats, or contributor metrics. `preferDisplayedSuggestion` flips the
@@ -81,7 +82,7 @@ export class CutFileController {
 		const resolved = this.resolveCutBackupSource(options?.preferDisplayedSuggestion ?? false, options?.view);
 		if (!resolved) {
 			new Notice(
-				"Select text in the editor, or choose a cut or condense suggestion, to back up to the cut file.",
+				"Select text in the editor, or choose a cut or condense suggestion, to copy to the cut file.",
 			);
 			return;
 		}
@@ -99,7 +100,9 @@ export class CutFileController {
 				backedUpAtIso: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
 			});
 			const displayName = result.cutFilePath.split("/").pop() ?? result.cutFilePath;
-			new Notice(`Backed up to ${displayName}.`);
+			const source = resolved.source === "selection" ? "selection"
+				: resolved.savedWording ? "saved passage" : "original passage";
+			new Notice(`Copied ${source} to ${displayName}. Manuscript unchanged.`);
 			// A first backup creates the cut file, which flips the header cut button
 			// from muted to active. Nothing in the review store changed, so repaint
 			// the panel explicitly rather than waiting for the next store update.
@@ -156,7 +159,7 @@ export class CutFileController {
 		const cutFilePath = this.cutArchive.resolveCutFilePathForScene(sceneFile);
 		const cutFile = this.host.app.vault.getAbstractFileByPath(cutFilePath);
 		if (!(cutFile instanceof TFile)) {
-			new Notice("No cut file for this scene yet. Back up a selection to create one.");
+			new Notice("No cut file for this scene yet. Copy a selection to create one.");
 			return;
 		}
 
@@ -276,8 +279,18 @@ export class CutFileController {
 		return null;
 	}
 
+	// Resolve on hover as well as on click. The editor selection can change
+	// while the same toolbar stays mounted.
+	describeCutCopy(): string {
+		const passage = this.resolveCutBackupSource(true);
+		if (!passage) return "Select text or choose a cut or condense suggestion. Shift-click opens the cut file.";
+		const source = passage.source === "selection" ? "Selected text" : passage.savedWording ? "Saved passage" : "Original passage";
+		const preview = passage.text.trim().slice(0, 85).replace(/\s+/g, " ");
+		return `${source} · “${preview}${passage.text.trim().length > 85 ? "…" : ""}”\nManuscript unchanged. Shift-click opens the cut file.`;
+	}
+
 	private resolveCutBackupSource(preferDisplayedSuggestion: boolean, view?: MarkdownView): CutBackupSource | null {
-		// The toolbar "Backup to cut file" preserves the suggestion shown on the
+		// The toolbar "Copy to cut file" preserves the suggestion shown on the
 		// card; the right-click "Backup selection" preserves the user's manual
 		// selection. Both fall back to the other when their primary is empty.
 		return preferDisplayedSuggestion
@@ -314,14 +327,14 @@ export class CutFileController {
 			return null;
 		}
 
-		const text = this.resolveSuggestionTargetText(sceneFile, primary.location.target);
-		if (!text) {
+		const passage = this.resolveSuggestionTargetText(sceneFile, primary.location.target);
+		if (!passage) {
 			return null;
 		}
 
 		return {
 			sceneFile,
-			text,
+			...passage,
 			source: "suggestion-target",
 			operation: primary.operation,
 			suggestionId: primary.id,
@@ -341,7 +354,7 @@ export class CutFileController {
 		return primaryId ? this.host.getSuggestionById(primaryId) : null;
 	}
 
-	private resolveSuggestionTargetText(sceneFile: TFile, target: ReviewTargetRef | undefined): string | null {
+	private resolveSuggestionTargetText(sceneFile: TFile, target: ReviewTargetRef | undefined): { text: string; savedWording: boolean } | null {
 		if (!target) {
 			return null;
 		}
@@ -359,10 +372,10 @@ export class CutFileController {
 		) {
 			const slice = context.text.slice(target.startOffset, target.endOffset);
 			if (slice.trim() && (!target.text.trim() || normalizeMatchText(slice) === normalizeMatchText(target.text))) {
-				return slice;
+				return { text: slice, savedWording: false };
 			}
 		}
 
-		return target.text.trim() ? target.text : null;
+		return target.text.trim() ? { text: target.text, savedWording: true } : null;
 	}
 }

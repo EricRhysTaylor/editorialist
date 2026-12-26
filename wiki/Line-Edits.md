@@ -1,10 +1,10 @@
 The Line edits mode is traditional Editorialist: scene-level passes with line edits, cut / move / condense / expand suggestions, `%%query: question%%` responses, and memos for a scene. Open it with the **Open line edits** command or choose **Line edits** from the mode menu.
 
-<p align="center"><img src="images/panel-review-active.png" alt="Line edits showing one pending change in scene 1, with the original and revised sentence, the editor's reason, and Morgan Lee as its source" width="460"></p>
+<p align="center"><img src="images/panel-review-active.png" alt="Line edits showing one pending change in Darcy’s Letter, with the original and revised sentence, the editor's reason, and Morgan Lee as its source" width="460"></p>
 
 ## Idle state
 
-<p align="center"><img src="images/panel-review.png" alt="Line edits view with the manuscript target, the next scene in the pass, the other scenes with pending changes, and the reviewed scene ready to clean" width="460"></p>
+<p align="center"><img src="images/panel-review.png" alt="Line edits view with the manuscript target, the next scene in the pass, the edit grid, the other scenes with pending changes, and the reviewed scene ready to clean" width="460"></p>
 
 Between sessions the panel shows:
 
@@ -66,12 +66,15 @@ Starting a workflow card (or importing feedback) begins a **guided review**. The
 
 | Type | How it helps during a pass |
 |---|---|
-| **Edit** | Compare the original passage with a proposed replacement. |
+| **Replace** | Compare the original passage with a proposed replacement. |
+| **Insert** | Add text at the start, at the end or beside a named passage. Check the destination before applying. |
 | **Move** | Send a passage to a specific before / after destination. |
 | **Cut** | Remove a passage, optionally backing it up to the scene's cut file first. |
 | **Condense** | Tighten an overlong beat into a shorter version. |
 | **Expand** | Add development, pacing, interiority, or connective tissue. |
 | **Memo** | Capture general scene thoughts, strengths, issues, or reviewer context without applying a line edit. |
+
+Choose a row to read the suggestion. **Copy** puts proposed prose on the clipboard. **Apply** in the editor bar changes the manuscript. For a move, **Place before** or **Place after** names the final position. The arrow beside **Jump** points to the destination in the current scene. A manual edit shows the passage and the editor’s guidance. After editing the scene yourself, choose **Mark as rewritten** to record that decision.
 
 ### Copy edits
 
@@ -85,15 +88,25 @@ Every change starts ticked. Untick any you don't want, then choose **Accept** fo
 
 When the same fix appears in a later scene of the same import, such as *grey → gray*, its row says where you accepted or rejected it before, and a fix you rejected more often than you accepted arrives unticked. Your ticks, and where you accepted or rejected each fix, are kept when you close the panel or restart Obsidian.
 
+### Checking a move
+
+Read **Move this passage** first. **Place before** or **Place after** shows which side of the destination the passage will land on. Choose **Jump** to inspect the destination in the scene. Only **Apply** moves the passage.
+
+<p align="center"><img src="images/panel-review-move.png" alt="A Move suggestion showing the passage and the sentence it will follow" width="460"></p>
+
+### When the words are already there
+
+If an addition already appears in the scene, Editorialist may ask you to check it by hand. This can happen after importing notes you started working through before the import, or when you meant to repeat a line. Read the passage in context and add a second copy yourself only if you want the repetition. Choose **Mark as rewritten** when you are finished.
+
 ### Advisory suggestions
 
-**Condense** and **Expand** sometimes arrive as direction rather than replacement prose — there is nothing for Editorialist to write, so the card is labeled **Advisory** instead of Pending, and you resolve it by rewriting the passage yourself and clicking **Mark as rewritten**, or by rejecting it.
+**Condense** and **Expand** sometimes provide guidance without replacement prose. The panel labels these suggestions **Manual edit**. Rewrite the passage yourself and choose **Mark as rewritten**, or reject the suggestion.
 
 
 ### Navigation and filters
 
 - **Previous / next** moves through suggestions; the pass hands off to the next scene when the current one is resolved.
-- **Jump to** — each suggestion card has a jump menu: jump to the suggested text in the editor, to its source review block, or (for a move) to the destination anchor.
+- **Go to** opens the available links to **Passage**, **Review note** and, for a move, **Destination**. The **Jump** button beside the destination also takes you there without moving any text.
 - **Contributor filter** — appears only when a session contains suggestions from **more than one contributor**. A dropdown limits the view to one contributor, and a star button shows only [starred contributors](Settings-Reference#contributors-tab). With a single-reviewer pass the row stays hidden.
 - **Collapse controls** — fold away processed suggestions, pending edits, and comments to reduce noise.
 
@@ -107,13 +120,13 @@ Each highlighted suggestion gets an inline toolbar in the editor:
 |---|---|---|
 | **Previous** | Click | Select the previous suggestion in the session |
 | **Next** | Click | Select the next suggestion in the session |
-| **Apply** (Edit / Cut / Condense / Expand / Move) | Click | Apply this suggestion to the prose |
+| **Apply** (Replace / Insert / Cut / Condense / Expand / Move) | Click | Apply this suggestion to the prose |
 | **Apply and advance** | Shift + click | Apply, then jump to the next suggestion |
 | **Apply to all** | Shift + Cmd + click | Stage every eligible suggestion in this scene and show a Cancel/Confirm bar — see [Apply to all](#apply-to-all) below |
 | **Defer** | Click | Skip for now; the pass can finish later |
 | **Rewrite myself** | Click | Take the suggestion as a prompt and write your own version |
-| **Backup to cut file** | Click | Archive the target text to the [cut file](Settings-Reference#configuration-tab) before deciding |
-| **Open cut file** | Shift + click Backup to cut file | Open the scene's cut file |
+| **Copy to cut file** | Click | Archive the target text to the [cut file](Settings-Reference#configuration-tab) before deciding |
+| **Open cut file** | Shift + click Copy to cut file | Open the scene's cut file |
 | **Reject** | Click | Decline the suggestion |
 | **Undo** | Click | Replaces Reject once you've just applied a change — undoes that single applied edit (see [Undo](#undo)) |
 | **Hide toolbar** | Click | Dismiss the overlay without deciding |
@@ -140,7 +153,7 @@ The toolbar isn't only the per-suggestion editor above — it switches to a diff
 
 | Mode | When you see it | Title | Actions |
 |---|---|---|---|
-| **pending_edits_review** | Working the [Pending Edits](Pending-Edits) queue | "Pending edits" | Previous, Next (leave item in pending edits), Complete and remove from pending edits, Backup to cut file |
+| **pending_edits_review** | Working the [Pending Edits](Pending-Edits) queue | "Pending edits" | Previous, Next (leave item in pending edits), Complete and remove from pending edits, Copy to cut file |
 | **applied_review** | Reviewing changes just written by Apply to all | "Review applied changes" | Previous, Next, Undo |
 | **completed_review** | Every suggestion in the review you're in is decided | The same title as the panel's completion card: "Scene complete", "Pass complete", or "All revisions complete" | Previous, Next, Undo (if a change is still undoable) |
 | **accepted_review** | Nothing else needs a decision but you're looking back at what was accepted | "Review accepted changes" | Previous, Next, Undo (if available) |
@@ -225,7 +238,7 @@ It is a truth universally acknowledged, that a single man in possession of a goo
 ---
 ```
 
-When you use **Backup to cut file**, Editorialist writes the selected passage to the scene's cut file before you decide what to do with the suggestion. The cut file keeps the archived text with source metadata, while the review suggestion stays active until you accept, reject, rewrite, or defer it.
+**Copy to cut file** saves a passage without changing the scene. The editor bar uses the current Cut or Condense passage first, then selected text. The right-click menu and command palette prefer selected text. If the live passage has changed, the suggestion can supply the saved wording. The cut file keeps the archived text with source metadata, while the review suggestion stays active until you accept, reject, rewrite, or defer it.
 
 ### Suggestion statuses
 
@@ -241,7 +254,7 @@ pending ──→ accepted
 
 ### Undo
 
-On a suggestion card, **Undo** takes back the most recently applied change while you stay on that note. For copy edits, **Undo all** takes back everything accepted from the scene's list. Rejecting, deferring, and rewriting have no undo. Suggestions whose target text can't be found in the note (paraphrased targets, already-applied edits) are flagged by match type — exact, multiple matches, not found, or already applied — so nothing is ever applied against the wrong text. A suggestion that would break the italics or bold in its passage is shown but left for you to make by hand; see [Matching against the manuscript](Importing-Reviews#matching-against-the-manuscript).
+In the editor bar, **Undo** takes back the most recently applied change while you stay on that note. For copy edits, **Undo all** takes back everything accepted from the scene's list. Rejecting, deferring, and rewriting have no undo. Suggestions whose target text can't be found in the note (paraphrased targets, already-applied edits) are flagged by match type — exact, multiple matches, not found, or already applied — so nothing is ever applied against the wrong text. A suggestion that would break the italics or bold in its passage is shown but left for you to make by hand; see [Matching against the manuscript](Importing-Reviews#matching-against-the-manuscript).
 
 ### Pass completion
 

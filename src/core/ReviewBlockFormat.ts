@@ -55,8 +55,13 @@ export interface StripReviewBlocksResult {
 // Fences may be longer than three backticks (createReviewBlock grows them when a
 // payload contains one), so the opening run is captured and the close must match
 // it via backreference. Groups: 1 = fence, 2 = language, 3 = body.
+//
+// The closing run may be indented. Markdown closes the block there, and so does
+// resolveFenceLength below when it sizes a fence. Requiring it at the line's
+// first column read on to the next unindented fence in the note, and the scene's
+// own paragraphs in between were removed with the block.
 function createGenericFencePattern(): RegExp {
-	return /(?:^|\r?\n)(`{3,})([^\r\n`]*)[^\S\r\n]*\r?\n([\s\S]*?)\r?\n\1`*(?=[^\S\r\n]*(?:\r?\n|$))/g;
+	return /(?:^|\r?\n)(`{3,})([^\r\n`]*)[^\S\r\n]*\r?\n([\s\S]*?)\r?\n[^\S\r\n]*\1`*(?=[^\S\r\n]*(?:\r?\n|$))/g;
 }
 
 // The single place a review block's fence is built. The body carries manuscript

@@ -134,7 +134,7 @@ Next step: for Code fixes
   described by what it does (clears the current feedback from the scenes and
   keeps the decisions). Command names drop "panel". Command ids stay the same.
   Wiki pages change too and need Eric's yes before publishing.
-- **In progress (2026-12-24):** being done on branch `claude/2026-12-24-audit-fixes`. Code fixes: skip it.
+- **Fixed by PR #52** (merged 2026-12-25). Author-facing text says pass and round as decided, "batch" is gone from it, and the commands read "Clear feedback from scenes", "Open editorialisms" and "Open pending edits". Code fixes: skip it.
 
 - **Status:** Confirmed
 - **Concerns:** terminology | command
@@ -156,7 +156,7 @@ Next step: for Code fixes
 
 Next step: for Code fixes
 
-- **In progress (2026-12-24):** Eric asked for this to be fixed now; it is being fixed on branch `claude/2026-12-24-audit-fixes`. Code fixes: skip it.
+- **Fixed by PR #52** (merged 2026-12-25). Opening a panel closes only extra copies in the sidebars; tabs in the main area or a pop-out stay open. Code fixes: skip it.
 
 - **Decision (Eric, 2026-12-24):** yes, leave Editorialist tabs in the main
   area or a pop-out window alone. Only extra copies in the side docks are

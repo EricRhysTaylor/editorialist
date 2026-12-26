@@ -15,9 +15,15 @@ export function isAnchorMarker(original: string): boolean {
 	return ANCHOR_MARKER.test(original);
 }
 
-/** The text an anchor directive adds, without the directive itself. */
+/**
+ * The text an anchor directive adds, without the directive itself. Null when the
+ * revised text opens with other words in brackets: those are the author's prose.
+ */
 export function anchorEditBody(original: string, revised: string): string | null {
-	return isAnchorMarker(original) ? revised.match(REVISED_DIRECTIVE)?.[2]?.trim() || null : null;
+	const [, directive = "", body = ""] = (isAnchorMarker(original) && revised.match(REVISED_DIRECTIVE)) || [];
+	const placing = directive.trim().toLowerCase();
+	const isDirective = placing === "append" || placing === "prepend" || INSERT_AFTER.test(placing) || INSERT_BEFORE.test(placing);
+	return isDirective ? body.trim() || null : null;
 }
 
 export function rewriteAnchorEdit(
@@ -103,7 +109,9 @@ export function rewriteAnchorEdit(
 function splitParagraphs(noteText: string): string[] {
 	return noteText
 		.split(/\n\s*\n/)
-		.map((p) => p.replace(/\s+$/, ""))
+		// An adjacent heading or comment becomes a whitespace-only line
+		// in the masked text. Never include it in an anchor replacement.
+		.map((p) => p.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/\s+$/, ""))
 		.filter((p) => p.trim().length > 0);
 }
 

@@ -151,7 +151,7 @@ Next step: for Code fixes
 
 Next step: for Code fixes
 
-- **In progress (2026-12-24):** Eric asked for this to be fixed now; it is being fixed on branch `claude/2026-12-24-audit-fixes`. Code fixes: skip it.
+- **Fixed by PR #52** (merged 2026-12-25). A Studio send that is refused, cancelled, or fails before its edits are in the scenes no longer leaves its sender in the contributor directory. Code fixes: skip it.
 
 - **Status:** Confirmed (code path read end to end)
 - **Category:** stabilization

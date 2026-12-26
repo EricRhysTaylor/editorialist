@@ -2,7 +2,7 @@ Run **Open editor engagement**. If the book has an [editor engagement](Editor-En
 
 For writing goals across books, use [Author Planner](Author-Planner).
 
-<p align="center"><img src="images/panel-revision-plan.png" alt="The calendar shows a session on Dec 21 and the editor’s start on Jan 4. Work plan lists the pending edit for Netherfield Dinner above Add work from this book, Book progress and Deadline &amp; capacity." width="460"></p>
+<p align="center"><img src="images/panel-revision-plan.png" alt="The Schedule tab’s calendar: sessions planned on Dec 28, 29 and 30, the editor’s weeks from Jan 4 to Jan 22, the key below it, and 3 sessions planned beside Fill my days" width="460"></p>
 
 ## Progress across the book
 
@@ -35,7 +35,7 @@ A date your editor is waiting on, the engagement start or a return deadline, get
 
 Each card in the queue shows its kind, title, context, and its date and estimate (dashed when not yet set). Click the circle beside its kind and choose **Done** to finish the session, or **Open** to reopen it; opening the menu changes nothing until you choose. At the right, **Schedule & options** opens the card's scheduling controls; clicking the date or estimate opens them too. Passes, Editorialism directives, and pending edits also get **Open source**, which takes you to the underlying feedback. An engagement task that works on a document gets **Open document**, which opens that document.
 
-<p align="center"><img src="images/plan-queue-cards.png" alt="Work queue with three engagement-task cards: the status circle beside the kind and session, title and context, the deadline line, such as Due Nov 20, date and estimate chips, and Open document and Schedule &amp; options icons at the right" width="460"></p>
+<p align="center"><img src="images/plan-queue-cards.png" alt="Work plan with three cards, two Editorialism directives and one Line edits scene: the status circle beside the kind, title and context, date and estimate chips, and Open source and Schedule &amp; options icons at the right" width="460"></p>
 
 Marking a session **Done** completes only the planning session: it does not accept a suggestion in a pass, check off an Editorialism, or remove a Pending edit. Resolve those in their source workflow. Source completion can also make its planned work complete. A pass is complete once every suggestion in it is decided; its memos ride along. A pass holding only memos has nothing to decide, so it stays open until you finish its session.
 
@@ -61,7 +61,7 @@ Set your planning window, session length, working minutes for each weekday, and 
 
 Suggested effort is a starting assumption: existing Editorialism heuristics, or five minutes per remaining suggestion in a pass and fifteen per memo, with a ±25% range. Replace these with your own ranges when known. Large tasks split into numbered sessions that keep their original source link. Marking a session **Done** completes only that planning session; it does not check off an Editorialism or accept suggestions.
 
-<p align="center"><img src="images/delivery-schedule-preview.png" alt="Schedule preview: Fits by Oct 13, 2026, with 1.5 to 2 estimated hours, 2 sessions and 1 working day. Proposed sessions lists Revise the series overview, parts 1 and 2, on Oct 13, then the Use this plan button" width="524"></p>
+<p align="center"><img src="images/delivery-schedule-preview.png" alt="Schedule preview: Fits by Dec 28, 2026, with 1.7 to 2.9 estimated hours, 10 sessions and 2 working days. Proposed sessions lists scene reviews and an Editorialism directive on Dec 25, then the last two reviews and the response to Morgan Lee on Dec 28" width="524"></p>
 
 **Use this plan** saves the plan and its defaults for this book. If feedback, the delivery, or the plan changes while the preview is open, reopen the planner and generate a fresh draft.
 
