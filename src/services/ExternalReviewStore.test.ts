@@ -274,7 +274,9 @@ describe("ExternalReviewStore scene matching", () => {
 		await other.recordRename("Lib/A", "Lib/Y", true);
 		const next = await reload(vault.app);
 		expect(next.status("batch-a")).toBe("conflict");
+		expect(next.canArchiveInScope("batch-a", { sourceFolder: "Lib" })).toBe(false);
 		for (const folder of ["Lib/X", "Lib/Y"]) {
+			expect(next.canArchiveInScope("batch-a", { sourceFolder: folder })).toBe(true);
 			expect(next.inScope("batch-a", { sourceFolder: folder })).toBe(true);
 			expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", folder + "/One.md") })).toBe(true);
 		}
@@ -349,6 +351,8 @@ describe("ExternalReviewStore scene matching", () => {
 		const next = await reload(vault.app);
 		expect(next.status("batch-a")).toBe("conflict");
 		expect(next.list()[0]?.scenePaths).toEqual([null]);
+		expect(next.canArchiveInScope("batch-a", { sourceFolder: "Book" })).toBe(true);
+		expect(next.canArchiveInScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", SCENE) })).toBe(false);
 		expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", SCENE) })).toBe(true);
 		expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", "Book/Two.md") })).toBe(true);
 		expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", "Other/One.md") })).toBe(false);
@@ -532,4 +536,17 @@ it("lists the pass from partial targets but archives only with every scene and i
 	}
 	expect(store.canArchiveInScope(pass.batchId, { sourceFolder: "Book" })).toBe(true);
 	expect(store.canArchiveInScope(pass.batchId, { sourceFolder: "Book", target: { ...createManuscriptTarget("folder", "Book"), excludedFolders: ["Book"] } })).toBe(false);
+});
+
+it("keeps a pass manageable from its book after the last scene leaves", async () => {
+	const { store, vault } = await setup();
+	await store.create(withoutId());
+	await store.recordRename(SCENE, "Other/One.md");
+	const next = await reload(vault.app);
+	const book = { sourceFolder: "Book", target: createManuscriptTarget("folder", "Book") };
+	expect(next.inScope("batch-a", book)).toBe(true);
+	expect(next.canArchiveInScope("batch-a", book)).toBe(true);
+	expect(next.canArchiveInScope("batch-a", { sourceFolder: "Other" })).toBe(false);
+	await next.setArchived("batch-a", true);
+	expect((await reload(vault.app)).inScope("batch-a", book)).toBe(true);
 });
