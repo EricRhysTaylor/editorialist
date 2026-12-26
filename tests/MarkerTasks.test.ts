@@ -438,5 +438,12 @@ describe("MarkerTasks", () => {
 		harness.frontmatterByPath.set("Books/Book One/10 Confrontation.md", { Class: "Scene" });
 		expect(await service.listForActiveBook()).toMatchObject([{ sceneValid: false, markerId: "mk_10" }]);
 		expect(await service.openScene("Books/Book One", "scn_10101010")).toBe(false);
+		const broken = (await service.listForActiveBook())[0]!;
+		harness.frontmatterByPath.set("Books/Book One/10 Confrontation.md", { Class: "Scene", id: "scn_12121212" });
+		expect(await service.relinkChoices(broken)).toMatchObject([{ id: "scn_12121212" }]);
+		await service.relink(broken, "scn_12121212");
+		expect(await service.listForActiveBook()).toMatchObject([{ sceneValid: true, sceneId: "scn_12121212", text: broken.text }]);
+		await expect(service.relink(broken, "scn_12121212")).rejects.toThrow("Task changed");
+		expect(harness.processFrontMatter).not.toHaveBeenCalled();
 	});
 });

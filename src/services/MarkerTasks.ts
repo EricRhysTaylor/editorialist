@@ -525,6 +525,36 @@ export class MarkerTasks {
 		});
 	}
 
+	public async relinkChoices(task: ResolvedMarkerTask): Promise<{ id: string; title: string }[]> {
+		const active = await this.resolveActiveBook();
+		if (!active || active.sourceFolder !== task.bookFolder || task.sceneValid) return [];
+		return [...this.indexBookScenes(task.bookFolder)].flatMap(([id, files]) =>
+			files.length === 1 && files[0] ? [{ id, title: files[0].basename }] : []);
+	}
+
+	// Explicitly repair a broken private reference without changing a Marker.
+	public async relink(task: ResolvedMarkerTask, targetId: string): Promise<void> {
+		const folder = normalizeBookFolder(task.bookFolder);
+		const next = normalizeIdentifier(targetId, "scene identity", true);
+		await this.enqueueWrite(async () => {
+			const bookId = await this.assertActiveBookMatches(folder);
+			const file = this.app.vault.getAbstractFileByPath(markerTaskStorePath(bookId));
+			if (!(file instanceof TFile)) throw new Error("Task file unavailable.");
+			await this.app.vault.process(file, raw => {
+				const store = parseStoreContent(raw, folder, bookId, true);
+				const current = store.tasks.find(item => item.markerId === task.markerId);
+				const active = extractLiveActiveBook(this.app);
+				if (active?.id !== bookId || active.sourceFolder !== folder || !current || current.status !== "open" ||
+					current.createdAt !== task.createdAt || current.sceneId !== task.sceneId || current.text !== task.text ||
+					this.indexBookScenes(folder).get(current.sceneId)?.length === 1) throw new Error("Task changed.");
+				this.assertUniqueSceneInBook(folder, next);
+				current.sceneId = next;
+				return serializeStore(store);
+			});
+			this.notifyListeners();
+		});
+	}
+
 	/** Independently marks a private task completed without touching scenes or markers. */
 	public async complete(input: MarkerTaskLookupInput): Promise<boolean> {
 		return this.setCompleted(input, true);

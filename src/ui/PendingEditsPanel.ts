@@ -1,6 +1,6 @@
 import { setAccessibleLabel } from "./primitives/AccessibleLabel";
 import { panelHeaderSignature, renderPanelHeader } from "./primitives/PanelHeader";
-import { ItemView, Notice, TFile, debounce, setIcon, type Debouncer, type WorkspaceLeaf } from "obsidian";
+import { FuzzySuggestModal, ItemView, Notice, TFile, debounce, setIcon, type Debouncer, type WorkspaceLeaf } from "obsidian";
 import type EditorialistPlugin from "../main";
 import { EDITORIALIST_ICON_ID } from "./EditorialistLogoIcon";
 import type { PendingEditsSummary } from "../orchestrators/PendingEditsCoordinator";
@@ -160,6 +160,8 @@ export class PendingEditsPanel extends ItemView {
 			},
 			markerTasks: this.markerTasks.map((task) => [
 				task.id,
+				task.bookFolder,
+				task.sceneValid,
 				task.sceneId,
 				task.sceneTitle,
 				task.text,
@@ -219,6 +221,24 @@ export class PendingEditsPanel extends ItemView {
 	}
 
 	private async openMarkerTaskScene(task: ResolvedMarkerTask): Promise<void> {
+		if (!task.sceneValid) {
+			const tasks = this.getMarkerTasks();
+			const choices = await tasks.relinkChoices(task);
+			if (!choices.length) {
+				new Notice("No scenes with unique IDs are available in this book.");
+				return;
+			}
+			const picker = new class extends FuzzySuggestModal<{ id: string; title: string }> {
+				getItems() { return choices; }
+				getItemText(item: { title: string }): string { return item.title; }
+				onChooseItem(item: { id: string }): void {
+					void tasks.relink(task, item.id).catch(() => new Notice("The book, task or scene changed. Check Pending edits."));
+				}
+			}(this.app);
+			picker.setPlaceholder("Choose a scene for this private task only");
+			picker.open();
+			return;
+		}
 		const opened = await this.getMarkerTasks().openScene(task.bookFolder, task.sceneId);
 		if (!opened) {
 			new Notice("Could not open that scene.");

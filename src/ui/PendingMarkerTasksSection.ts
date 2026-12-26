@@ -60,14 +60,13 @@ export function renderPendingMarkerTasksSection(
 		meta.createSpan({ text: `${task.sceneTitle} · ` });
 		meta.createSpan({ text: task.sourceLabel });
 
-		if (!task.sceneValid) continue;
 		const rowActions = row.createDiv({ cls: "editorialist-project__row-actions" });
 		const openButton = rowActions.createEl("button", {
 			cls: "clickable-icon editorialist-project__icon-button",
 			attr: { type: "button" },
 		});
-		setIcon(openButton, "arrow-up-right");
-		setHoverLabel(openButton, `Open ${task.sceneTitle}`);
+		setIcon(openButton, task.sceneValid ? "arrow-up-right" : "link");
+		setHoverLabel(openButton, task.sceneValid ? `Open ${task.sceneTitle}` : "Link private task to a scene");
 		openButton.addEventListener("click", () => {
 			void actions.onOpenScene(task);
 		});
