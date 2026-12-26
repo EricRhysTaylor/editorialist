@@ -45,8 +45,12 @@ export function linkWordMemos(
 	const linked = new Map<SceneMemo, string>();
 	for (const [batch, entries] of byBatch) {
 		const rows = lookup(batch) ?? [];
-		const exact = rows.filter(row => row.path === path && (!row.sceneId || row.sceneId === sceneId));
-		const matches = exact.length ? exact : rows.filter(row => sceneId && row.sceneId === sceneId);
+		const atPath = rows.filter(row => row.path === path);
+		const exact = atPath.filter(row => row.sceneId && row.sceneId === sceneId);
+		const byId = rows.filter(row => sceneId && row.sceneId === sceneId);
+		// Adding a primary ID can supersede editorial_id. The unchanged path,
+		// batch and comment fingerprint still identify that note.
+		const matches = exact.length ? exact : byId.length ? byId : atPath;
 		const row = matches[0];
 		if (!row || matches.length !== 1) continue;
 		// Reordering or deleting a different comment must not shift reply IDs.

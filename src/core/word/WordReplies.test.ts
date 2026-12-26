@@ -195,6 +195,8 @@ it("replies to only the selected comment after importing identical comments and 
 		const { memos: parsed, suggestions } = parser.parse(persisted);
 		const memos = linkWordMemos(parsed, n.path, n.frontmatter.id, () => links);
 		expect(memos).toHaveLength(1);
+		expect(linkWordMemos(parsed, n.path, "changed-id", () => links)).toEqual(memos);
+		expect(linkWordMemos(parsed, n.path, undefined, () => links)).toEqual(memos);
 		return { notePath: n.path, title: n.path, sceneId: n.frontmatter.id, suggestions, memos };
 	}));
 	const keys = scenes.map(s => editorReplyKey(s.notePath, batch.batchId, s.memos[0]!));

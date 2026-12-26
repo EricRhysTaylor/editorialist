@@ -1438,6 +1438,23 @@ export class ReviewRegistryService {
 		return injectedCount;
 	}
 
+	// Reset decisions and statistics while preserving the source of a live
+	// Word pass. Replies are author text, independent of revision history.
+	private resetSweepHistory(batchId: string): void {
+		const entry = this.sweepRegistry[batchId];
+		if (!entry?.importedNotePaths.length || (!entry.wordMemoLinks?.length && !entry.wordSource)) {
+			delete this.sweepRegistry[batchId];
+			return;
+		}
+		const { contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
+			activeBookSourceFolder, wordMemoLinks, wordSource, totalSuggestions } = entry;
+		this.sweepRegistry[batchId] = {
+			batchId, contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
+			activeBookSourceFolder, wordMemoLinks, wordSource, totalSuggestions,
+			status: "in_progress", updatedAt: Date.now(),
+		};
+	}
+
 	// Erases one batch's saved history. Both indexes delete by `sessionId`, which
 	// is now the batch of the suggestion's OWN review block (see
 	// resolveSuggestionBatchId in core/review/BatchAttribution) — so a
@@ -1472,7 +1489,7 @@ export class ReviewRegistryService {
 		}
 
 		const removedSweep = Boolean(this.sweepRegistry[batchId]);
-		delete this.sweepRegistry[batchId];
+		this.resetSweepHistory(batchId);
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
 
@@ -1491,7 +1508,7 @@ export class ReviewRegistryService {
 		this.reviewDecisionIndex = {};
 		this.reviewerSignalIndex = {};
 		this.sceneReviewIndex = {};
-		this.sweepRegistry = {};
+		for (const id of Object.keys(this.sweepRegistry)) this.resetSweepHistory(id);
 		this.rawAcceptances.clear();
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
