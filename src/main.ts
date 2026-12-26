@@ -2044,11 +2044,10 @@ export default class EditorialistPlugin extends Plugin {
 			new Notice("Add your name first. Word shows it on each of your comments.");
 			return null;
 		}
-		const answers = wordAnswers({ batchId, scenes: batch.scenes, replies: this.registry.getEditorReplies() });
-		if (answers.unlinked) {
-			new Notice("Some saved replies no longer match a Word comment. Check the original comments before exporting. Your replies are still saved.");
-			return null;
-		}
+		const answers = wordAnswers({
+			batchId, scenes: batch.scenes, replies: this.registry.getEditorReplies(),
+			retainedCommentIds: source.digest ? new Set(batch.entry.wordMemoLinks?.flatMap(row => row.ids)) : undefined,
+		});
 		if (answers.expected === 0) {
 			new Notice("Nothing to write yet. Reply to a comment, or reject a change, first.");
 			return null;
