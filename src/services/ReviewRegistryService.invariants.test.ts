@@ -1100,6 +1100,25 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		expect((await service.resetBatchHistory("b1")).removedSweep).toBe(true);
 	});
 
+	it.each(["single", "all"])("retains the source of a saved Word reply after a %s history reset", async mode => {
+		const texts = new Map([["A.md", reviewNote("word")]]);
+		const { service } = makeService({
+			app: mutableApp(texts),
+			engine: makeEngine({ "A.md": [suggestion("r1", "pending")] }),
+		});
+		await service.recordImportedBatch(batch("word", 1), [group("A.md")], "in_progress", "A.md");
+		const wordMemoLinks = [{ path: "A.md", ids: ["7"], fingerprints: ["1:55"] }];
+		const wordSource = { path: "Ed.docx", editor: "Ed" };
+		await service.updateSweepRegistry("word", { wordMemoLinks, wordSource, responseSavedAt: 5 });
+		service.setEditorReply("word-comment::word::7", "Keep this.");
+		if (mode === "single") await service.resetBatchHistory("word");
+		else await service.resetAllRevisionHistory();
+		const entry = service.getSweepRegistryEntry("word");
+		expect(entry).toMatchObject({ wordMemoLinks, wordSource });
+		expect(entry?.responseSavedAt).toBeUndefined();
+		expect(service.getEditorReplies()["word-comment::word::" + entry?.wordMemoLinks?.[0]?.ids[0]]).toBe("Keep this.");
+	});
+
 	it("a deleted note drops its record and cleans the sweep, but an empty listing never wipes the index", async () => {
 		const texts = new Map([["B.md", `Prose.\n\n${reviewNote("b2")}\n`], ["Other.md", "Nothing here.\n"]]);
 		const { service } = makeService({
