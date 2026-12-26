@@ -118,7 +118,7 @@ import { studioThreads, wordFolder, wordTurns } from "./core/StudioThreads";
 import { EditorResponseModal } from "./ui/modals/EditorResponseModal";
 import { composeEditorResponse, editorResponseParagraphs, wordAnswers, type EditorResponse, type EditorResponseSceneInput } from "./core/review/EditorResponse";
 import { writeDocx } from "./core/word/DocxWriter";
-import { initialsOf, writeWordReplies } from "./core/word/WordReplies";
+import { initialsOf, wordDigest, writeWordReplies } from "./core/word/WordReplies";
 import {
 	formatAuthorQueryMarker,
 	stripAuthorQueryMarkerFromText,
@@ -1954,7 +1954,7 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	// The editor's Word file a batch came from, when it was kept at import.
-	getBatchWordSource(batchId: string): { path: string; editor: string } | null {
+	getBatchWordSource(batchId: string): { path: string; editor: string; digest?: string } | null {
 		return this.getSweepRegistryEntry(batchId)?.wordSource ?? null;
 	}
 
@@ -1975,7 +1975,7 @@ export default class EditorialistPlugin extends Plugin {
 			if (existing instanceof TFile && sameBytes(new Uint8Array(await this.app.vault.readBinary(existing)), bytes)) break;
 			path = normalizePath(`${folder}/${stem} ${copy}.docx`);
 		}
-		await this.registry.updateSweepRegistry(batchId, { wordSource: { path, editor } });
+		await this.registry.updateSweepRegistry(batchId, { wordSource: { path, editor, digest: await wordDigest(bytes) } });
 	}
 
 	private async ensureVaultFolder(folder: string): Promise<boolean> {
@@ -2048,7 +2048,7 @@ export default class EditorialistPlugin extends Plugin {
 		let result: Awaited<ReturnType<typeof writeWordReplies>>;
 		try {
 			result = await writeWordReplies(new Uint8Array(await this.app.vault.readBinary(file)), {
-				editor: source.editor,
+				editor: source.editor, expectedDigest: source.digest,
 				author: { name: authorName, initials: initialsOf(authorName) },
 				date: new Date(),
 				replyFor: answers.answerFor,
@@ -2057,8 +2057,8 @@ export default class EditorialistPlugin extends Plugin {
 			new Notice(error instanceof Error ? error.message : "Could not write into the editor's Word file.");
 			return null;
 		}
-		if (result.placed === 0) {
-			new Notice(`None of your replies found their place in ${file.name}. Save them as a letter instead.`);
+		if (result.placed !== answers.expected) {
+			new Notice("Some replies could not be matched safely. Check the original Word file or save a letter instead.");
 			return null;
 		}
 		if (!(await this.ensureVaultFolder(RESPONSES_FOLDER))) return null;

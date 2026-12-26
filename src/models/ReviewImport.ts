@@ -172,7 +172,7 @@ export interface ReviewSweepRegistryEntry {
 	// The editor's Word file this pass was imported from, kept in the vault so
 	// the author's replies can be written into a copy of it. `editor` is the
 	// name Word gives their changes.
-	wordSource?: { path: string; editor: string };
+	wordSource?: { path: string; editor: string; digest?: string };
 	// When the author last saved a response to this pass, letter or Word file.
 	responseSavedAt?: number;
 	// The contributor the author moved this pass to, when its notes name

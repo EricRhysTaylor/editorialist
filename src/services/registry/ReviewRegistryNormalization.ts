@@ -201,7 +201,7 @@ export function normalizeSweepRegistry(
 					rewrittenCount: entry?.rewrittenCount,
 					deferredCount: entry?.deferredCount,
 					...(typeof entry?.wordSource?.path === "string" && typeof entry.wordSource.editor === "string"
-						? { wordSource: { path: entry.wordSource.path, editor: entry.wordSource.editor } }
+						? { wordSource: { path: entry.wordSource.path, editor: entry.wordSource.editor, ...(typeof entry.wordSource.digest === "string" ? { digest: entry.wordSource.digest } : {}) } }
 						: {}),
 					...(typeof entry?.responseSavedAt === "number" ? { responseSavedAt: entry.responseSavedAt } : {}),
 					...(typeof entry?.contributorId === "string" && entry.contributorId ? { contributorId: entry.contributorId } : {}),
