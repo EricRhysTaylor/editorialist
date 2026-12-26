@@ -1100,6 +1100,45 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		expect((await service.resetBatchHistory("b1")).removedSweep).toBe(true);
 	});
 
+	it.each(["one", "all"])("refuses a stale %s reset if the source changes during the read", async mode => {
+		const app = mutableApp(new Map([["A.md", reviewNote("word")]]));
+		const { service } = makeService({ app, engine: makeEngine({ "A.md": [suggestion("r1", "pending")] }) });
+		await service.recordImportedBatch(batch("word", 1), [group("A.md")], "in_progress", "A.md");
+		await service.updateSweepRegistry("word", { wordSource: { path: "Ed.docx", editor: "Ed" } });
+		vi.spyOn(app.vault, "cachedRead").mockImplementationOnce(async () => {
+			await service.updateSweepRegistry("word", { responseSavedAt: 99 }, { persist: false });
+			return reviewNote("word");
+		});
+		await expect(mode === "one" ? service.resetBatchHistory("word") : service.resetAllRevisionHistory())
+			.rejects.toThrow(/changed/);
+		expect(service.getSweepRegistryEntry("word")?.responseSavedAt).toBe(99);
+	});
+
+	it.each(["word-comment::word::7", "comment::word::question", "A.md::reply::word::edit", ""])(
+		"retains a live Word pass across resets but forgets cleaned passes (%s)", async key => {
+		const texts = new Map([["A.md", reviewNote("word")]]);
+		const { service } = makeService({
+			app: mutableApp(texts),
+			engine: makeEngine({ "A.md": [suggestion("r1", "pending")] }),
+		});
+		await service.recordImportedBatch(batch("word", 1), [group("A.md")], "in_progress", "A.md");
+		const wordMemoLinks = [{ path: "A.md", ids: ["7"], fingerprints: ["1:55"] }];
+		const wordSource = { path: "Ed.docx", editor: "Ed" };
+		await service.updateSweepRegistry("word", { wordMemoLinks, wordSource, responseSavedAt: 5 });
+		if (key) service.setEditorReply(key, "Keep this.");
+		await service.resetBatchHistory("word");
+		// A second reset can occur while another book is active.
+		await service.updateSweepRegistry("word", { importedNotePaths: [], status: "cleaned" });
+		await service.resetAllRevisionHistory();
+		const entry = service.getSweepRegistryEntry("word");
+		expect(entry).toMatchObject({ wordMemoLinks, wordSource });
+		expect(entry?.responseSavedAt).toBeUndefined();
+		if (key) expect(service.getEditorReplies()[key]).toBe("Keep this.");
+		texts.set("A.md", "Only prose.");
+		await service.resetBatchHistory("word");
+		expect(service.getSweepRegistryEntry("word")).toBeNull();
+	});
+
 	it("a deleted note drops its record and cleans the sweep, but an empty listing never wipes the index", async () => {
 		const texts = new Map([["B.md", `Prose.\n\n${reviewNote("b2")}\n`], ["Other.md", "Nothing here.\n"]]);
 		const { service } = makeService({
@@ -1365,6 +1404,64 @@ it("retains a batch's unscanned notes when the target narrows", async () => {
 	expect(service.getSweepRegistryEntry("shared")?.importedNotePaths).toEqual(["A.md", "B.md"]);
 });
 
+
+describe("reviews kept beside the scenes", () => {
+	const id = "batch-moved";
+	function setup() {
+		const engine = makeEngine({ "A.md": [suggestion("r1", "pending", { source: { blockIndex: 0, entryIndex: 0, batchId: id } })] });
+		engine.externalBlocks = (path) => path === "A.md" ? [reviewNote(id)] : [];
+		return makeService({ app: makeApp([{ path: "A.md", text: "Only prose." }]), engine });
+	}
+
+	it("finds the current pass: the guided one, then the scene's own, then the separate one", () => {
+		const { service } = setup();
+		expect(service.resolveCurrentBatchId("guided", "Only prose.", "A.md")).toBe("guided");
+		expect(service.resolveCurrentBatchId(null, reviewNote("own"), "A.md")).toBe("own");
+		expect(service.resolveCurrentBatchId(null, "Only prose.", "A.md")).toBe(id);
+		expect(service.resolveCurrentBatchId(null, "Only prose.", "B.md")).toBeNull();
+	});
+
+	it.each(["one", "all"])("resets %s archived review history without reviving it or losing its origin", async mode => {
+		const first = setup().service;
+		first.isArchivedReview = () => false;
+		await first.syncSceneInventory();
+		const saved = JSON.parse(JSON.stringify(first.buildPluginData([]))) as EditorialistPluginData;
+		Object.assign(saved.sweepRegistry[id]!, {
+			acceptedCount: 2, rejectedCount: 1, rewrittenCount: 1, deferredCount: 1,
+			responseSavedAt: 22, studioAcceptedIds: ["item"], contributorId: "person",
+		});
+		const { service } = makeService({ app: makeApp([{ path: "A.md", text: "Only prose." }]) });
+		service.isArchivedReview = () => true;
+		service.load(saved);
+		if (mode === "one") await service.resetBatchHistory(id);
+		else await service.resetAllRevisionHistory();
+		const result = service.getSweepRegistryEntry(id);
+		expect(result).toMatchObject({ status: "cleaned", separateReview: true, importedNotePaths: [] });
+		expect(result?.studioAcceptedIds).toBeUndefined();
+		expect(result?.responseSavedAt).toBeUndefined();
+		expect(result?.contributorId).toBeUndefined();
+		expect(result?.acceptedCount ?? 0).toBe(0);
+	});
+
+	it("marks a recovered pass as separate, and a start before the files load loses nothing", async () => {
+		const first = setup().service;
+		first.isArchivedReview = () => false;
+		await first.syncSceneInventory();
+		expect(first.getSweepRegistryEntry(id)).toMatchObject({ separateReview: true, status: "in_progress" });
+
+		const saved = JSON.parse(JSON.stringify(first.buildPluginData([]))) as EditorialistPluginData;
+		const { service, persistCalls } = makeService({ app: makeApp([{ path: "A.md", text: "Only prose." }]) });
+		service.isArchivedReview = () => undefined;
+		service.load(saved);
+		await service.syncOperationalMetadata();
+		expect(service.buildPluginData([]).sceneReviewIndex["A.md"]).toMatchObject({ batchIds: [id], pendingCount: 1, status: "in_progress" });
+		expect(service.getSweepRegistryEntry(id)).toBeNull();
+		expect(service.isSeparateReviewPass(id)).toBe(true);
+		expect(service.isSeparateReviewPass("unmigrated")).toBe(false);
+		expect(service.buildPluginData([]).sweepRegistry[id]).toMatchObject({ separateReview: true, status: "in_progress", importedNotePaths: ["A.md"] });
+		expect(persistCalls()).toBe(0);
+	});
+});
 
 it("keeps path-keyed decisions and progress attached to a renamed plain note", async () => {
 	const { service } = makeService();

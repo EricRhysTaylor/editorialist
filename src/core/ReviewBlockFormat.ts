@@ -37,8 +37,8 @@ export interface RemoveImportedReviewBlocksResult {
 	removedCount: number;
 	/**
 	 * Stamped blocks still sitting in the returned text that removal refused to
-	 * touch because they are not fenced, so their extent cannot be established
-	 * safely. Measured on the RESULT rather than inferred from what was removed:
+	 * touch because they are not fenced, or their fence is damaged, so their extent
+	 * cannot be established safely. Measured on the RESULT rather than inferred from what was removed:
 	 * extractReviewBlocks reports fenced blocks *or* raw ones, never both, so a
 	 * note holding one of each would otherwise report zero while a stamped block
 	 * plainly remained. Callers surface this instead of reporting a clean sweep.
@@ -179,7 +179,7 @@ export function normalizeImportedReviewText(rawText: string): string | null {
 
 		// Keep a paste that already uses our own fence exactly as it is: it may
 		// carry several blocks, and a routed import needs all of them.
-		if (firstBlock.source === "fenced" && usesReviewFence(candidate, firstBlock)) {
+		if (extractedBlocks.every(block => block.source === "fenced" && usesReviewFence(candidate, block))) {
 			return candidate.trim();
 		}
 
@@ -188,7 +188,7 @@ export function normalizeImportedReviewText(rawText: string): string | null {
 		// BatchId/ImportedBy by matching that fence line, so a block left under a
 		// generic fence imports unstamped: invisible to registry attribution and to
 		// every later cleanup.
-		return createReviewBlock(firstBlock.bodyText);
+		return extractedBlocks.map(block => createReviewBlock(block.bodyText)).join("\n\n");
 	}
 
 	return null;
@@ -198,7 +198,7 @@ export function normalizeImportedReviewText(rawText: string): string | null {
 // bare ``` or some other language tag. Reads the opening fence line exactly,
 // so it does not depend on how long the block body happens to be.
 function usesReviewFence(noteText: string, block: ExtractedReviewBlock): boolean {
-	const fenceStart = noteText.startsWith("\n", block.startOffset) ? block.startOffset + 1 : block.startOffset;
+	const fenceStart = block.startOffset + (/^\r?\n/.exec(noteText.slice(block.startOffset, block.startOffset + 2))?.[0].length ?? 0);
 	const lineEnd = noteText.indexOf("\n", fenceStart);
 	const fenceLine = (lineEnd === -1 ? noteText.slice(fenceStart) : noteText.slice(fenceStart, lineEnd)).trim();
 	return fenceLine.replace(/^`+/, "").trim().toLowerCase() === REVIEW_BLOCK_FENCE;
@@ -277,6 +277,29 @@ export function findImportedReviewBlocks(noteText: string, batchId?: string): Im
 
 			return batchId ? block.batchId === batchId : true;
 		});
+}
+
+// An interrupted move, or sync arriving in the other order, can leave both copies.
+// Keep the in-scene version authoritative until its move is complete.
+export function reviewsOutsideNote(note: string, blocks: string[]): string[] {
+	if (!blocks.length) return [];
+	const seen = new Set(findImportedReviewBlocks(note).map(item => item.batchId).filter(Boolean));
+	const raw = extractRawTopReviewBlock(note, { stopAtFence: true });
+	const rawId = raw && getReviewBlockBatchId(raw.bodyText);
+	if (rawId) seen.add(rawId);
+	return blocks.filter(block => {
+		const ids = findImportedReviewBlocks(block).map(item => item.batchId);
+		const id = ids[0];
+		if (!id || ids.length !== 1 || seen.has(id)) return false;
+		seen.add(id);
+		return true;
+	});
+}
+
+// Every imported block that applies to a scene: its own first, then the separate
+// reviews' blocks it does not already hold.
+export function findSceneReviewBlocks(note: string, blocks: string[]): ImportedReviewBlock[] {
+	return [note, ...reviewsOutsideNote(note, blocks)].flatMap((text) => findImportedReviewBlocks(text));
 }
 
 // The batch a single extracted block belongs to, read straight from its own
@@ -369,7 +392,7 @@ export function findUnimportedReviewBlock(noteText: string): ExtractedReviewBloc
 // tells the user to remove it by hand rather than silently reporting success.
 export function removeImportedReviewBlocks(noteText: string, batchId?: string): RemoveImportedReviewBlocksResult {
 	const blocks = findImportedReviewBlocks(noteText, batchId)
-		.filter((block) => block.source === "fenced")
+		.filter((block) => block.source === "fenced" && !hasDamagedFence(noteText, block))
 		.sort((left, right) => right.startOffset - left.startOffset);
 	if (blocks.length === 0) {
 		return {
@@ -418,15 +441,25 @@ export function stripAllReviewBlocks(noteText: string): StripReviewBlocksResult 
 	};
 }
 
-// Counts `ImportedBy: Editorialist` stamps that sit OUTSIDE every fenced block —
-// i.e. stamped blocks removal cannot safely delete. Deliberately scans the text
+// A missing closer can make a later code sample look like the end of a review.
+// Never remove through a second fence opening.
+function hasDamagedFence(noteText: string, block: ExtractedReviewBlock): boolean {
+	const opening = /^\s*(`{3,})/.exec(noteText.slice(block.startOffset, block.endOffset))?.[1];
+	return !opening || block.bodyText.split("\n").some((line) => line.trimStart().startsWith(opening));
+}
+
+// Counts `ImportedBy: Editorialist` stamps that sit OUTSIDE every intact fenced
+// block — i.e. stamped blocks removal cannot safely delete, a block with a damaged
+// fence included. Deliberately scans the text
 // directly rather than going through extractReviewBlocks, which returns fenced
 // blocks or raw ones but never both, and so cannot see the unfenced remainder in
 // a note that holds one of each.
 const IMPORTED_STAMP_LINE_PATTERN = /^[^\S\r\n]*ImportedBy[^\S\r\n]*:[^\S\r\n]*Editorialist[^\S\r\n]*$/gim;
 
 function countUnfencedStamps(text: string): number {
-	const fencedRanges = extractFencedBlocks(text).map((block) => [block.startOffset, block.endOffset] as const);
+	const fencedRanges = extractFencedBlocks(text)
+		.filter((block) => !hasDamagedFence(text, block))
+		.map((block) => [block.startOffset, block.endOffset] as const);
 	let count = 0;
 	for (const match of text.matchAll(IMPORTED_STAMP_LINE_PATTERN)) {
 		const index = match.index;

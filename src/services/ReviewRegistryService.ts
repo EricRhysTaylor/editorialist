@@ -1,3 +1,4 @@
+import { linkWordMemos } from "../core/word/WordMemoLinks";
 import { findAppliedChange, isChangeUndone, keepCuts, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
 import { knownManuscriptFolders, moveFolderPath } from "../core/ManuscriptReassociation";
 import { manuscriptScopeKey, resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
@@ -5,7 +6,7 @@ import { saveOpenEditors } from "./SaveOpenEditors";
 import { normalizeEditorialDeliveries, updateDelivery, type EditorialDelivery } from "../core/EditorialDeliveries";
 import { normalizeRevisionPlans, emptyRevisionPlan, type RevisionPlan, type RevisionPlanStore } from "../core/planning/RevisionPlan";
 import { TFile, TFolder, type App } from "obsidian";
-import { extractReviewBlocks, findImportedReviewBlocks } from "../core/ReviewBlockFormat";
+import { extractReviewBlocks, findImportedReviewBlocks, findSceneReviewBlocks } from "../core/ReviewBlockFormat";
 import type { ReviewEngine } from "../core/ReviewEngine";
 import { getSuggestionSignatureParts } from "../core/OperationSupport";
 import {
@@ -16,11 +17,12 @@ import {
 	type ActiveBookScopeInfo,
 	getFrontmatterStringValues,
 } from "../core/VaultScope";
-import type {
-	ReviewImportBatch,
-	ReviewImportNoteGroup,
-	ReviewSweepRegistryEntry,
-	ReviewSweepStatus,
+import {
+	isExternalReviewPass,
+	type ReviewImportBatch,
+	type ReviewImportNoteGroup,
+	type ReviewSweepRegistryEntry,
+	type ReviewSweepStatus,
 } from "../models/ReviewImport";
 import type { AuthorQueryStatus, ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
 import type {
@@ -114,6 +116,7 @@ function rawEntryOf({ operation, executionMode, contributor: { raw }, why, sourc
 }
 
 export class ReviewRegistryService {
+	isArchivedReview?: (id: string) => boolean | undefined;
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
 	private reread: Promise<void> | null = null;
@@ -170,6 +173,8 @@ export class ReviewRegistryService {
 		};
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
+			isArchivedReview: id => this.isArchivedReview?.(id),
+			getSceneIdForNotePath: path => this.getSceneIdForNotePath(path),
 			getSceneReviewIndex: () => this.sceneReviewIndex,
 			getActiveBookScope: () => this.activeBookScope,
 		});
@@ -177,6 +182,8 @@ export class ReviewRegistryService {
 			noteIdentitiesOf: (notePath) => this.getNoteIdentityKeys(notePath),
 		});
 		this.inventoryBuilder = new SceneInventoryBuilder({
+			externalBlocks: path => this.reviewEngine.externalBlocks?.(path) ?? [],
+			isUnavailablePass: id => this.isSeparateReviewPass(id) && this.isArchivedReview?.(id) === undefined,
 			getMarkdownFiles: () => this.getScopedMarkdownFiles(),
 			resolveNoteText: async (file) =>
 				this.openNoteTextResolver(file.path) ?? (await this.app.vault.cachedRead(file)),
@@ -492,8 +499,32 @@ export class ReviewRegistryService {
 		return this.isSceneClassNote(notePath) && isPathInFolderScope(notePath, this.activeBookScope.sourceFolder);
 	}
 
+	async registerReviewFiles(ids: string[]): Promise<void> {
+		let dirty = false;
+		for (const id of ids) {
+			const entry = this.sweepRegistry[id];
+			if (entry && !isExternalReviewPass(id, entry)) {
+				entry.separateReview = true;
+				dirty = true;
+			}
+		}
+		if (dirty) await this.persistData();
+	}
+
+	// The visible list hides missing packages during sync. A restored scene may
+	// still contain a full original block, which the migration verifies itself.
+	migrationEntries(): ReviewSweepRegistryEntry[] {
+		return Object.values(this.sweepRegistry);
+	}
+
 	getSweepRegistryEntries(): ReviewSweepRegistryEntry[] {
 		return this.sweepManager.getEntries(this.sweepRegistry);
+	}
+
+	// The public list filters out passes still syncing. Author-file safeguards
+	// must still recognize their original IDs after migration.
+	isSeparateReviewPass(id: string): boolean {
+		return isExternalReviewPass(id, this.sweepRegistry[id]);
 	}
 
 	getSweepRegistryEntry(batchId?: string): ReviewSweepRegistryEntry | null {
@@ -764,7 +795,9 @@ export class ReviewRegistryService {
 		// index. Plain memos are untouched; queries default to "open" when there
 		// is no stored decision. Every session-build path calls this method, so
 		// query status survives reload everywhere for free.
-		const memos = hydrated.memos.map((memo) => {
+		const linked = hydrated.memos.length ? linkWordMemos(hydrated.memos, session.notePath,
+			this.getSceneIdForNotePath(session.notePath), id => this.sweepRegistry[id]?.wordMemoLinks) : hydrated.memos;
+		const memos = linked.map((memo) => {
 			if (memo.kind !== "query" || !memo.question) {
 				return memo;
 			}
@@ -1054,7 +1087,7 @@ export class ReviewRegistryService {
 				(path) => [
 					...new Set([...this.getNoteIdentityKeys(path), ...this.getHistoricalNoteIdentityKeys(path)]),
 				],
-				{ sessionId: this.resolveCurrentBatchId(null, noteText) ?? undefined },
+				{ sessionId: this.resolveCurrentBatchId(null, noteText, notePath) ?? undefined },
 			);
 			const restampedDecisions = this.decisionIndex.restampSessionBatchAttribution(
 				this.reviewDecisionIndex,
@@ -1434,6 +1467,41 @@ export class ReviewRegistryService {
 		return injectedCount;
 	}
 
+	// A scan of the active book cannot tell whether another book still
+	// contains the pass. Check the tracked notes before discarding its source.
+	private async hasLiveWordPass(entry?: ReviewSweepRegistryEntry): Promise<boolean> {
+		// Separate passes never have scene blocks. Their source survives
+		// resets, including on devices that cannot display the pilot.
+		if (entry && isExternalReviewPass(entry.batchId, entry)) return true;
+		if (!entry || (!entry.wordMemoLinks?.length && !entry.wordSource)) return false;
+		const paths = new Set([...entry.importedNotePaths, ...entry.sceneOrder,
+			...(entry.wordMemoLinks ?? []).map(link => link.path)]);
+		for (const path of paths) {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile)) continue;
+			const text = this.openNoteTextResolver(path) ?? await this.app.vault.cachedRead(file);
+			if (findImportedReviewBlocks(text).some(block => block.batchId === entry.batchId)) return true;
+		}
+		return false;
+	}
+
+	private resetSweepHistory(batchId: string, live: boolean): void {
+		const entry = this.sweepRegistry[batchId];
+		if (!entry || !live) {
+			delete this.sweepRegistry[batchId];
+			return;
+		}
+		const archived = isExternalReviewPass(batchId, entry) ? this.isArchivedReview?.(batchId) : false;
+		if (archived === undefined) return;
+		const { contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
+			activeBookSourceFolder, wordMemoLinks, wordSource, totalSuggestions } = entry;
+		this.sweepRegistry[batchId] = {
+			batchId, contentHash, importedAt, importedNotePaths: archived ? [] : importedNotePaths, sceneOrder, activeBookLabel,
+			activeBookSourceFolder, separateReview: entry.separateReview, wordMemoLinks, wordSource, totalSuggestions,
+			status: archived ? "cleaned" : "in_progress", updatedAt: Date.now(),
+		};
+	}
+
 	// Erases one batch's saved history. Both indexes delete by `sessionId`, which
 	// is now the batch of the suggestion's OWN review block (see
 	// resolveSuggestionBatchId in core/review/BatchAttribution) — so a
@@ -1446,6 +1514,9 @@ export class ReviewRegistryService {
 	// was decided outside any sweep — is deliberately immune: no batch erase
 	// claims it. "Reset all revision history" is the only thing that clears it.
 	async resetBatchHistory(batchId: string): Promise<{ removedDecisions: number; removedSignals: number; removedSweep: boolean }> {
+		const prior = this.sweepRegistry[batchId];
+		const live = await this.hasLiveWordPass(prior);
+		if (prior !== this.sweepRegistry[batchId]) throw new Error("Review changed. Try resetting this pass again.");
 		let removedDecisions = 0;
 		let removedSignals = 0;
 
@@ -1468,7 +1539,7 @@ export class ReviewRegistryService {
 		}
 
 		const removedSweep = Boolean(this.sweepRegistry[batchId]);
-		delete this.sweepRegistry[batchId];
+		this.resetSweepHistory(batchId, live);
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
 
@@ -1480,6 +1551,14 @@ export class ReviewRegistryService {
 	}
 
 	async resetAllRevisionHistory(): Promise<{ removedDecisions: number; removedSignals: number; removedSweeps: number }> {
+		const previous = Object.entries(this.sweepRegistry);
+		const live = new Set<string>();
+		for (const [id, entry] of previous) {
+			if (await this.hasLiveWordPass(entry)) live.add(id);
+		}
+		if (previous.length !== Object.keys(this.sweepRegistry).length || previous.some(([id, entry]) => this.sweepRegistry[id] !== entry)) {
+			throw new Error("Reviews changed. Try resetting history again.");
+		}
 		const removedDecisions = Object.keys(this.reviewDecisionIndex).length;
 		const removedSignals = Object.keys(this.reviewerSignalIndex).length;
 		const removedSweeps = Object.keys(this.sweepRegistry).length;
@@ -1487,7 +1566,7 @@ export class ReviewRegistryService {
 		this.reviewDecisionIndex = {};
 		this.reviewerSignalIndex = {};
 		this.sceneReviewIndex = {};
-		this.sweepRegistry = {};
+		for (const id of Object.keys(this.sweepRegistry)) this.resetSweepHistory(id, live.has(id));
 		this.rawAcceptances.clear();
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
@@ -1537,12 +1616,12 @@ export class ReviewRegistryService {
 		return removedCount;
 	}
 
-	resolveCurrentBatchId(guidedSweepBatchId: string | null, noteText: string): string | null {
+	resolveCurrentBatchId(guidedSweepBatchId: string | null, noteText: string, notePath: string): string | null {
 		if (guidedSweepBatchId) {
 			return guidedSweepBatchId;
 		}
 
-		return findImportedReviewBlocks(noteText)[0]?.batchId ?? null;
+		return findSceneReviewBlocks(noteText, this.reviewEngine.externalBlocks?.(notePath) ?? [])[0]?.batchId ?? null;
 	}
 
 	private getSceneReviewStatusRank(status: SceneReviewRecord["status"]): number {

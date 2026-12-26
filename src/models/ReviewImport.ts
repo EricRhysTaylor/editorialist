@@ -144,6 +144,7 @@ export function isLocalNoteBatch(batch: ReviewImportBatch): boolean {
 }
 
 export interface ReviewSweepRegistryEntry {
+	separateReview?: boolean;
 	batchId: string;
 	contentHash: string;
 	activeBookLabel?: string;
@@ -172,10 +173,18 @@ export interface ReviewSweepRegistryEntry {
 	// The editor's Word file this pass was imported from, kept in the vault so
 	// the author's replies can be written into a copy of it. `editor` is the
 	// name Word gives their changes.
-	wordSource?: { path: string; editor: string };
+	wordMemoLinks?: { path: string; sceneId?: string; ids: string[]; fingerprints: string[] }[];
+	wordSource?: { path: string; editor: string; digest?: string };
 	// When the author last saved a response to this pass, letter or Word file.
 	responseSavedAt?: number;
 	// The contributor the author moved this pass to, when its notes name
 	// someone else. Applied whenever the pass's notes are read.
 	contributorId?: string;
+}
+
+// Reserve only the generated pilot ID format. Legacy imports may have
+// arbitrary names starting with "external-".
+export function isExternalReviewPass(batchId?: string, entry?: { separateReview?: boolean } | null): boolean {
+	if (entry?.separateReview) return true;
+	return !!batchId && /^external-batch-[0-9a-z]+-[0-9a-f]{8}$/.test(batchId);
 }

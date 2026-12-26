@@ -27,9 +27,10 @@ import { isReviewTemplateText } from "../core/ReviewTemplate";
 import type { EditorialistChoiceModalOptions } from "../ui/EditorialistChoiceModal";
 import type { BatchDecisionStats } from "../services/ReviewRegistryService";
 import { buildDuplicateImportPrompt } from "../core/review/DuplicateImportPrompt";
-import type { ClipboardReviewBatch } from "../ui/EditorialistModal";
+import type { ActiveNoteImportResult, ClipboardReviewBatch } from "../ui/EditorialistModal";
 import type { ImportEngine } from "../core/ImportEngine";
 import {
+	isExternalReviewPass,
 	hasImportableEntries,
 	type CompletedSweepState,
 	type ReviewImportBatch,
@@ -189,7 +190,9 @@ export class ReviewBatchProcessor {
 
 		if (!startReview) {
 			new Notice(
-				`Imported ${describeImportedEntries(importedGroups)} into ${importedGroups.length} note${importedGroups.length === 1 ? "" : "s"}.`,
+				this.host.getImportEngine().externalReviews
+					? `Saved ${describeImportedEntries(importedGroups)} in Editorialist/Reviews. Your scenes are unchanged.`
+					: `Imported ${describeImportedEntries(importedGroups)} into ${importedGroups.length} note${importedGroups.length === 1 ? "" : "s"}.`,
 			);
 		}
 
@@ -205,22 +208,44 @@ export class ReviewBatchProcessor {
 		return true;
 	}
 
-	async importReviewBatchToActiveNote(rawText: string, startReview: boolean): Promise<void> {
+	async importReviewBatchToActiveNote(rawText: string, startReview: boolean): Promise<ActiveNoteImportResult> {
 		const context = this.host.getActiveNoteContext();
 		if (!context) {
 			new Notice("No active Markdown note to import into.");
-			return;
+			return "stopped";
 		}
 
 		const normalizedText = normalizeImportedReviewText(rawText);
 		if (!normalizedText) {
 			new Notice(`No ${getReviewBlockFenceLabel()} found in the imported text.`);
-			return;
+			return "stopped";
 		}
 
 		const batch = await this.inspectReviewBatch(rawText, { activeNotePath: context.filePath });
-		if (!(await this.confirmDuplicateImport(batch))) {
-			return;
+		const separateReviews = Boolean(this.host.getImportEngine().externalReviews);
+		// Text that names no scene can still match another one, or several. The
+		// destinations are checked before the duplicate prompt, which the preview's
+		// own import asks.
+		if (separateReviews && (batch.groups.length !== 1 || batch.groups[0]?.filePath !== context.filePath ||
+			!batch.groups[0].isReady || batch.unroutedMemos.length || context.view.file?.path !== context.filePath)) {
+			new Notice("Check where the feedback would go before importing.");
+			return "check_destinations";
+		}
+
+		const duplicateChoice = await this.resolveDuplicateImport(batch);
+		if (duplicateChoice !== "import") {
+			return duplicateChoice === "open" ? "done" : "stopped";
+		}
+
+		if (separateReviews) {
+			const groups = await this.host.getImportEngine().importBatch(batch);
+			if (!groups.length) {
+				new Notice("No review blocks were imported.");
+				return "stopped";
+			}
+			await this.host.recordImportedBatch(batch, groups, "in_progress", context.filePath);
+			if (startReview) await this.host.startGuidedSweep(batch.batchId, batch.createdAt, [context.filePath]);
+			return "done";
 		}
 
 		// A reply can carry an editorialism after the review block; that part is
@@ -230,7 +255,7 @@ export class ReviewBatchProcessor {
 		if (batch.targetSnapshot) await this.host.getImportEngine().validateImportTarget(batch, context.filePath);
 		if (context.view.file?.path !== context.filePath) {
 			new Notice("The destination note changed. Open the intended note and import again.");
-			return;
+			return "stopped";
 		}
 		const currentText = context.view.editor.getValue();
 		writeOpenNote(context.view.editor, appendBlockToNote(currentText, batchText.trim()));
@@ -243,10 +268,11 @@ export class ReviewBatchProcessor {
 
 		if (startReview) {
 			await this.host.startGuidedSweep(batch.batchId, batch.createdAt, [context.filePath]);
-			return;
+			return "done";
 		}
 
 		new Notice("Imported review block into the active note.");
+		return "done";
 	}
 
 	// Formalize a raw review block an AI wrote directly into the active note
@@ -256,6 +282,10 @@ export class ReviewBatchProcessor {
 	// mutated is the active one (the block's own range). Gated by the
 	// detectFileWrittenReviewBlocks setting at the call site.
 	async formalizeAuthoredReviewBlockInActiveNote(startReview: boolean): Promise<void> {
+		if (this.host.getImportEngine().externalReviews) {
+			new Notice("This block is still in your note. To keep it separately, cut the block and paste it into Import.");
+			return;
+		}
 		const context = this.host.getActiveNoteContext();
 		if (!context) {
 			new Notice("No active Markdown note to import from.");
@@ -429,9 +459,14 @@ export class ReviewBatchProcessor {
 	//
 	// Returns true when the import should proceed.
 	private async confirmDuplicateImport(batch: ReviewImportBatch): Promise<boolean> {
+		return (await this.resolveDuplicateImport(batch)) === "import";
+	}
+
+	/** "import" to go ahead, "open" once the earlier review was opened instead, null when cancelled. */
+	private async resolveDuplicateImport(batch: ReviewImportBatch): Promise<"import" | "open" | null> {
 		const duplicateSweep = this.host.findDuplicateSweep(batch);
 		if (!duplicateSweep) {
-			return true;
+			return "import";
 		}
 
 		const prompt = buildDuplicateImportPrompt({
@@ -450,8 +485,9 @@ export class ReviewBatchProcessor {
 		});
 		if (choice === "open") {
 			await this.host.openExistingSweep(duplicateSweep);
+			return "open";
 		}
-		return choice === "import";
+		return choice === "import" ? "import" : null;
 	}
 
 	async inspectReviewBatch(
@@ -582,6 +618,7 @@ export class ReviewBatchProcessor {
 		batchId: string,
 		options?: { notify?: boolean },
 	): Promise<CleanupOutcome> {
+		if (isExternalReviewPass(batchId, this.host.getSweepRegistryEntry(batchId))) return { removedCount: 0, skippedUnfencedCount: 0, skipped: true };
 		const notify = options?.notify ?? true;
 		const entry = this.host.getSweepRegistryEntry(batchId);
 		if (!entry) {
@@ -643,14 +680,18 @@ export class ReviewBatchProcessor {
 			if (notify) new Notice(`Cleanup stopped because the manuscript target changed. ${removedCount} review block${removedCount === 1 ? " was" : "s were"} removed before it changed; remaining blocks were retained.`);
 			return { removedCount, skippedUnfencedCount, skipped: true };
 		}
-		await this.host.updateSweepRegistry(
-			batchId,
-			{
-				status: "cleaned",
-				cleanedAt: Date.now(),
-			},
-			{ persist: false },
-		);
+		// With a block left in place, the scan below decides from the scenes
+		// whether this pass is gone. Never call it cleaned up front.
+		if (skippedUnfencedCount === 0) {
+			await this.host.updateSweepRegistry(
+				batchId,
+				{
+					status: "cleaned",
+					cleanedAt: Date.now(),
+				},
+				{ persist: false },
+			);
+		}
 		if (this.host.getGuidedSweep()?.batchId === batchId) {
 			this.host.setGuidedSweep(null);
 		}

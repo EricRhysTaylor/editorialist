@@ -77,6 +77,50 @@ describe("Revision notes import actions", () => {
 	});
 });
 
+describe("Clipboard feedback that names no scene", () => {
+	async function clickCard(result: string) {
+		const batch = {
+			batchId: "preview-pass", results: [], groups: [{ isReady: true, filePath: "Book/Other.md", fileName: "Other scene", memos: [], suggestions: [] }], unroutedMemos: [],
+			summary: { totalSuggestions: 1, totalMemos: 0, totalRoutedMemos: 0, totalMatchedScenes: 1, totalExactMatches: 1, totalUnresolvedMatches: 0 },
+		};
+		const onImportRawToActiveNote = vi.fn().mockResolvedValue(result);
+		const onImportBatch = vi.fn().mockResolvedValue(true);
+		const modal = new EditorialistModal({} as never, { onImportRawToActiveNote, onImportBatch, isBatchImported: () => false } as never);
+		Object.assign(modal, { clipboardState: "ready", clipboardBatch: { batch, rawText: "Reviewer: Morgan" } });
+		const close = vi.spyOn(modal, "close").mockImplementation(() => {});
+		await (Reflect.get(modal, "handleDetectionAction") as (id: string) => Promise<void>).call(modal, "active-book");
+		expect(onImportRawToActiveNote).toHaveBeenCalledWith("Reviewer: Morgan", true);
+		return { modal, batch, close, onImportBatch };
+	}
+
+	it("stays open on a preview that can import when the destination needs checking", async () => {
+		const { modal, batch, close, onImportBatch } = await clickCard("check_destinations");
+		expect(close).not.toHaveBeenCalled();
+		const action = [...modal.modalEl.querySelectorAll("button")].find(button => button.textContent === "Import and start review");
+		expect(action).toBeDefined();
+		action!.click();
+		await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+		expect(onImportBatch).toHaveBeenCalledWith(batch, true, undefined);
+	});
+
+	it.each([["done", 1], ["stopped", 0]])("closes only when the import is %s", async (result, closed) => {
+		const { modal, close } = await clickCard(result);
+		expect(close).toHaveBeenCalledTimes(closed);
+		expect(Reflect.get(modal, "showAssignments")).toBe(false);
+	});
+});
+
+it.each([true, false])("offers to import a block in the note only when reviews stay in notes (separate files: %s)", separateReviews => {
+	const modal = new EditorialistModal({} as never, {
+		detectFileWrittenReviewBlocks: true, currentNoteReviewBlockState: "unimported", separateReviews,
+	} as never);
+	Object.assign(modal, { clipboardState: "empty" });
+	(Reflect.get(modal, "render") as () => void).call(modal);
+	const buttons = [...modal.modalEl.querySelectorAll("button")].map(button => button.textContent);
+	expect(buttons.includes("Import & start review")).toBe(!separateReviews);
+	expect(buttons.includes("Paste AI feedback")).toBe(separateReviews);
+});
+
 describe("Word import preview", () => {
 	it.each([false, true])("keeps the Word file only if the batch was imported (%s)", async (imported) => {
 		const onImportBatch = vi.fn(async (_batch: ReviewImportBatch, _start: boolean, afterImport?: () => Promise<void>) => { if (imported) await afterImport?.(); return imported; });

@@ -2,6 +2,24 @@ import { t } from "../i18n";
 import type EditorialistPlugin from "../main";
 
 export function registerCommands(plugin: EditorialistPlugin): void {
+	plugin.addCommand({
+		id: "move-reviews-out-of-scenes",
+		name: t("commands.moveReviews"),
+		checkCallback: checking => {
+			if (!plugin.moveReviewsOutOfScenes) return false;
+			if (!checking) void plugin.moveReviewsOutOfScenes();
+			return true;
+		},
+	});
+	plugin.addCommand({
+		id: "manage-separate-reviews",
+		name: t("commands.manageReviews"),
+		checkCallback: checking => {
+			if (!plugin.manageSeparateReviews) return false;
+			if (!checking) void plugin.manageSeparateReviews();
+			return true;
+		},
+	});
 	plugin.addCommand({ id: "open-today", name: t("commands.openToday"), callback: () => { void plugin.openTodayPanel(); } });
 	plugin.addCommand({ id: "open-author-planner", name: t("commands.openAuthorPlanner"), callback: () => { void plugin.openAuthorPlanner(); } });
 	plugin.addCommand({ id: "open-revision-plan", name: t("commands.openEditorEngagement"), callback: () => { void plugin.openRevisionPlanPanel(); } });

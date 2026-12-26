@@ -1,3 +1,4 @@
+import type { ExternalReviewStore } from "../services/ExternalReviewStore";
 import { passReviewerType } from "./ContributorIdentity";
 import { ReviewMutationScope } from "./review/ReviewMutationScope";
 import { manuscriptScopeKey, resolveManuscriptTarget } from "./ManuscriptTarget";
@@ -27,14 +28,15 @@ import { countNormalizedMatches, findExactMatches } from "./TextMatching";
 import { formatAnchorBody } from "./EditorialismParser";
 import type { MatchEngine } from "./MatchEngine";
 import type { SuggestionParser } from "./SuggestionParser";
-import type {
-	ReviewImportBatch,
-	ReviewImportNoteGroup,
-	ReviewImportSuggestionResult,
-	ReviewImportSummary,
-	ReviewProposedCorrection,
-	ReviewRouteStrategy,
-	ReviewUnroutedMemo,
+import {
+	isExternalReviewPass,
+	type ReviewImportBatch,
+	type ReviewImportNoteGroup,
+	type ReviewImportSuggestionResult,
+	type ReviewImportSummary,
+	type ReviewProposedCorrection,
+	type ReviewRouteStrategy,
+	type ReviewUnroutedMemo,
 } from "../models/ReviewImport";
 import type {
 	CondenseTargetAnchorPair,
@@ -81,6 +83,44 @@ const FILE_CACHE_POLL_MS = 10;
 export class IncompleteRollbackError extends Error {}
 
 export class ImportEngine {
+	externalReviews?: ExternalReviewStore;
+
+	private async importExternal(batch: ReviewImportBatch): Promise<ReviewImportNoteGroup[]> {
+		if (!this.externalReviews) throw new Error("Review storage is unavailable.");
+		const scope = await this.resolveBookScope();
+		const groups = batch.groups.filter(group => group.isReady);
+		if (!groups.length) return [];
+		const ids = new Map<string, number>();
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			if (!isSceneNoteForScope(this.app, file, scope, this.getCutFolderOverride())) continue;
+			const key = getSceneIdForFile(this.app, file)?.trim().toLowerCase();
+			if (key) ids.set(key, (ids.get(key) ?? 0) + 1);
+		}
+		const scenes = groups.map(group => {
+			const file = this.app.vault.getAbstractFileByPath(group.filePath);
+			if (!(file instanceof TFile)) throw new Error("A scene is missing. Preview the review again.");
+			const sceneId = getSceneIdForFile(this.app, file)?.trim();
+			if (!isSceneNoteForScope(this.app, file, scope, this.getCutFolderOverride()) || (sceneId && ids.get(sceneId.toLowerCase()) !== 1)) {
+				throw new Error("Check the scene folder and any duplicate IDs in " + file.path + ". No scenes were changed.");
+			}
+			return { path: file.path, sceneId, block: this.serializeGroup(batch.batchId, batch.createdAt, group, true) };
+		});
+		await this.validateImportTarget(batch);
+		const receipt = await this.externalReviews.create({
+			batchId: batch.batchId, importedAt: batch.createdAt, bookFolder: scope.sourceFolder?.trim() ? normalizePath(scope.sourceFolder.trim()).replace(/\/+$/, "") : "", scenes,
+		});
+		try {
+			await this.validateImportTarget(batch);
+		} catch (error) {
+			const outcome = await this.externalReviews.rollback(receipt);
+			if (outcome === "kept-changed" || outcome === "not-created") {
+				throw new Error("The book changed. A review file remains in Editorialist/Reviews. Check it before importing again.");
+			}
+			throw error;
+		}
+		return groups;
+	}
+
 	constructor(
 		private readonly app: App,
 		private readonly parser: SuggestionParser,
@@ -101,7 +141,8 @@ export class ImportEngine {
 
 	async inspectBatch(rawText: string, options?: InspectBatchOptions): Promise<ReviewImportBatch> {
 		const normalizedBatchText = normalizeImportedReviewText(rawText) ?? rawText.trim();
-		const contentHash = this.createContentHash(normalizedBatchText);
+		// Recognize passes imported before Word supplied comment IDs.
+		const contentHash = this.createContentHash(normalizedBatchText.replace(/^(=== MEMO ===\r?\n)WordCommentId: [A-Za-z0-9_-]+\r?\n/gm, "$1"));
 		const createdAt = Date.now();
 		const parsedDocument = this.parseBatch(rawText);
 		const results: ReviewImportSuggestionResult[] = [];
@@ -139,7 +180,7 @@ export class ImportEngine {
 
 		return {
 			targetSnapshot: { key: manuscriptScopeKey(bookScope), label: bookScope.label, paths: markdownFiles.map((file) => file.path).sort(), unavailableReason: bookScope.unavailableReason },
-			batchId: `batch-${createdAt.toString(36)}-${contentHash.slice(0, 8)}`,
+			batchId: `${this.externalReviews ? "external-" : ""}batch-${createdAt.toString(36)}-${contentHash.slice(0, 8)}`,
 			contentHash,
 			createdAt,
 			rawText,
@@ -156,6 +197,10 @@ export class ImportEngine {
 	 */
 	async importBatch(batch: ReviewImportBatch): Promise<ReviewImportNoteGroup[]> {
 		await this.validateImportTarget(batch);
+		if (this.externalReviews || isExternalReviewPass(batch.batchId)) {
+			if (!isExternalReviewPass(batch.batchId)) throw new Error("Preview the review again before importing it.");
+			return this.importExternal(batch);
+		}
 		const importedGroups: ReviewImportNoteGroup[] = [];
 		const transaction = new ReviewMutationScope();
 		try {
@@ -1055,7 +1100,7 @@ export class ImportEngine {
 		};
 	}
 
-	private serializeGroup(batchId: string, createdAt: number, group: ReviewImportNoteGroup): string {
+	private serializeGroup(batchId: string, createdAt: number, group: ReviewImportNoteGroup, external = false): string {
 		const metadata = this.extractMetadata(group);
 		// Body only — createReviewBlock adds the fence, sizing it past any backtick
 		// run a payload happens to carry. Assembling the fence here would reopen the
@@ -1102,6 +1147,10 @@ export class ImportEngine {
 				continue;
 			}
 			lines.push("=== MEMO ===");
+			if (external && memo.source.wordCommentId && memo.body && !memo.strengths && !memo.issues) {
+				lines.push(`WordCommentId: ${memo.source.wordCommentId}`, `Body: ${memo.body}`);
+				continue;
+			}
 			if (memo.strengths) {
 				lines.push(`Strengths: ${memo.strengths}`);
 			}
@@ -1109,7 +1158,9 @@ export class ImportEngine {
 				lines.push(`Issues: ${memo.issues}`);
 			}
 			if (memo.body && !memo.strengths && !memo.issues) {
-				lines.push(memo.body);
+				// Literal Word prose may start with a recognized field label.
+				lines.push(memo.source.wordCommentId && /^[\w -]+:/u.test(memo.body)
+					? `Body: ${memo.body}` : memo.body);
 			} else if (memo.body) {
 				lines.push(`Notes: ${memo.body}`);
 			}

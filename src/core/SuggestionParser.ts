@@ -286,9 +286,14 @@ export class SuggestionParser {
 
 	private parseMemoSection(section: SectionBuffer, blockIndex: number, metadata: BlockMetadata): SceneMemo | null {
 		const fields = this.collectFields(section.lines);
+		const source = this.sourceRefFor(section, blockIndex, metadata);
+		const wordId = fields.get("wordcommentid")?.[0]?.trim();
+		if (wordId && /^[A-Za-z0-9_-]{1,64}$/.test(wordId)) source.wordCommentId = wordId;
 		const strengths = this.cleanField(fields.get("strengths"));
 		const issues = this.cleanField(fields.get("issues"));
-		const body = this.cleanField(fields.get("body")) ?? this.cleanField(fields.get("notes"));
+		const body = source.wordCommentId
+			? fields.get("body")?.join("\n").trim()
+			: this.cleanField(fields.get("body")) ?? this.cleanField(fields.get("notes"));
 		const routing = this.parseRouting(fields);
 
 		if (!strengths && !issues && !body) {
@@ -304,7 +309,7 @@ export class SuggestionParser {
 				id: `memo-${blockIndex + 1}-${section.entryIndex}`,
 				kind: "memo",
 				contributor: this.reviewerDirectory.resolveContributor(metadata.rawReviewer, metadata.batchId),
-				source: this.sourceRefFor(section, blockIndex, metadata),
+				source,
 				routing,
 				body: inlineBody,
 			};
@@ -314,7 +319,7 @@ export class SuggestionParser {
 			id: `memo-${blockIndex + 1}-${section.entryIndex}`,
 			kind: "memo",
 			contributor: this.reviewerDirectory.resolveContributor(metadata.rawReviewer, metadata.batchId),
-			source: this.sourceRefFor(section, blockIndex, metadata),
+			source,
 			routing,
 			strengths,
 			issues,

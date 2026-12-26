@@ -124,6 +124,14 @@ export class ReviewStore {
 		return this.state.completedSweep;
 	}
 
+	/** A hidden pass must not keep steering the panel when another pass is open. */
+	clearUnavailableSweeps(unavailable: (id: string) => boolean): void {
+		const guided = this.getGuidedSweep();
+		const completed = this.getCompletedSweep();
+		if (guided && unavailable(guided.batchId)) this.setGuidedSweep(null);
+		if (completed && unavailable(completed.batchId)) this.setCompletedSweep(null);
+	}
+
 	getAcknowledgedCompletedSweepBatchId(): string | null {
 		return this.state.acknowledgedCompletedSweepBatchId;
 	}

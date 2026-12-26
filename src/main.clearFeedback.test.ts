@@ -5,7 +5,7 @@ import { createReviewBlock, noteContainsReviewBlock } from "./core/ReviewBlockFo
 import { ReviewEngine } from "./core/ReviewEngine";
 import { SuggestionParser } from "./core/SuggestionParser";
 import EditorialistPlugin from "./main";
-import type { ReviewSweepRegistryEntry } from "./models/ReviewImport";
+import { isExternalReviewPass, type ReviewSweepRegistryEntry } from "./models/ReviewImport";
 import { ReviewBatchProcessor, type ReviewBatchProcessorHost } from "./orchestrators/ReviewBatchProcessor";
 import { ContributorDirectory } from "./state/ContributorDirectory";
 import { openEditorialistChoiceModal, type EditorialistChoiceModalOptions } from "./ui/EditorialistChoiceModal";
@@ -75,6 +75,7 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 		app,
 		reviewEngine: new ReviewEngine(new SuggestionParser(new ContributorDirectory()), new MatchEngine()),
 		registry: {
+			isSeparateReviewPass: (id: string) => isExternalReviewPass(id, entries.get(id)),
 			getSweepRegistryEntries: () => [...entries.values()], syncSceneInventory: async () => {}, rereadSceneInventory: reread, applyPersistedReviewState: (value: unknown) => value, getSceneIdForNotePath: () => null, getEditorReplies: () => ({}),
 			updateSweepRegistry: async (id: string, updates: object) => { Object.assign(entries.get(id)!, updates); },
 		},

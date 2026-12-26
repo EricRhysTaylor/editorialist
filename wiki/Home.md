@@ -72,7 +72,7 @@ Alongside these, the **Contributor directory** (**Settings → Contributors**) s
 
 1. **Copy the instructions for AI** from the review launcher — they include the [format specification](Importing-Reviews) and your book's scene IDs, or its note names where notes have no IDs.
 2. **Get suggestions.** Paste the instructions into your AI conversation along with the prose. For human feedback, collect your reviewer's notes in any form — a photo of a marked-up page, a document, an email — and have an AI shape them into a pass using the same instructions. A Word file with tracked changes needs no AI: the launcher reads it directly.
-3. **Import the feedback** through the launcher; Editorialist appends review blocks to the bottom of the targeted scene notes.
+3. **Import the feedback** through the launcher. Editorialist saves a separate file for each pass. [Move earlier imports once per book](Importing-Reviews#move-earlier-imports-once-per-book).
 4. **Work through the [pass](Line-Edits)** — accept, reject, rewrite, or defer each suggestion.
 5. **Finish.** Per-scene progress, contributor stats, and revision history update as each pass completes.
 

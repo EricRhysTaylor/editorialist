@@ -49,7 +49,8 @@ export function wordTurns(batch: string, placements: WordPlacement[], scenes: Ed
 		for (const memo of scene.memos) {
 			if (memo.source.batchId !== batch || memo.kind !== "memo" || !memo.body) continue;
 			const body = memo.body;
-			matches.set(body, matches.has(body) || !scene.sceneId || memo.contributor.kind !== "human" ? null : {
+			const identity = JSON.stringify([memo.source.wordCommentId, body]);
+			matches.set(identity, matches.has(identity) || !scene.sceneId || memo.contributor.kind !== "human" ? null : {
 				sceneId: scene.sceneId, by: memo.contributor.displayName, key: editorReplyKey(scene.notePath, batch, memo),
 			});
 		}
@@ -57,7 +58,7 @@ export function wordTurns(batch: string, placements: WordPlacement[], scenes: Ed
 	const rows: WordTurn[] = [];
 	for (const placement of placements) {
 		const { sceneId, studioReply, original } = placement;
-		const match = matches.get(original);
+		const match = matches.get(JSON.stringify([placement.commentIds[0], original])) ?? matches.get(JSON.stringify([undefined, original]));
 		if (!match || !studioReply || match.sceneId !== sceneId || placement.operation !== "memo") continue;
 		rows.push({ ...match, batch, ...(placement.studioParentText ? { previous: placement.studioParentText } : {}), prompt: studioReply.prompt, quote: placement.studioPassage ?? studioReply.passage, text: studioReply.reply });
 	}

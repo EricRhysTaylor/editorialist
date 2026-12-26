@@ -10,6 +10,15 @@ const oldBlock = createReviewBlock("Reviewer: QA Editor\nBatchId: old\nImportedB
 const newBlock = createReviewBlock("Reviewer: QA Editor\nBatchId: new\nImportedBy: Editorialist\n=== EDIT ===\nOriginal: Mara keeps the silver key.\nRevised: Mara keeps the copper key.");
 const engine = () => new ReviewEngine(new SuggestionParser(new ContributorDirectory()), new MatchEngine());
 
+it("sees feedback kept beside a scene as well as inside it, so the toolbar shows for both", () => {
+	const review = engine();
+	expect(review.hasReviewBlock("Scene.md", prose)).toBe(false);
+	expect(review.hasReviewBlock("Scene.md", prose + oldBlock)).toBe(true);
+	review.externalBlocks = (path) => path === "Scene.md" ? [newBlock] : [];
+	expect(review.hasReviewBlock("Scene.md", prose)).toBe(true);
+	expect(review.hasReviewBlock("Other.md", prose)).toBe(false);
+});
+
 describe("ReviewEngine identity after mixed-batch cleanup", () => {
 	it.each(["accepted", "rejected", "rewritten", "deferred"] as const)(
 		"does not transfer %s from a removed block onto the surviving block",

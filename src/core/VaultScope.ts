@@ -158,6 +158,11 @@ export function getSceneIdForFile(app: App, file: TFile): string | undefined {
 	return getFrontmatterStringValues(frontmatter, SCENE_ID_KEYS)[0]?.trim() || undefined;
 }
 
+export function hasSceneId(app: App, file: TFile, id: string): boolean {
+	return getFrontmatterStringValues(app.metadataCache.getFileCache(file)?.frontmatter, SCENE_ID_KEYS)
+		.some(value => value.trim().toLowerCase() === id.trim().toLowerCase());
+}
+
 export function matchesSceneId(app: App, file: TFile, sceneId: string): boolean {
 	const normalizedSceneId = sceneId.trim().toLowerCase();
 	const frontmatterCandidates = getFrontmatterStringValues(
