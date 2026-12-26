@@ -1,11 +1,19 @@
 # Agent Instructions — Editorialist
 
-Applies to all coding agents (Claude Code, Codex — AGENTS.md is a symlink to this file). Company-wide context and shared doctrine: `/Users/ericrhystaylor/Documents/Radial Timeline LLC/CLAUDE.md`.
+Applies to all coding agents (Claude Code, Codex, Gemini — AGENTS.md is a symlink to this file). Company-wide context and shared doctrine: `/Users/ericrhystaylor/Documents/Radial Timeline LLC/CLAUDE.md`.
 
-## Working directory
+## Master sessions and delivery
 
-Main repo: `/Users/ericrhystaylor/Developer/editorialist` (moved out of iCloud's Documents folder on 2026-12-07)
-Primary branch: `main`
+Eric works with one master conversation per provider across all three products. One lead owns each issue, coordinates scoped workers and reports back. Use the shared issue ID in each board claim. On Eric's Mac, read `~/Documents/Radial Timeline LLC/Command Center/Master Sessions.md` and check the lead's review inbox before resuming. Never register workers as masters.
+
+- Fetch origin, check `git log HEAD..origin/main -- <affected paths>` and inspect overlapping PRs with `gh pr list` before editing or pushing.
+- Start each task from `origin/main` in `~/Developer/worktrees/editorialist/<name>` or the host's required isolated worktree. Record any alternate path. Leave the main checkout untouched. Give each task one branch per affected repo, named `<provider>/YYYY-MM-DD-<topic>` with the prefix `codex`, `claude` or `gemini`. Give each file one writer at a time.
+- Check the result, commit only task files and run `git push -u origin <branch>`. Verify the remote commit. Never force-push. If rejected, fetch and integrate the remote changes first. Open the PR into `main`. End its description with `Checked by:` and `Reviewed by:` lines. Report only checks and reviews that ran.
+- When the round is complete, use the Control Board's `ready` command. Keep two independent outside reviews for code. Prose-only docs follow the board's exemption. The lead handles technical findings and the re-check. Keep prior feature decisions through routine fixes. For unresolved disputes, changed user-visible scope or irreversible actions, bring Eric one clear question with evidence. A changed disputed version still needs the current approval required by `merge-check`.
+- Eric reviews the pictures and merges. Never merge a task PR yourself or bypass review checks. Verify the merge and a clean task worktree before removing it and deleting the merged task branch locally and remotely. For unfinished work, leave the branch, worktree, progress and next step in Command Center's Agent Runs.
+- Release questions are collected on request, with no fixed approval or release times. Feature approval, merge and public release are separate steps.
+
+Use only Obsidian Test with a copied vault and `Video/tools/capture/obsidian-bg.sh`. Never run checks in Eric's personal vaults.
 
 ## GitHub issues are inbound only — never file your own
 
@@ -80,39 +88,16 @@ runs them, Eric authorizes each stage" below).
 The compliance script (`scripts/obsidian-compliance.mjs`) runs on every build
 and `check`, so submission blockers are caught before a commit ever lands.
 
-## Delivery policy — always commit, copy to vaults, and push
+## Task builds
 
-**Commit your work without being asked.** Every finished unit of work gets a
-commit; do not leave changes sitting in the working tree waiting for a
-"commit this" from Eric, and do not ask whether to commit. An uncommitted
-working tree is the failure mode this rule exists to prevent — it loses work
-and makes it impossible to see what an agent actually changed.
-
-The rules around that:
-
-- **Work in rounds, on a branch** (Eric, 2026-12-20; `Command Center/Decisions/2026-12-20 Work rounds, outside reviews at the release queue.md`).
-  - A round is half a day or a day of work on one feature, on your own branch, such as `claude/<date>-<topic>`.
-  - Push it to its own GitHub branch: `git push -u origin <branch>`.
-  - No outside reviews during the round. Your own checks and the realistic check still run.
-- **A round reaches `main` only with Eric's yes and clean outside reviews** (Eric, 2026-12-21; `Command Center/Decisions/2026-12-21 Finished work reviews itself, Eric gets two lists a day.md`).
-  - When the round is finished, run the Control Board's `ready` in the same turn. It starts two outside reviews of the whole round: a fresh Claude `/code-review high`, and a reviewer from another provider.
-  - Don't ask Eric to move it. It goes on his next list, at 10 a.m. or 5 p.m., and he says yes or no there.
-  - The reviewer re-checks the fixes once. Then the round merges with a `Reviewed by:` line naming both reviewers.
-  - Docs-only changes need no outside review.
-- **Always deliver finished work to your branch.** After checks pass, commit and push the branch without asking. Use `npm run build`, never `build:dev`, on a branch: `build:dev` copies into Eric's vaults.
-  - Once a round is merged, `main` is built into the vaults with `npm run build:dev`, as before.
-  - Verify the remote commit before reporting delivery complete.
-  - Never force-push or include unrelated local files.
-- **Releases remain separate.** Do not run `npm run release` or `npm run backup`
-  for routine delivery.
+Use `npm run build` for a portable bundle. Reserve `build:dev` and `deploy` for a separately authorized installation from merged main. Never run release or backup for routine task delivery.
 
 ## Releases and the wiki: the agent runs them, Eric authorizes each stage
 
 Eric's instruction, November 28, 2026: run releases the way Radial Timeline's
 agents do. The agent runs every command; Eric only says yes at each stage. The
-same holds for publishing the wiki. Ask each time with a dedicated question
-(AskUserQuestion), never as a line inside a report, and run a stage only after
-his yes to that stage.
+same holds for publishing the wiki. Collect the release decisions in one sitting when Eric requests the release.
+Run each stage only after his explicit yes to that stage. Show the actual draft before publication.
 
 1. **Version and notes.** Ask him to approve the version (say why it is a patch,
    minor or major release) and the draft notes, with a link he can open on his
