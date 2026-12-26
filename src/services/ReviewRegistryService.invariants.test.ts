@@ -1100,7 +1100,8 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		expect((await service.resetBatchHistory("b1")).removedSweep).toBe(true);
 	});
 
-	it.each(["single", "all"])("retains the source of a saved Word reply after a %s history reset", async mode => {
+	it.each(["word-comment::word::7", "comment::word::question", "A.md::reply::word::edit", ""])(
+		"retains a live Word pass across resets but forgets cleaned passes (%s)", async key => {
 		const texts = new Map([["A.md", reviewNote("word")]]);
 		const { service } = makeService({
 			app: mutableApp(texts),
@@ -1110,16 +1111,18 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		const wordMemoLinks = [{ path: "A.md", ids: ["7"], fingerprints: ["1:55"] }];
 		const wordSource = { path: "Ed.docx", editor: "Ed" };
 		await service.updateSweepRegistry("word", { wordMemoLinks, wordSource, responseSavedAt: 5 });
-		service.setEditorReply("word-comment::word::7", "Keep this.");
-		if (mode === "single") await service.resetBatchHistory("word");
-		else await service.resetAllRevisionHistory();
+		if (key) service.setEditorReply(key, "Keep this.");
+		await service.resetBatchHistory("word");
 		// A second reset can occur while another book is active.
 		await service.updateSweepRegistry("word", { importedNotePaths: [], status: "cleaned" });
 		await service.resetAllRevisionHistory();
 		const entry = service.getSweepRegistryEntry("word");
 		expect(entry).toMatchObject({ wordMemoLinks, wordSource });
 		expect(entry?.responseSavedAt).toBeUndefined();
-		expect(service.getEditorReplies()["word-comment::word::" + entry?.wordMemoLinks?.[0]?.ids[0]]).toBe("Keep this.");
+		if (key) expect(service.getEditorReplies()[key]).toBe("Keep this.");
+		texts.set("A.md", "Only prose.");
+		await service.resetBatchHistory("word");
+		expect(service.getSweepRegistryEntry("word")).toBeNull();
 	});
 
 	it("a deleted note drops its record and cleans the sweep, but an empty listing never wipes the index", async () => {
