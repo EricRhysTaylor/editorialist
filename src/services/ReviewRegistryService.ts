@@ -1,3 +1,4 @@
+import { linkWordMemos } from "../core/word/WordMemoLinks";
 import { findAppliedChange, isChangeUndone, keepCuts, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
 import { knownManuscriptFolders, moveFolderPath } from "../core/ManuscriptReassociation";
 import { manuscriptScopeKey, resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
@@ -764,7 +765,9 @@ export class ReviewRegistryService {
 		// index. Plain memos are untouched; queries default to "open" when there
 		// is no stored decision. Every session-build path calls this method, so
 		// query status survives reload everywhere for free.
-		const memos = hydrated.memos.map((memo) => {
+		const linked = hydrated.memos.length ? linkWordMemos(hydrated.memos, session.notePath,
+			this.getSceneIdForNotePath(session.notePath), id => this.sweepRegistry[id]?.wordMemoLinks) : hydrated.memos;
+		const memos = linked.map((memo) => {
 			if (memo.kind !== "query" || !memo.question) {
 				return memo;
 			}

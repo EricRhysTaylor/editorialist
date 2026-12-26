@@ -1,3 +1,4 @@
+import { wordMemoLinks, readMemoLinks, linkWordMemos } from "./WordMemoLinks";
 import { removeImportedReviewBlocks } from "../ReviewBlockFormat";
 import type { App } from "obsidian";
 import { createMockApp } from "../../../tests/mocks/vault";
@@ -181,11 +182,14 @@ it("replies to only the selected comment after importing identical comments and 
 	const older = await engine.inspectBatch(conv.text.replace(/^WordCommentId: .*\n/gm, ""));
 	expect(batch.contentHash).toBe(older.contentHash);
 	const originals = await Promise.all(notes.map(n => app.vault.read(app.vault.getAbstractFileByPath(n.path)!)));
-	await engine.importBatch(batch);
+	const imported = await engine.importBatch(batch);
+	const links = readMemoLinks(JSON.parse(JSON.stringify(wordMemoLinks(imported))));
 	const scenes = await Promise.all(notes.map(async (n, index) => {
 		const persisted = await app.vault.read(app.vault.getAbstractFileByPath(n.path)!);
 		expect(removeImportedReviewBlocks(persisted, batch.batchId).text).toBe(originals[index]);
-		const { memos, suggestions } = parser.parse(persisted);
+		expect(persisted).not.toContain("WordCommentId:");
+		const { memos: parsed, suggestions } = parser.parse(persisted);
+		const memos = linkWordMemos(parsed, n.path, n.frontmatter.id, () => links);
 		expect(memos).toHaveLength(1);
 		return { notePath: n.path, title: n.path, sceneId: n.frontmatter.id, suggestions, memos };
 	}));

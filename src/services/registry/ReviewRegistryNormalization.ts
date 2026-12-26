@@ -1,3 +1,4 @@
+import { readMemoLinks } from "../../core/word/WordMemoLinks";
 // Pure persisted-data normalization for the review registry. Extracted
 // verbatim from ReviewRegistryService (the private normalize* methods +
 // the inline reviewer-signal-index guard in load()). No instance state was
@@ -179,6 +180,7 @@ export function normalizeSweepRegistry(
 				{
 					batchId,
 					contentHash: entry?.contentHash ?? "",
+					wordMemoLinks: readMemoLinks(entry?.wordMemoLinks),
 					activeBookLabel: entry?.activeBookLabel,
 					activeBookSourceFolder: entry?.activeBookSourceFolder,
 					cleanedAt: entry?.cleanedAt,
