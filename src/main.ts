@@ -295,7 +295,6 @@ import { ReviewMigration, ReviewMigrationError } from "./services/ReviewMigratio
 import { ExternalReviewStore } from "./services/ExternalReviewStore";
 import { EXTERNAL_REVIEWS_FOLDER } from "./core/review/ExternalReviewPackage";
 
-const reviewFolder = (folder?: string | null) => folder?.trim() ? normalizePath(folder.trim()).replace(/\/+$/, "") : "";
 const passCount = (n: number) => n + (n === 1 ? " pass" : " passes");
 const sceneCount = (n: number) => n + (n === 1 ? " scene" : " scenes");
 
@@ -310,6 +309,8 @@ export default class EditorialistPlugin extends Plugin {
 
 	private readonly store = new ReviewStore();
 	private reviewFilesRead!: Promise<void>;
+	private movingReviews = false;
+	private backgroundScan?: Promise<void>;
 
 	private readonly reviewerDirectory = new ContributorDirectory();
 	private readonly parser = new SuggestionParser(this.reviewerDirectory);
@@ -671,12 +672,23 @@ export default class EditorialistPlugin extends Plugin {
 							choices: [{value: "cancel", label: "Cancel"}, {value: "move", label: "Back up and move reviews"}],
 						});
 						if (choice !== "move" || !await stillCurrent(key)) return;
+						this.movingReviews = true;
+						this.inventoryRescanDebouncer.cancel();
+						this.editorChangeResyncDebouncer.cancel();
+						await this.backgroundScan;
+						if (!await stillCurrent(key)) return;
 						const result = await migration.run(plan);
 						await reload();
 						new Notice(`Moved ${passCount(result.batchCount)} from ${sceneCount(result.sceneCount)}. Backup saved in Editorialist/Review migration backups.`);
 					} catch (error) {
 						await reload().catch(() => new Notice("Review files unavailable. Check sync before trying again."));
 						new Notice(error instanceof ReviewMigrationError ? error.problems.slice(0, 3).join("\n") : "Check the Reviews folder and the migration backups before trying again.");
+					} finally {
+						if (this.movingReviews) {
+							this.movingReviews = false;
+							this.inventoryRescanDebouncer.schedule();
+							this.editorChangeResyncDebouncer.schedule();
+						}
 					}
 				});
 				this.manageSeparateReviews = exclusive(async () => {
@@ -684,16 +696,15 @@ export default class EditorialistPlugin extends Plugin {
 						await packages.load();
 						const scope = await currentReviewScope();
 						if (!scope) return;
-						const key = manuscriptScopeKey(scope), folder = reviewFolder(scope.sourceFolder);
-						const note = scope.target?.kind === "note" ? scope.target.path : undefined;
-						const passes = packages.list().filter(pass => packages.inScope(pass.batchId, folder, note));
+						const key = manuscriptScopeKey(scope);
+						const passes = packages.list().filter(pass => packages.inScope(pass.batchId, scope));
 						if (!passes.length) {
 							new Notice("No separate reviews for this book.");
 							return;
 						}
 						const id = await openEditorialistChoiceModal(this.app, {
 							title: "Separate reviews",
-							description: "Archive to hide a review or restore to show it again. Both keep the review files and leave your scenes unchanged.",
+							description: "Archive hides a whole review. Select its full book to archive it. Restore shows it again. Both keep your scenes unchanged.",
 							choices: passes.map(pass => ({
 								value: pass.batchId,
 								label: (pass.archived ? "Restore " : "Archive ") + new Date(pass.importedAt).toLocaleString(),
@@ -702,9 +713,24 @@ export default class EditorialistPlugin extends Plugin {
 						});
 						const pass = passes.find(item => item.batchId === id);
 						if (!pass || !await stillCurrent(key)) return;
+						const confirmPass = async () => {
+							await packages.load();
+							const current = packages.list().find(item => item.batchId === id);
+							if (!current || JSON.stringify(current) !== JSON.stringify(pass) || !await stillCurrent(key)) {
+								new Notice("The review changed. Open the command again.");
+								return false;
+							}
+							if (!pass.archived && !packages.canArchiveInScope(pass.batchId, scope)) {
+								const book = pass.bookFolder || "Entire vault";
+								new Notice("Archive affects the whole review. Select " + book + " with all its reviewed scenes and resolve any conflicting moves first.");
+								return false;
+							}
+							return true;
+						};
+						if (!await confirmPass()) return;
 						if (!pass.archived) {
 							await this.recordEditDecisions();
-							if (!await stillCurrent(key)) return;
+							if (!await confirmPass()) return;
 						}
 						await packages.setArchived(pass.batchId, !pass.archived);
 						await reload();
@@ -3522,6 +3548,7 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	private resyncSessionForActiveNote(): void {
+		if (this.movingReviews) return; // The migration refreshes the final state once.
 		this.sessionOrchestrator.resyncSessionForActiveNote();
 	}
 
@@ -4171,8 +4198,11 @@ export default class EditorialistPlugin extends Plugin {
 	// and a folder delete coalesces into one scan.
 	private readonly inventoryRescanDebouncer = new TrailingDebouncer(
 		() => {
-			if (this.reconnection.busy) { this.inventoryRescanDebouncer.schedule(); return; }
-			void this.registry.syncSceneInventory().then(() => this.refreshReviewPanel());
+			if (this.movingReviews) return;
+			if (this.reconnection.busy || this.backgroundScan) { this.inventoryRescanDebouncer.schedule(); return; }
+			this.backgroundScan = this.registry.syncSceneInventory().then(() => this.refreshReviewPanel())
+				.catch(() => { new Notice("Could not refresh review inventory. Check sync."); })
+				.finally(() => { this.backgroundScan = undefined; });
 		},
 		500,
 	);
