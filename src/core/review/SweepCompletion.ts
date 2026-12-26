@@ -1,3 +1,4 @@
+import { isExternalReviewPass } from "../../models/ReviewImport";
 // The ONLY place that decides whether a review sweep is complete.
 //
 // Completion rule (centralized here, must not be duplicated elsewhere):
@@ -106,7 +107,7 @@ export function isBatchReadyToClean(
 	entry: { batchId?: string; status: string; totalSuggestions: number },
 	stats: { accepted: number; rejected: number; rewritten: number; deferred: number },
 ): boolean {
-	if (entry.batchId?.startsWith("external-") || entry.status !== "completed") {
+	if (isExternalReviewPass(entry.batchId) || entry.status !== "completed") {
 		return false;
 	}
 	if (entry.totalSuggestions <= 0 || stats.deferred > 0) {

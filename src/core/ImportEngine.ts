@@ -1,3 +1,4 @@
+import type { ExternalReviewStore } from "../services/ExternalReviewStore";
 import { passReviewerType } from "./ContributorIdentity";
 import { ReviewMutationScope } from "./review/ReviewMutationScope";
 import { manuscriptScopeKey, resolveManuscriptTarget } from "./ManuscriptTarget";
@@ -27,14 +28,15 @@ import { countNormalizedMatches, findExactMatches } from "./TextMatching";
 import { formatAnchorBody } from "./EditorialismParser";
 import type { MatchEngine } from "./MatchEngine";
 import type { SuggestionParser } from "./SuggestionParser";
-import type {
-	ReviewImportBatch,
-	ReviewImportNoteGroup,
-	ReviewImportSuggestionResult,
-	ReviewImportSummary,
-	ReviewProposedCorrection,
-	ReviewRouteStrategy,
-	ReviewUnroutedMemo,
+import {
+	isExternalReviewPass,
+	type ReviewImportBatch,
+	type ReviewImportNoteGroup,
+	type ReviewImportSuggestionResult,
+	type ReviewImportSummary,
+	type ReviewProposedCorrection,
+	type ReviewRouteStrategy,
+	type ReviewUnroutedMemo,
 } from "../models/ReviewImport";
 import type {
 	CondenseTargetAnchorPair,
@@ -81,17 +83,27 @@ const FILE_CACHE_POLL_MS = 10;
 export class IncompleteRollbackError extends Error {}
 
 export class ImportEngine {
-	externalReviews?: import("../services/ExternalReviewStore").ExternalReviewStore;
+	externalReviews?: ExternalReviewStore;
 
 	private async importExternal(batch: ReviewImportBatch): Promise<ReviewImportNoteGroup[]> {
 		if (!this.externalReviews) throw new Error("Review storage is unavailable.");
 		const scope = await this.resolveBookScope();
 		const groups = batch.groups.filter(group => group.isReady);
 		if (!groups.length) return [];
+		const ids = new Map<string, number>();
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			if (scope.sourceFolder && !isPathInFolderScope(file.path, scope.sourceFolder)) continue;
+			const key = getSceneIdForFile(this.app, file)?.trim().toLowerCase();
+			if (key) ids.set(key, (ids.get(key) ?? 0) + 1);
+		}
 		const scenes = groups.map(group => {
 			const file = this.app.vault.getAbstractFileByPath(group.filePath);
 			if (!(file instanceof TFile)) throw new Error("A scene is missing. Preview the review again.");
-			return { path: file.path, sceneId: getSceneIdForFile(this.app, file), block: this.serializeGroup(batch.batchId, batch.createdAt, group) };
+			const sceneId = getSceneIdForFile(this.app, file)?.trim();
+			if (!sceneId || ids.get(sceneId.toLowerCase()) !== 1) {
+				throw new Error("Separate review files require a unique ID for each scene. Check " + file.path + ". No scenes were changed.");
+			}
+			return { path: file.path, sceneId, block: this.serializeGroup(batch.batchId, batch.createdAt, group, true) };
 		});
 		await this.validateImportTarget(batch);
 		const receipt = await this.externalReviews.create({
@@ -182,7 +194,7 @@ export class ImportEngine {
 	 */
 	async importBatch(batch: ReviewImportBatch): Promise<ReviewImportNoteGroup[]> {
 		await this.validateImportTarget(batch);
-		if (batch.batchId.startsWith("external-")) return this.importExternal(batch);
+		if (isExternalReviewPass(batch.batchId)) return this.importExternal(batch);
 		const importedGroups: ReviewImportNoteGroup[] = [];
 		const transaction = new ReviewMutationScope();
 		try {
@@ -1082,7 +1094,7 @@ export class ImportEngine {
 		};
 	}
 
-	private serializeGroup(batchId: string, createdAt: number, group: ReviewImportNoteGroup): string {
+	private serializeGroup(batchId: string, createdAt: number, group: ReviewImportNoteGroup, external = false): string {
 		const metadata = this.extractMetadata(group);
 		// Body only — createReviewBlock adds the fence, sizing it past any backtick
 		// run a payload happens to carry. Assembling the fence here would reopen the
@@ -1129,6 +1141,10 @@ export class ImportEngine {
 				continue;
 			}
 			lines.push("=== MEMO ===");
+			if (external && memo.source.wordCommentId && memo.body && !memo.strengths && !memo.issues) {
+				lines.push(`WordCommentId: ${memo.source.wordCommentId}`, `Body: ${memo.body}`);
+				continue;
+			}
 			if (memo.strengths) {
 				lines.push(`Strengths: ${memo.strengths}`);
 			}

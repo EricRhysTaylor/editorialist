@@ -1,3 +1,4 @@
+import { createSuggestionApplyPlan } from "../core/OperationSupport";
 import { createMockApp } from "../../tests/mocks/vault";
 import { ImportEngine } from "../core/ImportEngine";
 import { ReviewEngine } from "../core/ReviewEngine";
@@ -213,6 +214,8 @@ describe("ExternalReviewStore scene matching", () => {
 		const { store } = await setup();
 		await store.create(input());
 		expect(store.blocksFor(SCENE, "scn-2")).toEqual([]);
+		expect(store.blocksFor(SCENE)).toEqual([]);
+		expect(store.blocksFor("Other/One.md", "scn-1")).toEqual([]);
 	});
 
 	it("follows recorded renames of a scene without an id", async () => {
@@ -311,6 +314,11 @@ it("imports a pass without appending to scenes or exposing package offsets in th
 		"Original: Manuscript prose.", "Revised: A better opening.",
 	].join("\n")));
 	batch.batchId = "external-" + batch.batchId;
+	const noId = createMockApp([{ path: SCENE, body: "Manuscript prose.", frontmatter: { Class: "Scene" } }]);
+	const other = new ImportEngine(noId as unknown as App, parser, matcher);
+	other.externalReviews = store;
+	await expect(other.importBatch(batch)).rejects.toThrow(/unique ID/);
+	expect(vault.writes).toHaveLength(0);
 	expect(await engine.importBatch(batch)).toHaveLength(1);
 	const reopened = new ExternalReviewStore(vault.app);
 	await reopened.load();
@@ -320,6 +328,9 @@ it("imports a pass without appending to scenes or exposing package offsets in th
 	expect(session.hasReviewBlock).toBe(true);
 	expect(session.memos[0]?.source.wordCommentId).toBe("55");
 	expect(session.suggestions).toHaveLength(1);
+	expect(createSuggestionApplyPlan(before, session.suggestions[0]!)).toMatchObject({
+		from: before.indexOf("Manuscript prose."), to: before.length, text: "A better opening.",
+	});
 	expect(session.suggestions[0]?.source.startOffset).toBeUndefined();
 	expect(session.suggestions[0]?.source.endOffset).toBeUndefined();
 	expect(session.suggestions[0]?.source.batchId).toBe(batch.batchId);

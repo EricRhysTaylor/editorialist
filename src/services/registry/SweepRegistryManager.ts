@@ -11,11 +11,12 @@ import { wordMemoLinks } from "../../core/word/WordMemoLinks";
 // batch-scoped even when several rounds share a scene.
 
 import type { SceneReviewRecord } from "../../models/ContributorProfile";
-import type {
-	ReviewImportBatch,
-	ReviewImportNoteGroup,
-	ReviewSweepRegistryEntry,
-	ReviewSweepStatus,
+import {
+	isExternalReviewPass,
+	type ReviewImportBatch,
+	type ReviewImportNoteGroup,
+	type ReviewSweepRegistryEntry,
+	type ReviewSweepStatus,
 } from "../../models/ReviewImport";
 import type { ActiveBookScopeInfo } from "../../core/VaultScope";
 import { getSceneBatchTally, getSweepStatus, isSweepCompleteFromTally, tallyReviewStatuses, type ReviewStatusTally } from "../../core/review/SweepCompletion";
@@ -27,6 +28,7 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
 export interface SweepRegistryManagerDeps {
 	getSceneReviewIndex: () => Record<string, SceneReviewRecord>;
 	getActiveBookScope: () => ActiveBookScopeInfo;
+	isArchivedReview?: (id: string) => boolean;
 	getSceneIdForNotePath?: (path: string) => string | undefined;
 	now?: () => number;
 }
@@ -239,7 +241,8 @@ export class SweepRegistryManager {
 			const currentPaths = [...(batchPresence.get(entry.batchId) ?? new Set<string>())].sort();
 			// A package can arrive after the manuscript on a second device.
 			// Missing or partial coverage must never retire a pass.
-			if (entry.batchId.startsWith("external-") && currentPaths.length < entry.importedNotePaths.length) {
+			if (isExternalReviewPass(entry.batchId) && currentPaths.length < entry.importedNotePaths.length
+				&& !this.deps.isArchivedReview?.(entry.batchId)) {
 				nextRegistry[entry.batchId] = entry;
 				continue;
 			}

@@ -84,10 +84,11 @@ import {
 } from "./core/VaultScope";
 import { buildSceneTokens, sceneNumberFromName, type SceneRelevanceContext } from "./core/SceneRelevance";
 import { SuggestionParser } from "./core/SuggestionParser";
-import type {
-	CompletedSweepState,
-	ReviewImportNoteGroup,
-	ReviewSweepRegistryEntry,
+import {
+	isExternalReviewPass,
+	type CompletedSweepState,
+	type ReviewImportNoteGroup,
+	type ReviewSweepRegistryEntry,
 } from "./models/ReviewImport";
 import type { ReviewContributor, ReviewSession, ReviewSuggestion, ReviewTargetRef } from "./models/ReviewSuggestion";
 import type {
@@ -575,6 +576,7 @@ export default class EditorialistPlugin extends Plugin {
 		if (externalWordPilot) {
 			const packages = new ExternalReviewStore(this.app);
 			this.importEngine.externalReviews = packages;
+			this.registry.isArchivedReview = id => packages.status(id) === "archived";
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			this.app.workspace.onLayoutReady(() => {
 				let timer: number | undefined;
@@ -591,10 +593,48 @@ export default class EditorialistPlugin extends Plugin {
 					timer = window.setTimeout(() => void reload().catch(() => new Notice("Review files unavailable. Check sync.")), 500);
 				};
 				this.register(() => window.clearTimeout(timer));
+				this.addCommand({
+					id: "manage-separate-reviews",
+					name: "Archive or restore a separate Word review",
+					callback: async () => {
+						try {
+							await packages.load();
+							const folder = this.getActiveBookScopeInfo().sourceFolder ?? "";
+							const passes = packages.list().filter(pass => pass.bookFolder === folder && isExternalReviewPass(pass.batchId));
+							if (!passes.length) {
+								new Notice("No separate Word reviews for this book.");
+								return;
+							}
+							const id = await openEditorialistChoiceModal(this.app, {
+								title: "Separate Word reviews",
+								description: "Archive to hide a review or restore to show it again. Both keep the review files and leave your scenes unchanged.",
+								choices: passes.map(pass => ({
+									value: pass.batchId,
+									label: (pass.archived ? "Restore " : "Archive ") + new Date(pass.importedAt).toLocaleString(),
+									detail: this.registry.getSweepRegistryEntry(pass.batchId)?.wordSource?.editor ?? pass.batchId,
+								})),
+							});
+							const pass = passes.find(item => item.batchId === id);
+							if (!pass || (this.getActiveBookScopeInfo().sourceFolder ?? "") !== folder) return;
+							await packages.setArchived(pass.batchId, !pass.archived);
+							await reload();
+						} catch {
+							new Notice("Check the Reviews folder and sync before trying again.");
+						}
+					},
+				});
 				this.registerEvent(this.app.vault.on("create", file => schedule(file.path)));
 				this.registerEvent(this.app.vault.on("modify", file => schedule(file.path)));
 				this.registerEvent(this.app.vault.on("delete", file => schedule(file.path)));
-				this.registerEvent(this.app.vault.on("rename", (file, from) => { schedule(from); schedule(file.path); }));
+				this.registerEvent(this.app.vault.on("rename", (file, from) => {
+					schedule(from);
+					schedule(file.path);
+					if (file instanceof TFile && file.extension === "md") {
+						void packages.recordRename(from, file.path).then(count => {
+							if (count) schedule(EXTERNAL_REVIEWS_FOLDER);
+						}).catch(() => new Notice("Could not update the review link after moving a scene. Check the Reviews folder."));
+					}
+				}));
 				void reload().catch(() => new Notice("Review files unavailable. Check sync."));
 			});
 		}
@@ -1721,7 +1761,7 @@ export default class EditorialistPlugin extends Plugin {
 		notePath: string,
 		batchId: string,
 	): Promise<{ from: number; to: number } | null> {
-		if (batchId.startsWith("external-")) return null;
+		if (isExternalReviewPass(batchId)) return null;
 		// Gate 3: only bump when the user has actually closed all suggestions
 		// for this scene. Abandoning mid-review must not advance the counter.
 		const session = this.getReviewSession();

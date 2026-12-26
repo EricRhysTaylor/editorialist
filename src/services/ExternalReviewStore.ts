@@ -21,7 +21,7 @@ import {
 	type ExternalReviewScene,
 } from "../core/review/ExternalReviewPackage";
 import { ensureVaultFolderPath } from "../core/VaultFolders";
-import { getSceneIdForFile } from "../core/VaultScope";
+import { getSceneIdForFile, isPathInFolderScope } from "../core/VaultScope";
 
 const REVIEW_FILE = "review.json";
 const EVENTS_FOLDER = "events";
@@ -167,10 +167,12 @@ export class ExternalReviewStore {
 		const notePath = normalizePath(path);
 		const blocks: string[] = [];
 		for (const { review, archived, paths } of this.sorted()) {
-			if (archived) continue;
-			review.scenes.forEach((scene, index) => {
-				if (this.belongsTo(scene, paths[index] ?? null, notePath, idKey(sceneId))) blocks.push(scene.block);
-			});
+			if (archived || (review.bookFolder && !isPathInFolderScope(notePath, review.bookFolder))) continue;
+			const matches = review.scenes.filter((scene, index) =>
+				this.belongsTo(scene, paths[index] ?? null, notePath, idKey(sceneId)));
+			// Conflicting move events or two source scenes targeting one note
+			// cannot safely share a session or item IDs.
+			if (matches.length === 1 && matches[0]) blocks.push(matches[0].block);
 		}
 		return blocks;
 	}
@@ -378,20 +380,18 @@ export class ExternalReviewStore {
 	}
 
 	private belongsTo(scene: ExternalReviewScene, recordedPath: string | null, notePath: string, noteId: string): boolean {
-		const samePath = recordedPath !== null && normalizePath(recordedPath) === notePath;
+		if (recordedPath === null) return false;
+		const samePath = normalizePath(recordedPath) === notePath;
 		const sceneId = idKey(scene.sceneId);
 		if (!sceneId) return samePath;
-		if (noteId && noteId !== sceneId) return false;
-		if (samePath && noteId) return true;
-		// Either the note moved while nobody was recording, or its id is not known
-		// yet. Both are safe only while no other note claims the same id.
+		if (noteId !== sceneId) return false;
+		if (samePath) return true;
+		// An unrecorded move is safe only if no other note claims this ID.
 		const claimedElsewhere = this.app.vault.getMarkdownFiles()
 			.some((file) => normalizePath(file.path) !== notePath && idKey(getSceneIdForFile(this.app, file)) === sceneId);
 		if (claimedElsewhere) return false;
-		if (samePath) return true;
-		if (!noteId) return false;
 		// The original note still being there, its id not read yet, makes this a copy.
-		const original = recordedPath === null ? null : this.app.vault.getAbstractFileByPath(recordedPath);
+		const original = this.app.vault.getAbstractFileByPath(recordedPath);
 		return !(original instanceof TFile) || idKey(getSceneIdForFile(this.app, original)) !== "";
 	}
 

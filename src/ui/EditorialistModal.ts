@@ -35,6 +35,7 @@ import {
 	type WordDocument,
 } from "../core/word/WordTrackedChanges";
 import {
+	isExternalReviewPass,
 	hasImportableEntries,
 	isLocalNoteBatch,
 	type ReviewImportBatch,
@@ -248,7 +249,7 @@ export class EditorialistModal extends Modal {
 			return this.keepImportedWord(this.pendingWordRetention.batchId, this.pendingWordRetention.word);
 		}
 		const word = this.activeWordImport();
-		if (word && this.options.externalWordPilot && !batch.batchId.startsWith("external-")) {
+		if (word && this.options.externalWordPilot && !isExternalReviewPass(batch.batchId)) {
 			batch = { ...batch, batchId: `external-${batch.batchId}` };
 		}
 		const imported = await this.options.onImportBatch(batch, true, word ? async () => {
