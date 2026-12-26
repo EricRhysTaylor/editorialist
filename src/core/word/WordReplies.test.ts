@@ -238,12 +238,18 @@ it("replies to only the selected comment after importing identical comments and 
 	expect(changed.unlinked).toBe(1);
 	expect((await writeWordReplies(bytes, { ...options, replyFor: changed.answerFor })).placed).toBe(0);
 
-	const labeled = await engine.inspectBatch(conv.text.replace(/^Body: .*$/gm, "Body: Issues: pacing drags"));
-	const grouped = await engine.importBatch(labeled);
-	const literal = parser.parse(await app.vault.read(app.vault.getAbstractFileByPath(first.notePath)!)).memos
-		.filter(m => m.source.batchId === labeled.batchId);
-	expect(linkWordMemos(literal, first.notePath, first.sceneId, () => wordMemoLinks(grouped))[0])
-		.toMatchObject({ body: "Issues: pacing drags", source: { wordCommentId: "0" } });
+	for (const body of ["Issues: pacing drags", '"Keep the quotation marks."']) {
+		const labeled = await engine.inspectBatch(conv.text.replace(/^Body: .*$/gm, "Body: " + body));
+		const before = await Promise.all(notes.map(n => app.vault.read(app.vault.getAbstractFileByPath(n.path)!)));
+		const grouped = await engine.importBatch(labeled);
+		for (const [index, n] of notes.entries()) {
+			const text = await app.vault.read(app.vault.getAbstractFileByPath(n.path)!);
+			const literal = parser.parse(text).memos.filter(m => m.source.batchId === labeled.batchId);
+			expect(linkWordMemos(literal, n.path, n.frontmatter.id, () => wordMemoLinks(grouped))[0])
+				.toMatchObject({ body, source: { wordCommentId: String(index) } });
+			expect(removeImportedReviewBlocks(text, labeled.batchId).text).toBe(before[index]);
+		}
+	}
 
 	const legacy = scenes.map(scene => ({
 		...scene, memos: scene.memos.map(m => ({ ...m, source: { ...m.source, wordCommentId: undefined } })),

@@ -1100,6 +1100,20 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		expect((await service.resetBatchHistory("b1")).removedSweep).toBe(true);
 	});
 
+	it.each(["one", "all"])("refuses a stale %s reset if the source changes during the read", async mode => {
+		const app = mutableApp(new Map([["A.md", reviewNote("word")]]));
+		const { service } = makeService({ app, engine: makeEngine({ "A.md": [suggestion("r1", "pending")] }) });
+		await service.recordImportedBatch(batch("word", 1), [group("A.md")], "in_progress", "A.md");
+		await service.updateSweepRegistry("word", { wordSource: { path: "Ed.docx", editor: "Ed" } });
+		vi.spyOn(app.vault, "cachedRead").mockImplementationOnce(async () => {
+			await service.updateSweepRegistry("word", { responseSavedAt: 99 }, { persist: false });
+			return reviewNote("word");
+		});
+		await expect(mode === "one" ? service.resetBatchHistory("word") : service.resetAllRevisionHistory())
+			.rejects.toThrow(/changed/);
+		expect(service.getSweepRegistryEntry("word")?.responseSavedAt).toBe(99);
+	});
+
 	it.each(["word-comment::word::7", "comment::word::question", "A.md::reply::word::edit", ""])(
 		"retains a live Word pass across resets but forgets cleaned passes (%s)", async key => {
 		const texts = new Map([["A.md", reviewNote("word")]]);
