@@ -1,3 +1,4 @@
+import { createManuscriptTarget } from "../core/ManuscriptTarget";
 import { createSuggestionApplyPlan } from "../core/OperationSupport";
 import { createMockApp } from "../../tests/mocks/vault";
 import { ImportEngine, IncompleteRollbackError } from "../core/ImportEngine";
@@ -273,6 +274,14 @@ describe("ExternalReviewStore scene matching", () => {
 		await other.recordRename("Lib/A", "Lib/Y", true);
 		const next = await reload(vault.app);
 		expect(next.status("batch-a")).toBe("conflict");
+		for (const folder of ["Lib/X", "Lib/Y"]) {
+			expect(next.inScope("batch-a", { sourceFolder: folder })).toBe(true);
+			expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", folder + "/One.md") })).toBe(true);
+		}
+		expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("vault") })).toBe(true);
+		expect(next.inScope("batch-a", { sourceFolder: "Lib" })).toBe(true);
+		expect(next.inScope("batch-a", { sourceFolder: "Lib", target: { ...createManuscriptTarget("folder", "Lib"), includeSubfolders: false } })).toBe(false);
+		expect(next.inScope("batch-a", { sourceFolder: null, target: { ...createManuscriptTarget("vault"), excludedFolders: ["Lib"] } })).toBe(false);
 		expect(next.status("batch-b")).toBe("ready");
 		await expect(next.recordRename("Lib", "Library", true)).rejects.toMatchObject({ code: "conflict" });
 		expect(next.list().find((pass) => pass.batchId === "batch-b")?.bookFolder).toBe("Library/B");
@@ -316,6 +325,21 @@ describe("ExternalReviewStore scene matching", () => {
 		expect(next.blocksFor(stable)).toEqual([block("batch-b")]);
 	});
 
+	it("locates all disputed note paths under the renamed book without serving their text", async () => {
+		const { vault, store } = await setup();
+		await store.create(withoutId());
+		await store.recordRename("Book", "New", true);
+		const other = await reload(vault.app);
+		await store.recordRename("New/One.md", "New/Two.md");
+		await other.recordRename("New/One.md", "New/Three.md");
+		const next = await reload(vault.app);
+		for (const note of ["One", "Two", "Three"]) {
+			const path = "New/" + note + ".md";
+			expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", path) })).toBe(true);
+			expect(next.blocksFor(path)).toEqual([]);
+		}
+	});
+
 	it("holds a disputed scene move unless explicitly archived", async () => {
 		const { vault, store } = await setup();
 		await store.create(withoutId());
@@ -325,9 +349,9 @@ describe("ExternalReviewStore scene matching", () => {
 		const next = await reload(vault.app);
 		expect(next.status("batch-a")).toBe("conflict");
 		expect(next.list()[0]?.scenePaths).toEqual([null]);
-		expect(next.inScope("batch-a", "", SCENE)).toBe(true);
-		expect(next.inScope("batch-a", "", "Book/Two.md")).toBe(true);
-		expect(next.inScope("batch-a", "", "Other/One.md")).toBe(false);
+		expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", SCENE) })).toBe(true);
+		expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", "Book/Two.md") })).toBe(true);
+		expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", "Other/One.md") })).toBe(false);
 		await next.setArchived("batch-a", true);
 		expect(next.status("batch-a")).toBe("archived");
 		await next.setArchived("batch-a", false);
@@ -480,8 +504,8 @@ it("imports a pass without appending to scenes or exposing package offsets in th
 it("makes a vault pass available to archive under the containing book", async () => {
 	const { store } = await setup();
 	await store.create({ ...input(), bookFolder: "" });
-	expect(store.inScope("batch-a", "Book")).toBe(true);
-	expect(store.inScope("batch-a", "Other")).toBe(false);
+	expect(store.inScope("batch-a", { sourceFolder: "Book" })).toBe(true);
+	expect(store.inScope("batch-a", { sourceFolder: "Other" })).toBe(false);
 });
 
 it.each(["kept-changed", "not-created", "failure"] as const)("reports incomplete rollback if the target changes and the review stays (%s)", async outcome => {
@@ -496,4 +520,16 @@ it.each(["kept-changed", "not-created", "failure"] as const)("reports incomplete
 		return outcome;
 	};
 	await expect(engine.importBatch(batch)).rejects.toBeInstanceOf(IncompleteRollbackError);
+});
+
+it("lists the pass from partial targets but archives only with every scene and its own ledger", async () => {
+	const { store } = await setup();
+	const pass = withoutId();
+	await store.create({ ...pass, scenes: [...pass.scenes, { path: "Book/Two.md", block: block(pass.batchId, "Two") }] });
+	for (const target of [createManuscriptTarget("vault"), createManuscriptTarget("note", SCENE)]) {
+		expect(store.inScope(pass.batchId, { sourceFolder: null, target })).toBe(true);
+		expect(store.canArchiveInScope(pass.batchId, { sourceFolder: null, target })).toBe(false);
+	}
+	expect(store.canArchiveInScope(pass.batchId, { sourceFolder: "Book" })).toBe(true);
+	expect(store.canArchiveInScope(pass.batchId, { sourceFolder: "Book", target: { ...createManuscriptTarget("folder", "Book"), excludedFolders: ["Book"] } })).toBe(false);
 });

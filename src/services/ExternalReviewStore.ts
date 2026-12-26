@@ -22,7 +22,7 @@ import {
 	type ExternalReviewScene,
 } from "../core/review/ExternalReviewPackage";
 import { ensureVaultFolderPath } from "../core/VaultFolders";
-import { getSceneIdForFile, hasSceneId, isCutArchivePath, isCutClassFile, isPathInFolderScope } from "../core/VaultScope";
+import { getSceneIdForFile, hasSceneId, isCutArchivePath, isCutClassFile, isPathInFolderScope, isPathInManuscriptScope, type ActiveBookScopeInfo } from "../core/VaultScope";
 
 const REVIEW_FILE = "review.json";
 const EVENTS_FOLDER = "events";
@@ -206,20 +206,33 @@ export class ExternalReviewStore {
 
 	/** Archive is a whole-pass action. Use known paths only to locate the
 	 * pass in the chooser, never to attach feedback to disputed scenes. */
-	inScope(id: string, folder: string, note?: string): boolean {
+	inScope(id: string, scope: Pick<ActiveBookScopeInfo, "sourceFolder" | "target" | "unavailableReason">): boolean {
 		const record = this.records.get(id);
 		if (!record) return false;
-		if (!note && record.bookFolder === folder) return true;
-		const paths = new Set(record.paths.filter((path): path is string => path !== null));
-		for (const [index, path] of record.paths.entries()) {
-			if (path !== null) continue;
-			const original = record.review.scenes[index]?.path;
-			if (original) paths.add(original);
-			for (const event of currentEvents(record.events, "move", String(index))) {
-				paths.add(event.value.startsWith("/") ? event.value.slice(1) : event.value);
-			}
-		}
-		return note ? paths.has(note) : !record.bookFolder && [...paths].some(path => isPathInFolderScope(path, folder));
+		const roots = currentEvents(record.events, "folder", "").map(event => event.value);
+		const originalRoot = record.review.bookFolder;
+		if (!roots.length) roots.push(originalRoot);
+		const eligible = (path: string) => isPathInManuscriptScope(path, scope);
+		return record.paths.some((path, index) => {
+			if (path !== null) return eligible(path);
+			const scene = record.review.scenes[index];
+			if (!scene) return false;
+			const candidates = [scene.path, ...currentEvents(record.events, "move", String(index)).map(event => event.value)];
+			return roots.some(root => candidates.some(candidate => eligible(this.projectPath(candidate, originalRoot, root))));
+		});
+	}
+
+	/** The chooser may show reviews across books. Recording decisions before
+	 * archive needs the complete pass and its own edit ledger. */
+	canArchiveInScope(id: string, scope: Pick<ActiveBookScopeInfo, "sourceFolder" | "target" | "unavailableReason">): boolean {
+		const record = this.records.get(id);
+		return !!record && this.status(id) === "ready" && record.bookFolder === (scope.sourceFolder ?? "")
+			&& record.paths.every(path => path !== null && isPathInManuscriptScope(path, scope));
+	}
+
+	private projectPath(path: string, originalRoot: string, root: string): string {
+		if (path.startsWith("/")) return path.slice(1);
+		return originalRoot && path.startsWith(originalRoot + "/") ? root + path.slice(originalRoot.length) : path;
 	}
 
 	list(): Array<{ batchId: string; importedAt: number; bookFolder: string; archived: boolean; scenePaths: Array<string | null> }> {
@@ -454,10 +467,7 @@ export class ExternalReviewStore {
 			paths: review.scenes.map((scene, index) => {
 				const moves = currentEvents(events, "move", String(index));
 				if (hasConflict(moves) || hasConflict(folders)) return null;
-				const path = moves[0]?.value ?? scene.path;
-				if (path.startsWith("/")) return path.slice(1);
-				return review.bookFolder && path.startsWith(review.bookFolder + "/")
-					? bookFolder + path.slice(review.bookFolder.length) : path;
+				return this.projectPath(moves[0]?.value ?? scene.path, review.bookFolder, bookFolder);
 			}),
 		};
 	}
