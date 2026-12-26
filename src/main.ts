@@ -150,6 +150,7 @@ import { ReviewBatchProcessor,
 	describeUnremovedBlocksSuffix,
 	type CleanupOutcome,
 } from "./orchestrators/ReviewBatchProcessor";
+import { MarkerTasks } from "./services/MarkerTasks";
 import { PendingEditsCoordinator, type PendingEditsSummary } from "./orchestrators/PendingEditsCoordinator";
 import { buildToolbarState } from "./ui/viewmodels/ToolbarViewModel";
 import type { ReviewBranchInputs, ToolbarStateInputs } from "./ui/viewmodels/ToolbarStateInputs";
@@ -290,8 +291,6 @@ function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor 
 	}
 	return null;
 }
-
-import { MarkerTasks } from "./services/MarkerTasks";
 
 export default class EditorialistPlugin extends Plugin {
 	readonly markerTasksV1 = new MarkerTasks(this.app);

@@ -454,7 +454,9 @@ export class MarkerTasks {
 	public async lookup(input: MarkerTaskLookupInput): Promise<MarkerTaskRecord | null> {
 		const bookFolder = normalizeBookFolder(input.bookFolder);
 		const markerId = normalizeIdentifier(input.markerId, "marker identity");
+		await this.assertActiveBookMatches(bookFolder);
 		const store = await this.readBookStore(bookFolder);
+		await this.assertActiveBookMatches(bookFolder);
 		const match = store.tasks.find((task) => task.markerId === markerId);
 		return match ? toRecord(match) : null;
 	}
