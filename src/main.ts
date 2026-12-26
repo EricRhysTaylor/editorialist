@@ -291,7 +291,10 @@ function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor 
 	return null;
 }
 
+import { MarkerTasks } from "./services/MarkerTasks";
+
 export default class EditorialistPlugin extends Plugin {
+	readonly markerTasksV1 = new MarkerTasks(this.app);
 	private readonly store = new ReviewStore();
 
 	private readonly reviewerDirectory = new ContributorDirectory();
