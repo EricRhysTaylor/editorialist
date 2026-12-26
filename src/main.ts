@@ -2057,7 +2057,7 @@ export default class EditorialistPlugin extends Plugin {
 			new Notice(error instanceof Error ? error.message : "Could not write into the editor's Word file.");
 			return null;
 		}
-		if (result.placed !== answers.expected) {
+		if (result.placed === 0 || result.placed > answers.expected) {
 			new Notice("Some replies could not be matched safely. Check the original Word file or save a letter instead.");
 			return null;
 		}

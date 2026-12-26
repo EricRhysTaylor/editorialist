@@ -179,7 +179,7 @@ export class EditorResponseModal extends Modal {
 				const hadReply = Boolean(item.reply.trim());
 				item.reply = value;
 				this.plugin.saveEditorReply(item.key, value);
-				if (this.folder && item.kind === "comment" && item.key.includes("Studio · ")) {
+				if (this.folder && item.kind === "comment" && item.text.includes("Studio · ")) {
 					this.studioDrafts.set(item.key, value);
 					window.clearTimeout(this.draftTimer);
 					this.draftTimer = window.setTimeout(() => this.syncDrafts(), 450);

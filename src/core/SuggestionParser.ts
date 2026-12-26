@@ -291,7 +291,9 @@ export class SuggestionParser {
 		if (wordId && /^[A-Za-z0-9_-]{1,64}$/.test(wordId)) source.wordCommentId = wordId;
 		const strengths = this.cleanField(fields.get("strengths"));
 		const issues = this.cleanField(fields.get("issues"));
-		const body = this.cleanField(fields.get("body")) ?? this.cleanField(fields.get("notes"));
+		const body = source.wordCommentId
+			? fields.get("body")?.join("\n").trim()
+			: this.cleanField(fields.get("body")) ?? this.cleanField(fields.get("notes"));
 		const routing = this.parseRouting(fields);
 
 		if (!strengths && !issues && !body) {

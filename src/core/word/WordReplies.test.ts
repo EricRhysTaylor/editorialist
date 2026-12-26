@@ -1,3 +1,4 @@
+import { removeImportedReviewBlocks } from "../ReviewBlockFormat";
 import type { App } from "obsidian";
 import { createMockApp } from "../../../tests/mocks/vault";
 import { MatchEngine } from "../MatchEngine";
@@ -170,16 +171,20 @@ it("replies to only the selected comment after importing identical comments and 
 	});
 	const conv = convertWordTrackedChanges(await readWordDocument(bytes), { author: ED, reviewerType: "copy-editor" });
 	const notes = conv.placements.map((p, i) => ({
-		path: `Book/${i}.md`, body: "The door was open.", frontmatter: { Class: "Scene", id: p.sceneId! },
+		path: `Book/${i}.md`, body: "The door was open.\n\n", frontmatter: { Class: "Scene", id: p.sceneId! },
 	}));
 	const app = createMockApp(notes);
 	const parser = new SuggestionParser(new ContributorDirectory());
 	const engine = new ImportEngine(app as unknown as App, parser, new MatchEngine());
 	const batch = await engine.inspectBatch(conv.text);
 	expect(batch.groups).toHaveLength(2);
+	const older = await engine.inspectBatch(conv.text.replace(/^WordCommentId: .*\n/gm, ""));
+	expect(batch.contentHash).toBe(older.contentHash);
+	const originals = await Promise.all(notes.map(n => app.vault.read(app.vault.getAbstractFileByPath(n.path)!)));
 	await engine.importBatch(batch);
-	const scenes = await Promise.all(notes.map(async n => {
+	const scenes = await Promise.all(notes.map(async (n, index) => {
 		const persisted = await app.vault.read(app.vault.getAbstractFileByPath(n.path)!);
+		expect(removeImportedReviewBlocks(persisted, batch.batchId).text).toBe(originals[index]);
 		const { memos, suggestions } = parser.parse(persisted);
 		expect(memos).toHaveLength(1);
 		return { notePath: n.path, title: n.path, sceneId: n.frontmatter.id, suggestions, memos };
