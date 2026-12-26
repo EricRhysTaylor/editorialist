@@ -1451,7 +1451,11 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			return;
 		}
 
-		const result = await this.plugin.resetBatchHistory(batchId);
+		const result = await this.plugin.resetBatchHistory(batchId).catch((error: unknown) => {
+			new Notice(error instanceof Error ? error.message : "Could not reset review history. Try again.");
+			return null;
+		});
+		if (!result) return;
 		void this.displayAsync(false);
 		new Notice(
 			result.removedDecisions > 0 || result.removedSignals > 0 || result.removedSweep
@@ -1473,7 +1477,11 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			return;
 		}
 
-		const result = await this.plugin.resetAllRevisionHistory();
+		const result = await this.plugin.resetAllRevisionHistory().catch((error: unknown) => {
+			new Notice(error instanceof Error ? error.message : "Could not reset review history. Try again.");
+			return null;
+		});
+		if (!result) return;
 		void this.displayAsync(false);
 		new Notice(
 			result.removedDecisions > 0 || result.removedSignals > 0 || result.removedSweeps > 0
