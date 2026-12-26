@@ -606,13 +606,30 @@ export default class EditorialistPlugin extends Plugin {
 					this.refreshReviewPanel();
 				};
 				const migration = new ReviewMigration(this.app, packages, () => this.getCutFolderOverride());
+				const currentReviewScope = async () => {
+					await this.registry.refreshActiveBookScope();
+					const scope = this.getActiveBookScopeInfo();
+					if (scope.unavailableReason || scope.target?.kind === "none" || (!scope.sourceFolder && !scope.target)) {
+						new Notice(scope.unavailableReason || "Choose a manuscript first.");
+						return null;
+					}
+					return scope;
+				};
+				const stillCurrent = async (key: string) => {
+					const scope = await currentReviewScope();
+					if (scope && manuscriptScopeKey(scope) === key) return true;
+					if (scope) new Notice("The manuscript changed. Open the command again.");
+					return false;
+				};
 				let moving = false;
 				this.moveReviewsOutOfScenes = async () => {
 					if (moving) return;
 					moving = true;
 					try {
-						const folder = this.getActiveBookScopeInfo().sourceFolder ?? "";
-						const plan = await migration.preview(folder, this.registry.migrationEntries());
+						const scope = await currentReviewScope();
+						if (!scope) return;
+						const folder = scope.sourceFolder, key = manuscriptScopeKey(scope);
+						const plan = await migration.preview(scope, this.registry.migrationEntries());
 						if (!plan.sceneCount) {
 							new Notice("No imported review batches to move in this book.");
 							return;
@@ -622,7 +639,7 @@ export default class EditorialistPlugin extends Plugin {
 							description: `${folder} · ${passCount(plan.batchCount)} in ${sceneCount(plan.sceneCount)}. A full copy of each scene will stay in Editorialist/Review migration backups in this vault and may sync to other devices. Only verified review blocks move to Editorialist/Reviews. Update Editorialist on all devices first.`,
 							choices: [{value: "cancel", label: "Cancel"}, {value: "move", label: "Back up and move reviews"}],
 						});
-						if (choice !== "move" || this.getActiveBookScopeInfo().sourceFolder !== folder) return;
+						if (choice !== "move" || !await stillCurrent(key)) return;
 						const result = await migration.run(plan);
 						await reload();
 						new Notice(`Moved ${passCount(result.batchCount)} from ${sceneCount(result.sceneCount)}. Backup saved in Editorialist/Review migration backups.`);
@@ -643,8 +660,13 @@ export default class EditorialistPlugin extends Plugin {
 				this.manageSeparateReviews = async () => {
 					try {
 						await packages.load();
-						const folder = reviewFolder(this.getActiveBookScopeInfo().sourceFolder);
-						const passes = packages.list().filter(pass => reviewFolder(pass.bookFolder) === folder);
+						const scope = await currentReviewScope();
+						if (!scope) return;
+						const key = manuscriptScopeKey(scope), folder = reviewFolder(scope.sourceFolder);
+						const passes = packages.list().filter(pass => {
+							if (scope.target?.kind === "note") return pass.scenePaths.includes(scope.target.path);
+							return reviewFolder(pass.bookFolder) === folder;
+						});
 						if (!passes.length) {
 							new Notice("No separate reviews for this book.");
 							return;
@@ -659,7 +681,7 @@ export default class EditorialistPlugin extends Plugin {
 							})),
 						});
 						const pass = passes.find(item => item.batchId === id);
-						if (!pass || reviewFolder(this.getActiveBookScopeInfo().sourceFolder) !== folder) return;
+						if (!pass || !await stillCurrent(key)) return;
 						await packages.setArchived(pass.batchId, !pass.archived);
 						await reload();
 					} catch {
@@ -841,8 +863,12 @@ export default class EditorialistPlugin extends Plugin {
 						const newPath = file.path;
 						this.manuscriptRenameQueue = this.manuscriptRenameQueue.then(async () => {
 							// An open review must follow the move before session reconciliation.
-							await this.importEngine.externalReviews?.recordRename(oldPath, newPath);
-							await this.handleNoteRenamed(oldPath, newPath);
+							try {
+								await this.importEngine.externalReviews?.recordRename(oldPath, newPath);
+							} finally {
+								// A conflicted pass cannot block the note's other saved work.
+								await this.handleNoteRenamed(oldPath, newPath);
+							}
 						}).catch((error: unknown) => {
 							console.error("Editorialist: note rename tracking failed", error);
 							new Notice(error instanceof Error ? `Note moved. ${error.message}` : "Note moved, but its saved review references could not be updated. Check the manuscript target before continuing.", 12000);
@@ -918,6 +944,7 @@ export default class EditorialistPlugin extends Plugin {
 			activeNoteLabel: context?.view.file?.basename,
 			currentNoteHasReviewBlock: launchState.currentNoteHasReviewBlock,
 			currentNoteReviewBlockState: launchState.currentNoteReviewBlockState,
+			separateReviews: Boolean(this.importEngine.externalReviews),
 			detectFileWrittenReviewBlocks: this.registry.getSettings().detectFileWrittenReviewBlocks,
 			currentNoteStatus: launchState.currentNoteStatus,
 			isReviewPanelOpen: this.isReviewPanelOpen(),
@@ -961,7 +988,7 @@ export default class EditorialistPlugin extends Plugin {
 			},
 			onKeepWordFile: (batchId, fileName, editor, bytes) => this.keepWordFile(batchId, fileName, editor, bytes),
 			onImportRawToActiveNote: async (rawText, startReview) => {
-				await this.batchProcessor.importReviewBatchToActiveNote(rawText, startReview);
+				return this.batchProcessor.importReviewBatchToActiveNote(rawText, startReview);
 			},
 			onFormalizeAuthoredBlock: async (startReview) => {
 				await this.batchProcessor.formalizeAuthoredReviewBlockInActiveNote(startReview);

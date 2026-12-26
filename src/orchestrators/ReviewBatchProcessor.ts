@@ -27,7 +27,7 @@ import { isReviewTemplateText } from "../core/ReviewTemplate";
 import type { EditorialistChoiceModalOptions } from "../ui/EditorialistChoiceModal";
 import type { BatchDecisionStats } from "../services/ReviewRegistryService";
 import { buildDuplicateImportPrompt } from "../core/review/DuplicateImportPrompt";
-import type { ClipboardReviewBatch } from "../ui/EditorialistModal";
+import type { ActiveNoteImportResult, ClipboardReviewBatch } from "../ui/EditorialistModal";
 import type { ImportEngine } from "../core/ImportEngine";
 import {
 	isExternalReviewPass,
@@ -208,35 +208,44 @@ export class ReviewBatchProcessor {
 		return true;
 	}
 
-	async importReviewBatchToActiveNote(rawText: string, startReview: boolean): Promise<void> {
+	async importReviewBatchToActiveNote(rawText: string, startReview: boolean): Promise<ActiveNoteImportResult> {
 		const context = this.host.getActiveNoteContext();
 		if (!context) {
 			new Notice("No active Markdown note to import into.");
-			return;
+			return "stopped";
 		}
 
 		const normalizedText = normalizeImportedReviewText(rawText);
 		if (!normalizedText) {
 			new Notice(`No ${getReviewBlockFenceLabel()} found in the imported text.`);
-			return;
+			return "stopped";
 		}
 
 		const batch = await this.inspectReviewBatch(rawText, { activeNotePath: context.filePath });
-		if (!(await this.confirmDuplicateImport(batch))) {
-			return;
+		const separateReviews = Boolean(this.host.getImportEngine().externalReviews);
+		// Text that names no scene can still match another one, or several. The
+		// destinations are checked before the duplicate prompt, which the preview's
+		// own import asks.
+		if (separateReviews && (batch.groups.length !== 1 || batch.groups[0]?.filePath !== context.filePath ||
+			!batch.groups[0].isReady || batch.unroutedMemos.length || context.view.file?.path !== context.filePath)) {
+			new Notice("Check where the feedback would go before importing.");
+			return "check_destinations";
 		}
 
-		if (this.host.getImportEngine().externalReviews) {
-			if (batch.groups.length !== 1 || batch.groups[0]?.filePath !== context.filePath ||
-				!batch.groups[0].isReady || batch.unroutedMemos.length || context.view.file?.path !== context.filePath) {
-				new Notice("Open Import to check the destination for each review.");
-				return;
-			}
+		const duplicateChoice = await this.resolveDuplicateImport(batch);
+		if (duplicateChoice !== "import") {
+			return duplicateChoice === "open" ? "done" : "stopped";
+		}
+
+		if (separateReviews) {
 			const groups = await this.host.getImportEngine().importBatch(batch);
-			if (!groups.length) return;
+			if (!groups.length) {
+				new Notice("No review blocks were imported.");
+				return "stopped";
+			}
 			await this.host.recordImportedBatch(batch, groups, "in_progress", context.filePath);
 			if (startReview) await this.host.startGuidedSweep(batch.batchId, batch.createdAt, [context.filePath]);
-			return;
+			return "done";
 		}
 
 		// A reply can carry an editorialism after the review block; that part is
@@ -246,7 +255,7 @@ export class ReviewBatchProcessor {
 		if (batch.targetSnapshot) await this.host.getImportEngine().validateImportTarget(batch, context.filePath);
 		if (context.view.file?.path !== context.filePath) {
 			new Notice("The destination note changed. Open the intended note and import again.");
-			return;
+			return "stopped";
 		}
 		const currentText = context.view.editor.getValue();
 		writeOpenNote(context.view.editor, appendBlockToNote(currentText, batchText.trim()));
@@ -259,10 +268,11 @@ export class ReviewBatchProcessor {
 
 		if (startReview) {
 			await this.host.startGuidedSweep(batch.batchId, batch.createdAt, [context.filePath]);
-			return;
+			return "done";
 		}
 
 		new Notice("Imported review block into the active note.");
+		return "done";
 	}
 
 	// Formalize a raw review block an AI wrote directly into the active note
@@ -449,9 +459,14 @@ export class ReviewBatchProcessor {
 	//
 	// Returns true when the import should proceed.
 	private async confirmDuplicateImport(batch: ReviewImportBatch): Promise<boolean> {
+		return (await this.resolveDuplicateImport(batch)) === "import";
+	}
+
+	/** "import" to go ahead, "open" once the earlier review was opened instead, null when cancelled. */
+	private async resolveDuplicateImport(batch: ReviewImportBatch): Promise<"import" | "open" | null> {
 		const duplicateSweep = this.host.findDuplicateSweep(batch);
 		if (!duplicateSweep) {
-			return true;
+			return "import";
 		}
 
 		const prompt = buildDuplicateImportPrompt({
@@ -470,8 +485,9 @@ export class ReviewBatchProcessor {
 		});
 		if (choice === "open") {
 			await this.host.openExistingSweep(duplicateSweep);
+			return "open";
 		}
-		return choice === "import";
+		return choice === "import" ? "import" : null;
 	}
 
 	async inspectReviewBatch(

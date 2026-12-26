@@ -1,5 +1,6 @@
 import { TFile, TFolder, type App } from "obsidian";
 import { describe, expect, it } from "vitest";
+import { createManuscriptTarget } from "../core/ManuscriptTarget";
 import { appendBlockToNote, createReviewBlock } from "../core/ReviewBlockFormat";
 import { computeNoteTextFingerprint } from "../core/review/SessionAxis";
 import type { ReviewSweepRegistryEntry } from "../models/ReviewImport";
@@ -97,6 +98,23 @@ const packageFile = (batchId: string): string => `${REVIEWS}/${batchId}/review.j
 const backups = (texts: Map<string, string>): string[] => [...texts.keys()].filter((path) => path.startsWith(`${REVIEW_MIGRATION_BACKUPS_FOLDER}/`));
 
 describe("ReviewMigration", () => {
+	it.each(["excluded", "no children", "structured"])("respects the manuscript scope (%s)", async mode => {
+		const { vault, migration } = setup();
+		const path = "Book/Skip/Three.md";
+		vault.scene(path, "scn-1", appendBlockToNote(PROSE, block("batch-a")));
+		const target = createManuscriptTarget("folder", "Book");
+		if (mode === "excluded") target.excludedFolders = ["Book/Skip"];
+		if (mode === "no children") target.includeSubfolders = false;
+		const scope = { sourceFolder: "Book", label: "Book", structured: mode === "structured", target };
+		if (scope.structured) {
+			expect((await migration.preview(scope, [entry()])).sceneCount).toBe(0);
+		} else {
+			expect((await migration.preview(scope, [entry()])).sceneCount).toBe(2);
+			await expect(migration.preview(scope, [entry("batch-a", [ONE, TWO, path])])).rejects.toBeInstanceOf(ReviewMigrationError);
+		}
+		expect(vault.writes).toEqual([]);
+	});
+
 	it("moves blocks out, restores the prose exactly and leaves the registry alone", async () => {
 		const { vault, store, migration } = setup();
 		const original = vault.texts.get(ONE);
@@ -226,6 +244,8 @@ describe("ReviewMigration and the author's prose", () => {
 	const only = (over: Partial<ReviewSweepRegistryEntry> = {}) => [entry("batch-b", [ONE], over)];
 
 	it.each([
+		["a paragraph with a field-like second line", `${unclosed}\n\nAuthor paragraph.\nNote: private.\n\`\`\`\n`],
+		["an unrelated field after an edit", `${unclosed.replace("=== MEMO ===\nIssues: Tighten this.", "=== EDIT ===\nOriginal: Old\nRevised: New")}\nBefore: my paragraph.\n\`\`\`\n`],
 		["a bare fence", `${unclosed}\n\nMy paragraph.\n\n\`\`\`\n`],
 		["prose straight under the feedback and a bare fence", `${unclosed}\nMy paragraph.\n\`\`\`\n`],
 		["prose that looks like a field", `${unclosed}\n\nNote: my paragraph.\n\`\`\`\n`],

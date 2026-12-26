@@ -59,6 +59,15 @@ describe("reconnecting a manuscript", () => {
 		expect(unrelated.host.clearReviewState).not.toHaveBeenCalled();
 	});
 
+	it("still moves saved work and refreshes the book before reporting a conflicted pass", async () => {
+		const { host, associations } = makeHost(true);
+		const conflict = new Error("Conflicting review copies");
+		host.moveReviews.mockRejectedValueOnce(conflict);
+		await expect(new ManuscriptReconnectionOrchestrator(host).followFolderRename("Old", "New")).rejects.toBe(conflict);
+		expect(associations.followRename).toHaveBeenCalledWith("Old", "New");
+		expect(host.refreshPlanViews).toHaveBeenCalledOnce();
+	});
+
 	it("answers folders and busy from the saved associations", () => {
 		const { host, associations } = makeHost();
 		const reconnection = new ManuscriptReconnectionOrchestrator(host);

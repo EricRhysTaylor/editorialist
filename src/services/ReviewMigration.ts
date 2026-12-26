@@ -12,10 +12,9 @@ import {
 	normalizeReviewFieldKey,
 	REVIEW_FIELD_PATTERN,
 	REVIEW_OPERATION_KEYWORDS,
-	REVIEW_SECTION_FIELDS,
 } from "../core/ReviewBlockGrammar";
 import { ensureVaultFolderPath } from "../core/VaultFolders";
-import { getSceneIdForFile, isCutArchivePath, isCutClassFile, isPathInFolderScope } from "../core/VaultScope";
+import { getSceneIdForFile, isSceneNoteForScope, type ActiveBookScopeInfo } from "../core/VaultScope";
 import { isExternalReviewPass, type ReviewSweepRegistryEntry } from "../models/ReviewImport";
 import type { ExternalReviewReceipt, ExternalReviewStore } from "./ExternalReviewStore";
 import { saveOpenEditors } from "./SaveOpenEditors";
@@ -63,6 +62,7 @@ interface ScenePlan {
 }
 
 interface PlanData {
+	scope: ActiveBookScopeInfo;
 	bookFolder: string;
 	scenes: ScenePlan[];
 	packages: ExternalReviewInput[];
@@ -93,7 +93,7 @@ const cleanFolder = (folder: string): string => normalizePath(folder.trim()).rep
 const sameId = (one: string | undefined, other: string): boolean => one?.trim().toLowerCase() === other.trim().toLowerCase();
 
 const SECTION_LINE = new RegExp(`^={2,}\\s*(${REVIEW_OPERATION_KEYWORDS.join("|")})\\s*={2,}\\s*$`);
-const SECTION_FIELDS: ReadonlySet<string> = new Set(REVIEW_SECTION_FIELDS);
+
 const MAX_BACKUP_COPIES = 9;
 
 const stampSource = (batchId: string): string =>
@@ -174,14 +174,14 @@ function removeBlock(text: string, { start, end }: LocatedBlock): string {
 }
 
 /** The last section's lines, or null when no section starts as an import writes it. */
-function lastSection(block: string): { isMemo: boolean; lines: string[] } | null {
+function lastSection(block: string): { keyword: string; isMemo: boolean; lines: string[] } | null {
 	const lines = block.split("\n").slice(1, -1);
 	for (let index = lines.length - 1; index >= 0; index -= 1) {
 		const keyword = SECTION_LINE.exec(lines[index] ?? "")?.[1];
 		if (!keyword) continue;
 		const rest = lines.slice(index + 1);
 		const first = rest.findIndex((line) => line.trim() !== "");
-		return { isMemo: keyword === "MEMO", lines: first === -1 ? [] : rest.slice(first) };
+		return { keyword, isMemo: keyword === "MEMO", lines: first === -1 ? [] : rest.slice(first) };
 	}
 	return null;
 }
@@ -190,27 +190,35 @@ function lastSection(block: string): { isMemo: boolean; lines: string[] } | null
  * Whether the block may end in the author's own prose. If the closing fence was
  * lost and a later bare fence took its place, the paragraphs between them look
  * like the end of the last field, and nothing in the note tells them apart.
- * Text that a later section or field follows is the reviewer's.
+ * Only accept the single-line shapes written by serializeGroup. Never scan
+ * past unexpected text to resume at a field-looking paragraph.
  */
 function mayEndInProse(block: string): boolean {
 	const section = lastSection(block);
 	if (!section) return true;
-	const { lines, isMemo } = section;
-	const seen = new Set<string>();
-	let next = 0, lastField = "";
-	for (const [index, line] of lines.entries()) {
-		const key = normalizeReviewFieldKey(REVIEW_FIELD_PATTERN.exec(line)?.[1] ?? "");
-		if (!SECTION_FIELDS.has(key)) continue;
-		// An import writes each field once, straight under the one before.
-		if (seen.has(key) || (index > 0 && !lines[index - 1]?.trim())) break;
-		seen.add(key);
-		lastField = key;
-		next = index + 1;
+	const { lines, keyword } = section;
+	while (lines.length && !lines.at(-1)?.trim()) lines.pop();
+	if (!lines.length) return true;
+	if (keyword === "MEMO" && lines.length === 1 && !REVIEW_FIELD_PATTERN.test(lines[0]!)) return false;
+	const keys: string[] = [];
+	for (const line of lines) {
+		if (keys.at(-1) === "context" && /^- \d+\s+"/.test(line)) continue;
+		const match = REVIEW_FIELD_PATTERN.exec(line);
+		if (!match) return true;
+		keys.push(normalizeReviewFieldKey(match[1] ?? ""));
 	}
-	// A memo without fields starts right under its header.
-	if (!lastField && isMemo) next = 1;
-	if (lastField === "context") while (lines[next]?.startsWith("- ")) next += 1;
-	return lines.slice(next).some((line) => line.trim() !== "");
+	const fields = keys.join(" ");
+	if (keyword === "MEMO") return !/^(?:body|strengths(?: issues)?(?: notes)?|issues(?: notes)?)$/.test(fields);
+	if (keyword === "QUERY") return !/^(?:sceneid )?question(?: answer)?(?: recommendation)?$/.test(fields);
+	const payload = fields.replace(/^(?:sceneid )?(?:note )?(?:path )?(?:studioid )?/, "").replace(/(?: why)?(?: context)?$/, "");
+	switch (keyword) {
+		case "EDIT": return payload !== "original revised";
+		case "CUT": return payload !== "target";
+		case "EXPAND":
+		case "CONDENSE": return payload !== "target" && payload !== "target suggestion";
+		case "MOVE": return payload !== "target after" && payload !== "target before";
+		default: return true;
+	}
 }
 
 /** ImportEngine's hash of the pasted review. */
@@ -253,15 +261,20 @@ export class ReviewMigration {
 	constructor(private readonly app: App, private readonly store: ExternalReviewStore, private readonly cutFolder: () => string = () => "") {}
 
 	/** Writes nothing. Throws a ReviewMigrationError listing every problem found. */
-	async preview(bookFolder: string, entries: ReviewSweepRegistryEntry[]): Promise<ReviewMigrationPlan> {
-		const folder = cleanFolder(bookFolder);
+	async preview(book: ActiveBookScopeInfo | string, entries: ReviewSweepRegistryEntry[]): Promise<ReviewMigrationPlan> {
+		const scope: ActiveBookScopeInfo = typeof book === "string" ? { sourceFolder: book, label: book, structured: false } : book;
+		if (scope.unavailableReason || scope.target?.kind === "none" || scope.target?.kind === "note") {
+			throw new ReviewMigrationError(["Choose the book before moving its reviews."]);
+		}
+		const folder = cleanFolder(scope.sourceFolder ?? "");
 		if (!folder || !(this.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) {
 			throw new ReviewMigrationError(["Choose a book folder before moving its reviews."]);
 		}
 		await this.store.load();
 		const problems: string[] = [];
-		const ids = this.readSceneIds(folder);
-		const texts = await this.readStampedNotes(folder);
+		const ids = this.readSceneIds(scope);
+		const texts = await this.readStampedNotes(scope);
+		const allowedPaths = new Set(this.bookNotes(scope).map(file => file.path));
 		const saved = await this.readPackages();
 		const locations = new Map(this.store.list().map((item) => [item.batchId, item]));
 		const packages: ExternalReviewInput[] = [];
@@ -296,7 +309,7 @@ export class ReviewMigration {
 				report("Its review file has not arrived completely. Let sync finish, then try again.");
 				continue;
 			}
-			if (listed.some((path) => this.noteExists(path) && !isPathInFolderScope(path, folder))) report("It also has scenes outside this book.");
+			if (listed.some((path) => this.noteExists(path) && !allowedPaths.has(path))) report("It also has scenes outside this book.");
 			if (!pkg && entry.activeBookSourceFolder && cleanFolder(entry.activeBookSourceFolder) !== folder) report("It was recorded for a different book folder.");
 			if (pkg && cleanFolder(locations.get(batchId)?.bookFolder ?? pkg.bookFolder) !== folder) report("Its review file belongs to a different book folder.");
 			if (!pkg) this.checkListedScenes(entry, listed, found, ids).forEach(report);
@@ -363,7 +376,7 @@ export class ReviewMigration {
 		if (problems.length > 0) throw new ReviewMigrationError(problems);
 
 		const plan: ReviewMigrationPlan = Object.freeze({ sceneCount: scenes.length, batchCount: packages.length });
-		this.plans.set(plan, { bookFolder: folder, scenes, packages });
+		this.plans.set(plan, { scope, bookFolder: folder, scenes, packages });
 		return plan;
 	}
 
@@ -492,17 +505,15 @@ export class ReviewMigration {
 		return file;
 	}
 
-	private bookNotes(folder: string): TFile[] {
+	private bookNotes(scope: ActiveBookScopeInfo): TFile[] {
 		return this.app.vault.getMarkdownFiles()
-			.filter((file) => isPathInFolderScope(file.path, folder))
+			.filter((file) => isSceneNoteForScope(this.app, file, scope, this.cutFolder()))
 			.sort((a, b) => a.path < b.path ? -1 : 1);
 	}
 
-	private readSceneIds(folder: string): SceneIds {
+	private readSceneIds(scope: ActiveBookScopeInfo): SceneIds {
 		const ids: SceneIds = { byPath: new Map(), counts: new Map(), unread: [] };
-		for (const file of this.bookNotes(folder)) {
-			// A cut file keeps its scene's name, and may keep its ID. It is never the scene.
-			if (isCutArchivePath(file.path, this.cutFolder()) || isCutClassFile(this.app, file)) continue;
+		for (const file of this.bookNotes(scope)) {
 			if (file.stat.size > 0 && !this.app.metadataCache.getFileCache(file)) ids.unread.push(file.path);
 			const id = getSceneIdForFile(this.app, file);
 			if (!id) continue;
@@ -513,16 +524,16 @@ export class ReviewMigration {
 	}
 
 	private checkSceneIds(data: PlanData): void {
-		const ids = this.readSceneIds(data.bookFolder);
+		const ids = this.readSceneIds(data.scope);
 		if (data.scenes.length > 0 && ids.unread[0]) throw new Error(`Obsidian is still reading ${ids.unread[0]}. Try again in a moment.`);
 		for (const { path, sceneId } of data.scenes) {
 			if (ids.byPath.get(path) !== sceneId || ids.counts.get(sceneId.toLowerCase()) !== 1) throw this.changedError(path);
 		}
 	}
 
-	private async readStampedNotes(folder: string): Promise<Map<string, string>> {
+	private async readStampedNotes(scope: ActiveBookScopeInfo): Promise<Map<string, string>> {
 		const texts = new Map<string, string>();
-		for (const file of this.bookNotes(folder)) {
+		for (const file of this.bookNotes(scope)) {
 			const text = await this.app.vault.read(file);
 			if (/BatchId/i.test(text)) texts.set(file.path, text);
 		}

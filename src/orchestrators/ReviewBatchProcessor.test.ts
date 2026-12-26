@@ -154,6 +154,60 @@ describe("ReviewBatchProcessor.importReviewBatch", () => {
 	});
 });
 
+describe("ReviewBatchProcessor.importReviewBatchToActiveNote with separate review files", () => {
+	const raw = "```editorialist-review\nReviewer: Editor\n=== EDIT ===\nOriginal: Before\nRevised: After\n```";
+	const here = { filePath: "Book/Open.md", isReady: true, suggestions: [{}], memos: [] };
+	const elsewhere = { ...here, filePath: "Book/Other.md" };
+	const earlier = {
+		batchId: "previous", contentHash: "same", importedAt: 1,
+		importedNotePaths: [here.filePath], sceneOrder: [here.filePath],
+		status: "in_progress" as const, totalSuggestions: 1, updatedAt: 1,
+	};
+
+	function separateHost(groups: unknown[], overrides: Partial<ReviewBatchProcessorHost> = {}, unroutedMemos: unknown[] = []) {
+		const write = vi.fn();
+		const view = { file: { path: here.filePath }, editor: editorOf(() => "Author prose.", write) };
+		const made = makeHost({
+			getActiveNoteContext: () => ({ filePath: here.filePath, text: "Author prose.", view }) as never,
+			...overrides,
+		});
+		Object.assign(made.importEngine, { externalReviews: {} });
+		made.importEngine.inspectBatch.mockResolvedValue({ ...batch, groups, unroutedMemos });
+		made.importEngine.importBatch.mockResolvedValue(groups);
+		return { ...made, write };
+	}
+
+	it.each([
+		["matches another scene", [elsewhere], []],
+		["matches several scenes", [here, elsewhere], []],
+		["has a memo with nowhere to go", [here], [{}]],
+	])("asks for a destination check, before any duplicate prompt, when the feedback %s", async (_case, groups, unroutedMemos) => {
+		const openChoiceModal = vi.fn(async () => null);
+		const { host, calls, importEngine, write } = separateHost(groups, { findDuplicateSweep: () => earlier, openChoiceModal }, unroutedMemos);
+		expect(await new ReviewBatchProcessor(host).importReviewBatchToActiveNote(raw, true)).toBe("check_destinations");
+		expect(openChoiceModal).not.toHaveBeenCalled();
+		expect(importEngine.importBatch).not.toHaveBeenCalled();
+		expect(calls).toEqual(["persistProfiles"]);
+		expect(write).not.toHaveBeenCalled();
+	});
+
+	it("imports feedback for the open scene without writing in it", async () => {
+		const { host, calls, write } = separateHost([here]);
+		expect(await new ReviewBatchProcessor(host).importReviewBatchToActiveNote(raw, true)).toBe("done");
+		expect(calls).toEqual(["persistProfiles", "recordImportedBatch", "startGuidedSweep"]);
+		expect(write).not.toHaveBeenCalled();
+	});
+
+	it.each([["open", "done"], [null, "stopped"]])("reports a duplicate answered with %s as %s", async (choice, result) => {
+		const { host, importEngine } = separateHost([here], {
+			findDuplicateSweep: () => earlier,
+			openChoiceModal: async (options) => options.choices.find(option => option.value === choice)?.value ?? null,
+		});
+		expect(await new ReviewBatchProcessor(host).importReviewBatchToActiveNote(raw, true)).toBe(result);
+		expect(importEngine.importBatch).not.toHaveBeenCalled();
+	});
+});
+
 describe("ReviewBatchProcessor.formalizeAuthoredReviewBlockInActiveNote", () => {
 	const rawNote = [
 		"Scene prose.",
