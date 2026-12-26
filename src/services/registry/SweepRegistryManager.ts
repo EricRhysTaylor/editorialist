@@ -1,3 +1,4 @@
+import { wordMemoLinks } from "../../core/word/WordMemoLinks";
 // Sweep-registry computation, extracted verbatim from ReviewRegistryService.
 // Stateless: the service still OWNS the persisted `sweepRegistry` map and all
 // persist/save orchestration — it passes the live registry into each method
@@ -149,6 +150,7 @@ export class SweepRegistryManager {
 			activeBookSourceFolder: activeBookScope.sourceFolder ?? undefined,
 			batchId: batch.batchId,
 			contentHash: batch.contentHash,
+			wordMemoLinks: wordMemoLinks(importedGroups),
 			importedAt: batch.createdAt,
 			importedNotePaths: importedGroups.map((group) => group.filePath),
 			currentNotePath: currentNotePath ?? importedGroups[0]?.filePath,

@@ -126,7 +126,8 @@ export class ImportEngine {
 
 	async inspectBatch(rawText: string, options?: InspectBatchOptions): Promise<ReviewImportBatch> {
 		const normalizedBatchText = normalizeImportedReviewText(rawText) ?? rawText.trim();
-		const contentHash = this.createContentHash(normalizedBatchText);
+		// Recognize passes imported before Word supplied comment IDs.
+		const contentHash = this.createContentHash(normalizedBatchText.replace(/^(=== MEMO ===\r?\n)WordCommentId: [A-Za-z0-9_-]+\r?\n/gm, "$1"));
 		const createdAt = Date.now();
 		const parsedDocument = this.parseBatch(rawText);
 		const results: ReviewImportSuggestionResult[] = [];
@@ -1128,7 +1129,7 @@ export class ImportEngine {
 				continue;
 			}
 			lines.push("=== MEMO ===");
-			if (memo.source.wordCommentId && memo.body && !memo.strengths && !memo.issues) {
+			if (batchId.startsWith("external-") && memo.source.wordCommentId && memo.body && !memo.strengths && !memo.issues) {
 				lines.push(`WordCommentId: ${memo.source.wordCommentId}`, `Body: ${memo.body}`);
 				continue;
 			}
