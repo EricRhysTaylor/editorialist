@@ -389,6 +389,8 @@ export class SweepRegistryManager {
 				rejectedCount: tally.rejected,
 				rewrittenCount: tally.rewritten,
 				deferredCount: tally.deferred,
+				// A saved package answers with its archive state; anything else is a scene's own block.
+				...(this.deps.isArchivedReview?.(batchId) === undefined ? {} : { separateReview: true }),
 			};
 		}
 

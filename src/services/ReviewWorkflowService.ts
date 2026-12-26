@@ -24,8 +24,8 @@ export class ReviewWorkflowService {
 		return this.transitionInProgress;
 	}
 
-	getCurrentBatchId(noteText?: string): string | null {
-		return this.registry.resolveCurrentBatchId(this.store.getGuidedSweep()?.batchId ?? null, noteText ?? "");
+	getCurrentBatchId(noteText: string, notePath: string): string | null {
+		return this.registry.resolveCurrentBatchId(this.store.getGuidedSweep()?.batchId ?? null, noteText, notePath);
 	}
 
 	async syncCurrentNote(notePath: string): Promise<void> {

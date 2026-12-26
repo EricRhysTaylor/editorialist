@@ -754,7 +754,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			});
 		}
 
-		if (showCleanAction && !entry.cleaned) {
+		if (showCleanAction && !entry.cleaned && this.plugin.canCleanScene(entry.notePath)) {
 			const cleanButton = row.createEl("button", {
 				cls: "editorialist-panel__review-state-row-clean",
 				attr: { type: "button" },

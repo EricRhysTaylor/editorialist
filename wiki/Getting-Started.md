@@ -44,7 +44,7 @@ Editorialist ships **no default hotkeys** — assign your own under **Settings �
 
 Editorialist handles four kinds of work, the same four the Line edits view's **How Editorialist works** section describes:
 
-- **Imported pass:** notes from a human reader or AI editor, appended as a review block to the end of each targeted scene. Accept, reject, or rewrite each suggestion, then clean the block away.
+- **Imported pass:** notes from a human reader or AI editor, saved in a separate review file. Accept, reject, or rewrite each suggestion, then archive the pass.
 - **Editorialisms:** a long-form checklist of directives pinned to the passages they concern, kept permanently as its own document in the Editorialist folder. Each scene shows the directives that apply there as you review.
 - **Pending edits:** the notes in each scene's **Pending Edits** property, the revision notes you keep with Radial Timeline, worked scene by scene across the active book.
 - **Contributor directory:** see which readers, editors, and AI models give the most useful feedback, under **Settings → Contributors**.
@@ -75,7 +75,7 @@ For a normal review, you want a **pass**. It contains scene-targeted suggestions
 
 ### 3. Import the feedback
 
-Copy the reviewer's reply and run **Open review launcher** again. The launcher detects the feedback on your clipboard — the launcher imports directly when placement is clear, or shows which scenes would receive the feedback when entries need attention. Unplaced entries are flagged before you import the placed work. (If detection misses, choose **Paste AI feedback**; validation runs as you paste.) Editorialist appends a review block to the bottom of each targeted scene note. **Nothing has been applied to your prose yet.**
+Copy the reviewer's reply and run **Open review launcher** again. The launcher detects the feedback on your clipboard — the launcher imports directly when placement is clear, or shows which scenes would receive the feedback when entries need attention. Unplaced entries are flagged before you import the placed work. (If detection misses, choose **Paste AI feedback**; validation runs as you paste.) Editorialist saves the review in your vault, separate from your scenes. **Nothing has been applied to your prose yet.**
 
 ### 4. Work through the pass
 
@@ -101,7 +101,7 @@ To track an editor’s agreed dates before feedback arrives, choose **Create eng
 
 | Path | What it is |
 |---|---|
-| Your scene notes | Review blocks are appended here on import, removed on cleanup |
+| Editorialist/Reviews | One file per imported pass. [Move earlier reviews](Importing-Reviews#move-earlier-imports-once-per-book) |
 | Each scene's **Pending Edits** property | [Pending edits](Pending-Edits), shared with Radial Timeline |
 | `Editorialist/Engagement history/` | Optional archived copies of explicitly selected reference files |
 | `Editorialist/<Book>/` | [Editorialism](Editorialisms-Panel) structural guidance documents, kept permanently |

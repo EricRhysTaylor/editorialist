@@ -419,6 +419,19 @@ describe("ReviewBatchProcessor.cleanupReviewBatch", () => {
 		]);
 	});
 
+	it("does not call a pass cleaned while a block with a damaged fence is left in place", async () => {
+		const note = "```editorialist-review\nImportedBy: Editorialist\nBatchId: b1\n=== EDIT ===\nOriginal: a\n\nProse.\n\n```js\nconst x = 1;\n```\n";
+		const write = vi.fn();
+		const { host, calls } = makeHost({
+			getSweepRegistryEntry: () => ({ importedNotePaths: ["A.md"] }) as never,
+			getNoteContextByPath: (path) => ({ filePath: path, view: { editor: editorOf(() => note, write) } }) as never,
+		});
+		const outcome = await new ReviewBatchProcessor(host).cleanupReviewBatch("b1");
+		expect(outcome).toEqual({ removedCount: 0, skippedUnfencedCount: 1 });
+		expect(write).not.toHaveBeenCalled();
+		expect(calls).toEqual(["syncSceneInventory", "resync"]);
+	});
+
 	it("does not clear an unrelated guided sweep", async () => {
 		const { host, calls } = makeHost({
 			getSweepRegistryEntry: () => ({ importedNotePaths: [] }) as never,

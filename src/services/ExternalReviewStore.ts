@@ -8,6 +8,7 @@ import {
 	hasConflict,
 	isSafeBatchId,
 	isScenePath,
+	isVaultPath,
 	parseEvent,
 	parseReview,
 	serializeEvent,
@@ -21,7 +22,7 @@ import {
 	type ExternalReviewScene,
 } from "../core/review/ExternalReviewPackage";
 import { ensureVaultFolderPath } from "../core/VaultFolders";
-import { getSceneIdForFile, hasSceneId, isPathInFolderScope } from "../core/VaultScope";
+import { getSceneIdForFile, hasSceneId, isCutArchivePath, isCutClassFile, isPathInFolderScope } from "../core/VaultScope";
 
 const REVIEW_FILE = "review.json";
 const EVENTS_FOLDER = "events";
@@ -93,7 +94,7 @@ export class ExternalReviewStore {
 	private tail: Promise<unknown> = Promise.resolve();
 	private readonly createdTexts = new WeakMap<ExternalReviewReceipt, string>();
 
-	constructor(private readonly app: App) {}
+	constructor(private readonly app: App, private readonly cutFolder: () => string = () => "") {}
 
 	get loaded(): boolean {
 		return this.isLoaded;
@@ -225,18 +226,31 @@ export class ExternalReviewStore {
 		});
 	}
 
-	/** Call from the vault's rename event. Returns how many scenes moved. */
+	/**
+	 * Call from the vault's rename event. Returns how many scenes moved. A move
+	 * to a place that can't hold scenes records nothing. A pass that can't take
+	 * the move does not stop the others: they are recorded first, then this throws.
+	 */
 	recordRename(oldPath: string, newPath: string, folder = false): Promise<number> {
 		return this.run(async () => {
 			await this.ensureLoaded();
 			const from = normalizePath(oldPath), to = normalizePath(newPath);
-			if (from === to || (!folder && !isScenePath(to))) return 0;
+			const canHoldScenes = folder ? isVaultPath(to) && !isPathInFolderScope(to, EXTERNAL_REVIEWS_FOLDER) : isScenePath(to);
+			if (from === to || !canHoldScenes) return 0;
 			let moved = 0;
+			const failures: Error[] = [];
+			const recordMove = async (batchId: string, type: "folder" | "move", subject: string, value: string, scenes: number): Promise<void> => {
+				try {
+					await this.append(batchId, type, subject, value);
+					moved += scenes;
+				} catch (error) {
+					failures.push(error instanceof Error ? error : new Error(String(error)));
+				}
+			};
 			for (const record of this.sorted()) {
 				const root = record.bookFolder;
 				if (folder && root && (root === from || root.startsWith(from + "/"))) {
-					await this.append(record.review.batchId, "folder", "", to + root.slice(from.length));
-					moved += record.paths.length;
+					await recordMove(record.review.batchId, "folder", "", to + root.slice(from.length), record.paths.length);
 					continue;
 				}
 				for (const [index, path] of [...record.paths].entries()) {
@@ -246,10 +260,12 @@ export class ExternalReviewStore {
 					// can then rebase the whole pass, including any earlier moves.
 					const saved = root && destination.startsWith(root + "/")
 						? record.review.bookFolder + destination.slice(root.length) : destination;
-					await this.append(record.review.batchId, "move", String(index), saved);
-					moved += 1;
+					if (!isScenePath(saved)) continue;
+					await recordMove(record.review.batchId, "move", String(index), saved, 1);
 				}
 			}
+			const [failure] = failures;
+			if (failure) throw failure;
 			return moved;
 		});
 	}
@@ -407,13 +423,22 @@ export class ExternalReviewStore {
 			if (!samePath || !noteId || !(file instanceof TFile) || idKey(getSceneIdForFile(this.app, file)) !== noteId || !hasSceneId(this.app, file, sceneId)) return false;
 		}
 		if (samePath) return true;
+		// A cut file keeps its scene's id but is never the scene: it neither
+		// takes a moved scene's blocks nor competes for them.
+		const target = this.app.vault.getAbstractFileByPath(notePath);
+		if (target instanceof TFile && this.isCutFile(target)) return false;
 		// An unrecorded move is safe only if no other note claims this ID.
 		const claimedElsewhere = this.app.vault.getMarkdownFiles()
-			.some((file) => (!bookFolder || isPathInFolderScope(file.path, bookFolder)) && normalizePath(file.path) !== notePath && idKey(getSceneIdForFile(this.app, file)) === sceneId);
+			.some((file) => (!bookFolder || isPathInFolderScope(file.path, bookFolder)) && normalizePath(file.path) !== notePath
+				&& idKey(getSceneIdForFile(this.app, file)) === sceneId && !this.isCutFile(file));
 		if (claimedElsewhere) return false;
 		// The original note still being there, its id not read yet, makes this a copy.
 		const original = this.app.vault.getAbstractFileByPath(recordedPath);
 		return !(original instanceof TFile) || idKey(getSceneIdForFile(this.app, original)) !== "";
+	}
+
+	private isCutFile(file: TFile): boolean {
+		return isCutArchivePath(file.path, this.cutFolder()) || isCutClassFile(this.app, file);
 	}
 
 	private async append(batchId: string, type: ExternalReviewEventType, subject: string, value: string, at = Date.now(), resolveConflict = false): Promise<ExternalReviewEvent> {

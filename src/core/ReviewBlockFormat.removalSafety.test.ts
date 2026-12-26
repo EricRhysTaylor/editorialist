@@ -314,6 +314,17 @@ describe("unfenced stamped blocks are reported, not silently skipped", () => {
 		expect(result.text).toContain("Original: b");
 	});
 
+	// The block lost its closing fence, so a later code sample's fence looks like it.
+	it("counts a block whose missing closer runs into a later fence, and keeps the prose between", () => {
+		const damaged = ["```editorialist-review", ...STAMP, "=== EDIT ===", "Original: hello", "", "Prose that must survive.", "", "```js", "const x = 1;", "```", ""].join("\n");
+		const alone = removeImportedReviewBlocks(damaged, "b1");
+		expect(alone).toMatchObject({ removedCount: 0, skippedUnfencedCount: 1, text: damaged });
+
+		const beside = removeImportedReviewBlocks(`${SIMPLE_BLOCK}\n\nScene.\n\n${damaged}`, "b1");
+		expect(beside).toMatchObject({ removedCount: 1, skippedUnfencedCount: 1 });
+		expect(beside.text).toContain(damaged);
+	});
+
 	it("reports zero skipped for an ordinary fenced note", () => {
 		const note = `Prose.\n\n${SIMPLE_BLOCK}\n`;
 		const result = removeImportedReviewBlocks(note, "b1");

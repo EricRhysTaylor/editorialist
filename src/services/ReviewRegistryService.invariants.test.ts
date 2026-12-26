@@ -1405,6 +1405,39 @@ it("retains a batch's unscanned notes when the target narrows", async () => {
 });
 
 
+describe("reviews kept beside the scenes", () => {
+	const id = "batch-moved";
+	function setup() {
+		const engine = makeEngine({ "A.md": [suggestion("r1", "pending", { source: { blockIndex: 0, entryIndex: 0, batchId: id } })] });
+		engine.externalBlocks = (path) => path === "A.md" ? [reviewNote(id)] : [];
+		return makeService({ app: makeApp([{ path: "A.md", text: "Only prose." }]), engine });
+	}
+
+	it("finds the current pass: the guided one, then the scene's own, then the separate one", () => {
+		const { service } = setup();
+		expect(service.resolveCurrentBatchId("guided", "Only prose.", "A.md")).toBe("guided");
+		expect(service.resolveCurrentBatchId(null, reviewNote("own"), "A.md")).toBe("own");
+		expect(service.resolveCurrentBatchId(null, "Only prose.", "A.md")).toBe(id);
+		expect(service.resolveCurrentBatchId(null, "Only prose.", "B.md")).toBeNull();
+	});
+
+	it("marks a recovered pass as separate, and a start before the files load loses nothing", async () => {
+		const first = setup().service;
+		first.isArchivedReview = () => false;
+		await first.syncSceneInventory();
+		expect(first.getSweepRegistryEntry(id)).toMatchObject({ separateReview: true, status: "in_progress" });
+
+		const saved = JSON.parse(JSON.stringify(first.buildPluginData([]))) as EditorialistPluginData;
+		const { service, persistCalls } = makeService({ app: makeApp([{ path: "A.md", text: "Only prose." }]) });
+		service.isArchivedReview = () => undefined;
+		service.load(saved);
+		await service.syncOperationalMetadata();
+		expect(service.buildPluginData([]).sceneReviewIndex["A.md"]).toMatchObject({ batchIds: [id], pendingCount: 1, status: "in_progress" });
+		expect(service.buildPluginData([]).sweepRegistry[id]).toMatchObject({ separateReview: true, status: "in_progress", importedNotePaths: ["A.md"] });
+		expect(persistCalls()).toBe(0);
+	});
+});
+
 it("keeps path-keyed decisions and progress attached to a renamed plain note", async () => {
 	const { service } = makeService();
 	const item = suggestion("r1", "rejected");

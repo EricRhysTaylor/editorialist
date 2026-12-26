@@ -18,6 +18,8 @@ Each new Word or pasted review gets its own file in `Editorialist/Reviews` in yo
 2. Choose your book and run **Editorialist: Move review batches out of scenes**. Check the book name and the number of scenes before continuing.
 3. Editorialist saves full scene copies under `Editorialist/Review migration backups` in the vault. These private copies may sync. It checks the separate reviews before removing the original blocks. Keep the backups until you have checked your scenes and reviews. Older versions cannot read separate reviews.
 
+The backups contain the complete original notes, including private comments. They stay until you remove them. After checking every affected scene and review on your devices and keeping a separate vault backup, you can remove the corresponding copies from **Review migration backups**. Keep **Reviews** itself. It holds your working feedback.
+
 If a scene or block cannot be identified safely, leave the original in place. Check sync and the scene named in the notice. Run the command again after resolving the issue. An interrupted move can use the copies already saved. The command skips completed moves. A manually pasted, unregistered block stays in its note.
 
 ## Bringing notes back
@@ -80,7 +82,7 @@ Why: ...
 
 **Fences are optional.** Most chat UIs strip the outer triple-backtick fence when you copy a reply. The importer accepts both fenced and unfenced output — what matters is the metadata header and the `=== SECTION ===` markers. Decorative divider lines some LLMs emit between sections (`⸻`, `---`, `***`, `═══`) are skipped harmlessly.
 
-When imported, Editorialist groups the pass by target scene and appends one review block to the bottom of each targeted scene note. The block stores the suggestions and memo text for that scene; it does not apply changes to the manuscript.
+When imported, Editorialist groups the pass by target scene and saves the review blocks together in a separate file. The block stores the suggestions and memo text for that scene; it does not apply changes to the manuscript.
 
 ### Metadata header
 
@@ -127,7 +129,7 @@ When you review that suggestion, the referenced paragraphs appear in the **Acros
 
 ### Memo-only passes
 
-A pass does not need any line edits. An editorial letter, a developmental read, or an agent's notes often arrive as commentary alone, and the natural conversion is one `MEMO` per scene discussed plus unscoped `MEMO`s for the manuscript as a whole. Each scoped memo is appended to its own scene as a review block; unscoped memos go to every scene in the pass. When a pass has no edits and no `SceneId`s or `Note`s at all, the memos attach to the scene you have open. A memo whose `SceneId` or `Note` matches nothing is not imported. The launcher says so before you import — a warning under the paste box, and a line in the destination preview naming the memo — rather than dropping it quietly. A clipboard import that would leave a memo behind opens the destination preview instead of importing straight away; **Import placed entries** there brings in everything that has a home.
+A pass does not need any line edits. An editorial letter, a developmental read, or an agent's notes often arrive as commentary alone, and the natural conversion is one `MEMO` per scene discussed plus unscoped `MEMO`s for the manuscript as a whole. Each scoped memo belongs to one scene in the review file. Unscoped memos go to every scene in the pass. When a pass has no edits and no `SceneId`s or `Note`s at all, the memos attach to the scene you have open. A memo whose `SceneId` or `Note` matches nothing is not imported. The launcher says so before you import — a warning under the paste box, and a line in the destination preview naming the memo — rather than dropping it quietly. A clipboard import that would leave a memo behind opens the destination preview instead of importing straight away; **Import placed entries** there brings in everything that has a home.
 
 ### Author queries
 
@@ -299,7 +301,7 @@ When your editor's changes came in from their Word file, Editorialist keeps a co
 
 The first time, add your name under **Name on your comments**, in the bar beside the buttons. Word shows it on each of your comments. **Save as a letter** still makes the separate response described above, if your editor prefers that.
 
-Write the response before you clean the review blocks out of your scenes. It is built from those blocks, so once they are cleaned it can no longer be made. Passes from an AI get no response.
+For earlier imports still inside scenes, write the response before you clean the review blocks out of your scenes. It is built from those blocks, so once they are cleaned it can no longer be made. Passes from an AI get no response.
 
 ## After import: deliveries and planning
 

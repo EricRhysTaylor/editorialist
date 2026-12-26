@@ -6,7 +6,7 @@ import { saveOpenEditors } from "./SaveOpenEditors";
 import { normalizeEditorialDeliveries, updateDelivery, type EditorialDelivery } from "../core/EditorialDeliveries";
 import { normalizeRevisionPlans, emptyRevisionPlan, type RevisionPlan, type RevisionPlanStore } from "../core/planning/RevisionPlan";
 import { TFile, TFolder, type App } from "obsidian";
-import { extractReviewBlocks, findImportedReviewBlocks } from "../core/ReviewBlockFormat";
+import { extractReviewBlocks, findImportedReviewBlocks, findSceneReviewBlocks } from "../core/ReviewBlockFormat";
 import type { ReviewEngine } from "../core/ReviewEngine";
 import { getSuggestionSignatureParts } from "../core/OperationSupport";
 import {
@@ -183,6 +183,7 @@ export class ReviewRegistryService {
 		});
 		this.inventoryBuilder = new SceneInventoryBuilder({
 			externalBlocks: path => this.reviewEngine.externalBlocks?.(path) ?? [],
+			isUnavailablePass: id => isExternalReviewPass(id, this.sweepRegistry[id]) && this.isArchivedReview?.(id) === undefined,
 			getMarkdownFiles: () => this.getScopedMarkdownFiles(),
 			resolveNoteText: async (file) =>
 				this.openNoteTextResolver(file.path) ?? (await this.app.vault.cachedRead(file)),
@@ -1080,7 +1081,7 @@ export class ReviewRegistryService {
 				(path) => [
 					...new Set([...this.getNoteIdentityKeys(path), ...this.getHistoricalNoteIdentityKeys(path)]),
 				],
-				{ sessionId: this.resolveCurrentBatchId(null, noteText) ?? undefined },
+				{ sessionId: this.resolveCurrentBatchId(null, noteText, notePath) ?? undefined },
 			);
 			const restampedDecisions = this.decisionIndex.restampSessionBatchAttribution(
 				this.reviewDecisionIndex,
@@ -1608,12 +1609,12 @@ export class ReviewRegistryService {
 		return removedCount;
 	}
 
-	resolveCurrentBatchId(guidedSweepBatchId: string | null, noteText: string): string | null {
+	resolveCurrentBatchId(guidedSweepBatchId: string | null, noteText: string, notePath: string): string | null {
 		if (guidedSweepBatchId) {
 			return guidedSweepBatchId;
 		}
 
-		return findImportedReviewBlocks(noteText)[0]?.batchId ?? null;
+		return findSceneReviewBlocks(noteText, this.reviewEngine.externalBlocks?.(notePath) ?? [])[0]?.batchId ?? null;
 	}
 
 	private getSceneReviewStatusRank(status: SceneReviewRecord["status"]): number {

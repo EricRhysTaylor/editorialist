@@ -12,6 +12,7 @@ function makeHost(followed = true) {
 	};
 	const host = {
 		associations: associations as unknown as ManuscriptReassociationService,
+		moveReviews: vi.fn(async () => {}),
 		clearReviewState: vi.fn(),
 		syncOperationalMetadata: vi.fn(async () => {}),
 		resyncSessionForActiveNote: vi.fn(),
@@ -37,9 +38,10 @@ describe("reconnecting a manuscript", () => {
 
 	it("applies a reviewed reconnect, then refreshes the views", async () => {
 		const { host, associations } = makeHost();
-		const preview = {} as ReassociationPreview;
+		const preview = { change: { oldFolder: "Old", newFolder: "New", oldName: "Book", newName: "Book" } } as ReassociationPreview;
 		await new ManuscriptReconnectionOrchestrator(host).apply(preview);
 		expect(associations.apply).toHaveBeenCalledWith(preview);
+		expect(host.moveReviews).toHaveBeenCalledWith("Old", "New");
 		expect(associations.apply.mock.invocationCallOrder[0]).toBeLessThan(host.clearReviewState.mock.invocationCallOrder[0]!);
 		expect(host.refreshPlanViews).toHaveBeenCalledOnce();
 	});

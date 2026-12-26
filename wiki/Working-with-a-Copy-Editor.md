@@ -92,7 +92,7 @@ After saving, choose **Open file** to read it over in Word, or **Show in Finder*
 
 Saving the response also completes the **Write your response to** task in your [revision plan](Revision-Plan).
 
-Write the response before you clean the review blocks out of your scenes. It is built from those blocks, so the completion card offers **Write your response to** first and **Clean review blocks** after it.
+For earlier imports still inside scenes, write the response before you clean the review blocks out of your scenes. It is built from those blocks, so the completion card offers **Write your response to** first and **Clean review blocks** after it.
 
 ## See also
 

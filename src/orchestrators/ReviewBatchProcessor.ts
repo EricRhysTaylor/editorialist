@@ -664,14 +664,18 @@ export class ReviewBatchProcessor {
 			if (notify) new Notice(`Cleanup stopped because the manuscript target changed. ${removedCount} review block${removedCount === 1 ? " was" : "s were"} removed before it changed; remaining blocks were retained.`);
 			return { removedCount, skippedUnfencedCount, skipped: true };
 		}
-		await this.host.updateSweepRegistry(
-			batchId,
-			{
-				status: "cleaned",
-				cleanedAt: Date.now(),
-			},
-			{ persist: false },
-		);
+		// With a block left in place, the scan below decides from the scenes
+		// whether this pass is gone. Never call it cleaned up front.
+		if (skippedUnfencedCount === 0) {
+			await this.host.updateSweepRegistry(
+				batchId,
+				{
+					status: "cleaned",
+					cleanedAt: Date.now(),
+				},
+				{ persist: false },
+			);
+		}
 		if (this.host.getGuidedSweep()?.batchId === batchId) {
 			this.host.setGuidedSweep(null);
 		}

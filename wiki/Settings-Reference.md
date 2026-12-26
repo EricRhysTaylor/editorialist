@@ -189,7 +189,7 @@ That count reaches every cleanup route, including **Clean all scenes**, so a cle
 
 **About saved decisions.** As in 3.8.1, plugin data can include a suggestion’s full original and proposed wording and the reviewer’s explanation. To recognize an accepted edit after a restart, Editorialist can also save up to 480 characters of changed and surrounding text per recovery record. This limit applies only to that extra excerpt. Saved Editorialist backups in your vault also contain decision data. Treat both as manuscript material when sharing or syncing.
 
-- Importing feedback appends review blocks to scene notes; accepting suggestions is what changes manuscript prose.
+- Importing feedback creates a separate review file. Accepting suggestions changes your prose.
 - Cleaning review blocks removes imported blocks from notes but keeps accepted edits and saved history.
 - Resetting saved history clears Editorialist's saved decisions and pass tracking, not review blocks still written into notes.
 

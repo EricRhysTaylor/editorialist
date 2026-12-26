@@ -68,7 +68,7 @@ export function isSafeBatchId(value: unknown): value is string {
 	return typeof value === "string" && BATCH_ID.test(value) && !RESERVED_NAME.test(value);
 }
 
-function isVaultPath(value: unknown): value is string {
+export function isVaultPath(value: unknown): value is string {
 	return typeof value === "string"
 		&& !value.includes("\\")
 		&& !/^[A-Za-z]:/.test(value)

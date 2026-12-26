@@ -10,8 +10,8 @@
 // the same effective-status tally as the combined scene inventory.
 
 import type { TFile } from "obsidian";
-import { findImportedReviewBlocks, reviewsOutsideNote } from "../../core/ReviewBlockFormat";
-import { getSweepStatus, tallySuggestionStatuses } from "../../core/review/SweepCompletion";
+import { findSceneReviewBlocks } from "../../core/ReviewBlockFormat";
+import { getSceneBatchTally, getSweepStatus, tallySuggestionStatuses, type ReviewStatusTally } from "../../core/review/SweepCompletion";
 import type { ReviewSession, ReviewSuggestion } from "../../models/ReviewSuggestion";
 import type {
 	PersistedReviewDecisionRecord,
@@ -20,6 +20,8 @@ import type {
 
 export interface SceneInventoryBuilderDeps {
 	externalBlocks?(path: string): string[];
+	/** A separate review whose files are not loaded, so its absence from a scene says nothing. */
+	isUnavailablePass?(batchId: string): boolean;
 	getMarkdownFiles(): TFile[];
 	resolveNoteText(file: TFile): Promise<string>;
 	buildEngineSession(notePath: string, noteText: string): ReviewSession;
@@ -92,6 +94,47 @@ export class SceneInventoryBuilder {
 		};
 	}
 
+	// Before the review files load, or when they can't be read, a scene looks as
+	// if its separate passes were gone. Their last known counts stay on the
+	// scene's record until the files can be read. `record` is what this scan
+	// found, null when it found no blocks; the result is null when nothing is kept.
+	private keepUnavailablePasses(record: SceneReviewRecord | null, notePath: string): SceneReviewRecord | null {
+		const existing = this.deps.getSceneReviewIndex()[notePath];
+		const kept = existing?.batchIds.filter((id) => !record?.batchIds.includes(id) && this.deps.isUnavailablePass?.(id)) ?? [];
+		if (!existing || kept.length === 0) return record;
+		if (!record && kept.length === existing.batchIds.length) return existing;
+
+		const byBatch: Record<string, ReviewStatusTally> = { ...record?.batchTallies?.byBatch };
+		const counts = {
+			pendingCount: record?.pendingCount ?? 0,
+			unresolvedCount: record?.unresolvedCount ?? 0,
+			deferredCount: record?.deferredCount ?? 0,
+			acceptedCount: record?.acceptedCount ?? 0,
+			rejectedCount: record?.rejectedCount ?? 0,
+			rewrittenCount: record?.rewrittenCount ?? 0,
+		};
+		for (const id of kept) {
+			const tally = getSceneBatchTally(existing, id);
+			if (!tally) continue;
+			byBatch[id] = tally;
+			counts.pendingCount += tally.pending;
+			counts.unresolvedCount += tally.unresolved;
+			counts.deferredCount += tally.deferred;
+			counts.acceptedCount += tally.accepted;
+			counts.rejectedCount += tally.rejected;
+			counts.rewrittenCount += tally.rewritten;
+		}
+		const batchIds = [...(record?.batchIds ?? []), ...kept];
+		return {
+			...(record ?? existing),
+			batchIds,
+			batchCount: batchIds.length,
+			batchTallies: { version: 1, byBatch },
+			...counts,
+			status: getSweepStatus(counts),
+		};
+	}
+
 	// Full vault rebuild. Returns the computed index + batch presence + the
 	// single `now` the caller must thread into SweepRegistryManager so the
 	// retire-stale records and the sweep build agree on the same clock.
@@ -119,8 +162,10 @@ export class SceneInventoryBuilder {
 		for (const file of [...scoped, ...outside]) {
 			scannedPaths.add(file.path);
 			const noteText = await this.deps.resolveNoteText(file);
-			const importedBlocks = [noteText, ...reviewsOutsideNote(noteText, this.deps.externalBlocks?.(file.path) ?? [])].flatMap(text => findImportedReviewBlocks(text));
+			const importedBlocks = findSceneReviewBlocks(noteText, this.deps.externalBlocks?.(file.path) ?? []);
 			if (importedBlocks.length === 0) {
+				const kept = this.keepUnavailablePasses(null, file.path);
+				if (kept) nextIndex[file.path] = kept;
 				continue;
 			}
 
@@ -139,7 +184,7 @@ export class SceneInventoryBuilder {
 			const record = this.composeRecord(file, file.path, session.suggestions, batchIds);
 			// The book hint describes the current target, so a note outside it keeps its own.
 			if (!scopedPaths.has(file.path)) record.bookLabel = this.deps.getSceneReviewIndex()[file.path]?.bookLabel;
-			nextIndex[file.path] = record;
+			nextIndex[file.path] = this.keepUnavailablePasses(record, file.path) ?? record;
 		}
 
 		for (const existing of Object.values(this.deps.getSceneReviewIndex())) {
@@ -205,7 +250,7 @@ export class SceneInventoryBuilder {
 		session: ReviewSession,
 	): Promise<SceneReviewRecord | null> {
 		const noteText = await this.deps.resolveNoteText(file);
-		const importedBlocks = [noteText, ...reviewsOutsideNote(noteText, this.deps.externalBlocks?.(file.path) ?? [])].flatMap(text => findImportedReviewBlocks(text));
+		const importedBlocks = findSceneReviewBlocks(noteText, this.deps.externalBlocks?.(file.path) ?? []);
 		if (importedBlocks.length === 0) {
 			return null;
 		}
@@ -213,6 +258,6 @@ export class SceneInventoryBuilder {
 		const batchIds = [
 			...new Set(importedBlocks.map((block) => block.batchId).filter((value): value is string => Boolean(value))),
 		];
-		return this.composeRecord(file, session.notePath, session.suggestions, batchIds);
+		return this.keepUnavailablePasses(this.composeRecord(file, session.notePath, session.suggestions, batchIds), file.path);
 	}
 }

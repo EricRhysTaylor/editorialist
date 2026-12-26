@@ -1,4 +1,4 @@
-import { reviewsOutsideNote } from "./ReviewBlockFormat";
+import { noteContainsReviewBlock, reviewsOutsideNote } from "./ReviewBlockFormat";
 import type { ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
 import { findAppliedChange, sameStart, type AppliedChange } from "./AppliedChange";
 import { getLegacyContributorSignatureKind } from "./ContributorIdentity";
@@ -21,6 +21,11 @@ export class ReviewEngine {
 		private readonly parser: SuggestionParser,
 		private readonly matchEngine: MatchEngine,
 	) {}
+
+	/** Whether a scene has feedback to review, inside the note or kept beside it. */
+	hasReviewBlock(notePath: string, noteText: string): boolean {
+		return noteContainsReviewBlock(noteText) || reviewsOutsideNote(noteText, this.externalBlocks?.(notePath) ?? []).length > 0;
+	}
 
 	buildSession(notePath: string, noteText: string, previousSession?: ReviewSession | null): ReviewSession {
 		const parsedDocument = this.parser.parse(noteText);

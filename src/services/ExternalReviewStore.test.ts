@@ -20,6 +20,7 @@ function makeVault() {
 	const nodes = new Map<string, TFile | TFolder>();
 	const texts = new Map<string, string>();
 	const ids = new Map<string, string>();
+	const classes = new Map<string, string>();
 	const writes: string[] = [];
 	const unreadable = new Set<string>();
 	const workspace = { layoutReady: true };
@@ -65,13 +66,13 @@ function makeVault() {
 			},
 		},
 		fileManager: { trashFile: async (file: TFile) => { writes.push(file.path); remove(file.path); } },
-		metadataCache: { getFileCache: (file: TFile) => ids.has(file.path) ? { frontmatter: { id: ids.get(file.path) } } : null },
+		metadataCache: { getFileCache: (file: TFile) => ids.has(file.path) ? { frontmatter: { id: ids.get(file.path), Class: classes.get(file.path) } } : null },
 	} as unknown as App;
 	const scene = (path: string, id?: string): void => {
 		put(path, "Manuscript prose.");
 		if (id) ids.set(path, id);
 	};
-	return { app, texts, ids, writes, unreadable, workspace, put, remove, scene };
+	return { app, texts, ids, classes, writes, unreadable, workspace, put, remove, scene };
 }
 
 const block = (batchId: string, note = "Tighten this."): string =>
@@ -209,6 +210,52 @@ describe("ExternalReviewStore scene matching", () => {
 		expect(store.blocksFor("Book/Copy.md", "scn-1")).toEqual([]);
 		vault.ids.delete(SCENE);
 		expect(store.blocksFor("Book/Copy.md", "scn-1")).toEqual([]);
+	});
+
+	it.each([
+		["in the default Cut folder", "Book/Cut/One.md", undefined],
+		["in the chosen cut folder", "Book/Trimmed/One.md", undefined],
+		["marked Class: Cut elsewhere", "Book/One (cut).md", "Cut"],
+	])("follows a moved scene past its cut file %s, and never gives the cut file the blocks", async (_name, cut, cutClass) => {
+		const { vault } = await setup();
+		const store = new ExternalReviewStore(vault.app, () => "Book/Trimmed");
+		await store.create(input());
+		vault.scene(cut, "scn-1");
+		if (cutClass) vault.classes.set(cut, cutClass);
+		vault.remove(SCENE);
+		expect(store.blocksFor(cut, "scn-1")).toEqual([]);
+		vault.scene("Book/Renamed.md", "scn-1");
+		expect(store.blocksFor("Book/Renamed.md", "scn-1")).toHaveLength(1);
+		expect(store.blocksFor(cut, "scn-1")).toEqual([]);
+	});
+
+	it.each([
+		["a hidden folder", ".trash/Book"],
+		["the Reviews folder", `${ROOT}/Book`],
+	])("records nothing when a folder moves into %s", async (_name, to) => {
+		const { vault, store } = await setup();
+		await store.create(withoutId());
+		await store.create({ ...withoutId("batch-vault"), bookFolder: "" });
+		const writes = vault.writes.length;
+		expect(await store.recordRename("Book", to, true)).toBe(0);
+		expect(vault.writes).toHaveLength(writes);
+		expect(store.blocksFor(SCENE)).toHaveLength(2);
+	});
+
+	it("moves the other passes when one pass has a conflict, then reports it", async () => {
+		const { vault, store } = await setup();
+		const inBook = (batchId: string, book: string, importedAt: number): ExternalReviewInput => ({
+			batchId, importedAt, bookFolder: `Lib/${book}`, scenes: [{ path: `Lib/${book}/One.md`, block: block(batchId) }],
+		});
+		await store.create(inBook("batch-a", "A", 10));
+		await store.create(inBook("batch-b", "B", 20));
+		const other = await reload(vault.app);
+		await store.recordRename("Lib/A", "Lib/X", true);
+		await other.recordRename("Lib/A", "Lib/Y", true);
+		const next = await reload(vault.app);
+		await expect(next.recordRename("Lib", "Library", true)).rejects.toMatchObject({ code: "conflict" });
+		expect(next.list().find((pass) => pass.batchId === "batch-b")?.bookFolder).toBe("Library/B");
+		expect((await reload(vault.app)).blocksFor("Library/B/One.md")).toHaveLength(1);
 	});
 
 	it("does not attach blocks to a different scene now at the old path", async () => {
