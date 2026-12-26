@@ -1,14 +1,16 @@
 Editorialist™ — Copyright © 2025-2026 Eric Rhys Taylor.
 
-This software is released under the Editorialist Source-Available Non-Commercial License.
+This software is released under the Editorialist Source-Available License.
 
 PERMITTED USES:
 - You may view, install, and use this plugin for personal, educational, or professional creative work.
-- You may use the plugin in the production of commercial works (manuscripts, scripts, articles, etc.) — those works are fully yours.
+- You own your creative work and may publish, license, and sell it.
+- You may fork the public repository on GitHub and submit changes by pull request.
+  See LICENSE and CONTRIBUTING.md for details.
 
-PROHIBITED USES:
-- Commercial use of the Software itself, redistribution, or creation of competing
-  software is prohibited without written permission from Eric Rhys Taylor.
+USES REQUIRING WRITTEN PERMISSION:
+- Redistributing the plugin or publishing a separate edition
+- Selling the plugin, using it to build a competing product, or providing it as a hosted service
 
 TRADEMARK:
 "Editorialist" is a trademark of Eric Rhys Taylor. You may not use the
@@ -16,7 +18,7 @@ Editorialist name or logo to brand forks, distributions, or related software
 without written permission. Descriptive references are permitted (e.g.,
 "a fork of the Editorialist™ project").
 
-For permissions beyond personal, educational, or professional creative use,
+For permissions beyond those granted in the license,
 please contact Eric Rhys Taylor.
 
 See the LICENSE file for full terms and conditions.
