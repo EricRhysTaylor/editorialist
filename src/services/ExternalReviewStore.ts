@@ -212,6 +212,9 @@ export class ExternalReviewStore {
 		const roots = currentEvents(record.events, "folder", "").map(event => event.value);
 		const originalRoot = record.review.bookFolder;
 		if (!roots.length) roots.push(originalRoot);
+		// Even a pass whose last scene moved away belongs to its original
+		// book ledger. Keep archive and restore reachable from that book.
+		if (roots.includes(scope.sourceFolder ?? "") && isWholeBook(scope)) return true;
 		const eligible = (path: string) => isPathInManuscriptScope(path, scope);
 		return record.paths.some((path, index) => {
 			if (path !== null) return eligible(path);
@@ -226,8 +229,18 @@ export class ExternalReviewStore {
 	 * archive needs the complete pass and its own edit ledger. */
 	canArchiveInScope(id: string, scope: Pick<ActiveBookScopeInfo, "sourceFolder" | "target" | "unavailableReason">): boolean {
 		const record = this.records.get(id);
-		return !!record && this.status(id) === "ready" && record.bookFolder === (scope.sourceFolder ?? "")
-			&& record.paths.every(path => path !== null && isPathInManuscriptScope(path, scope));
+		if (!record || record.archived || scope.unavailableReason || scope.target?.kind === "none" || scope.target?.kind === "note") return false;
+		const root = scope.sourceFolder ?? "";
+		if (record.paths.includes(null)) {
+			// The whole pass is held, so no decisions can be harvested. Allow
+			// an explicit archive from either whole book without picking a move.
+			const folders = currentEvents(record.events, "folder", "");
+			return isWholeBook(scope) && (folders.length ? folders.some(event => event.value === root) : record.bookFolder === root);
+		}
+		// blocksFor never projects scenes moved out of this book. Require
+		// complete coverage only for the paths still served by this ledger.
+		return record.bookFolder === root && record.paths.every(path => path !== null &&
+			((!!root && !isPathInFolderScope(path, root)) || isPathInManuscriptScope(path, scope)));
 	}
 
 	private projectPath(path: string, originalRoot: string, root: string): string {
@@ -588,4 +601,11 @@ export class ExternalReviewStore {
 	private sorted(): StoredReview[] {
 		return [...this.records.values()].sort((a, b) => a.review.importedAt - b.review.importedAt || (a.review.batchId < b.review.batchId ? -1 : 1));
 	}
+}
+
+
+function isWholeBook(scope: Pick<ActiveBookScopeInfo, "sourceFolder" | "target" | "unavailableReason">): boolean {
+	const { target } = scope;
+	return !scope.unavailableReason && (!target || (!target.excludedFolders.length &&
+		(target.kind === "vault" || (target.kind === "folder" && target.includeSubfolders))));
 }

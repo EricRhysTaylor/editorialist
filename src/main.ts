@@ -722,13 +722,13 @@ export default class EditorialistPlugin extends Plugin {
 							}
 							if (!pass.archived && !packages.canArchiveInScope(pass.batchId, scope)) {
 								const book = pass.bookFolder || "Entire vault";
-								new Notice("Archive affects the whole review. Select " + book + " with all its reviewed scenes and resolve any conflicting moves first.");
+								new Notice("Archive affects the whole review. Select " + book + " or the current book folder with all its scenes included.");
 								return false;
 							}
 							return true;
 						};
 						if (!await confirmPass()) return;
-						if (!pass.archived) {
+						if (!pass.archived && packages.status(pass.batchId) !== "conflict") {
 							await this.recordEditDecisions();
 							if (!await confirmPass()) return;
 						}
