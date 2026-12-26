@@ -310,6 +310,12 @@ it("retires a separate review only after an explicit archive event", () => {
 	});
 	const scan = () => manager.buildFromSceneInventory(saved, new Map(), {}, 999)[batchId];
 	expect(scan()).toEqual(saved[batchId]);
+	expect(makeManager().getEntries(saved)).toEqual([]);
+	expect(manager.getEntries(saved)).toHaveLength(1);
+	const partial = manager.buildFromSceneInventory({
+		[batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"], importedNotePaths: ["s1.md", "s2.md"] }),
+	}, new Map([[batchId, new Set(["s2.md"])]]), { "s2.md": sceneRecord({ notePath: "s2.md", batchIds: [batchId] }) }, 999);
+	expect(partial[batchId]).toMatchObject({ status: "in_progress", importedNotePaths: ["s2.md"] });
 	archived = true;
 	expect(scan()).toMatchObject({ status: "cleaned", importedNotePaths: [], sceneOrder: ["s1.md"] });
 });

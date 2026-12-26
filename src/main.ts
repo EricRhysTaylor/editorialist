@@ -48,7 +48,7 @@ import {
 	isSuggestionOpen as isSuggestionOpenShared,
 } from "./core/OperationSupport";
 import { isTerminalStatus } from "./core/status/ReviewStatusModel";
-import { countPassScenes, isBatchReadyToClean, isSweepComplete as isSweepCompleteShared,
+import { countPassScenes, isBatchFinished, isBatchReadyToClean, isSweepComplete as isSweepCompleteShared,
 	buildCompletedSweepNextSteps,
 } from "./core/review/SweepCompletion";
 import {
@@ -2846,6 +2846,7 @@ export default class EditorialistPlugin extends Plugin {
 		// rules, so it stays testable and cannot drift from isBatchReadyToClean.
 		const nextSteps: CompletedSweepPanelState["nextSteps"] = batchFinished
 			? buildCompletedSweepNextSteps({
+				separateReview: isExternalReviewPass(entry?.batchId),
 				isCleaned,
 				hasImportedNotes: (entry?.importedNotePaths.length ?? 0) > 0,
 				respondTo: this.getBatchResponder(completedSweep.batchId)?.displayName,
@@ -2896,7 +2897,7 @@ export default class EditorialistPlugin extends Plugin {
 		const entry = this.getSweepRegistryEntry(completedSweep.batchId);
 		const unitLabel = this.getSweepUnitLabel(completedSweep.notePaths.length, completedSweep.notePaths[0]);
 		const isCleaned = entry?.status === "cleaned";
-		const batchFinished = !entry || isCleaned || isBatchReadyToClean(entry, this.getBatchDecisionStats(entry.batchId));
+		const batchFinished = !entry || isCleaned || isBatchFinished(entry, this.getBatchDecisionStats(entry.batchId));
 		const pending = this.getReviewStateOverview()?.pending ?? [];
 		const otherPendingNotePaths = pending
 			.map((item) => item.notePath)

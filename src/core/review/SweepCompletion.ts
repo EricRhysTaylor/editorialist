@@ -107,7 +107,14 @@ export function isBatchReadyToClean(
 	entry: { batchId?: string; status: string; totalSuggestions: number },
 	stats: { accepted: number; rejected: number; rewritten: number; deferred: number },
 ): boolean {
-	if (isExternalReviewPass(entry.batchId) || entry.status !== "completed") {
+	return !isExternalReviewPass(entry.batchId) && isBatchFinished(entry, stats);
+}
+
+export function isBatchFinished(
+	entry: { batchId?: string; status: string; totalSuggestions: number },
+	stats: { accepted: number; rejected: number; rewritten: number; deferred: number },
+): boolean {
+	if (entry.status !== "completed") {
 		return false;
 	}
 	if (entry.totalSuggestions <= 0 || stats.deferred > 0) {
@@ -190,6 +197,7 @@ export interface CompletedSweepNextStep {
 // cleaned: the response is built from the review blocks, so writing it leads
 // and cleaning follows it.
 export function buildCompletedSweepNextSteps(input: {
+	separateReview?: boolean;
 	isCleaned: boolean;
 	hasImportedNotes: boolean;
 	// The person to send a response to, when the pass came from one.
@@ -205,7 +213,7 @@ export function buildCompletedSweepNextSteps(input: {
 	if (input.respondTo && input.hasImportedNotes) {
 		steps.push({ action: "respond", label: `Write your response to ${input.respondTo}` });
 	}
-	if (input.hasImportedNotes) {
+	if (input.hasImportedNotes && !input.separateReview) {
 		steps.push({ action: "clean", label: "Clean review blocks" });
 	}
 	steps.push({ action: "start", label: "Review changes" });

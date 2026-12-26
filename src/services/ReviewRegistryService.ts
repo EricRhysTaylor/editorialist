@@ -172,7 +172,7 @@ export class ReviewRegistryService {
 		};
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
-			isArchivedReview: id => !!this.isArchivedReview?.(id),
+			isArchivedReview: id => this.isArchivedReview?.(id),
 			getSceneIdForNotePath: path => this.getSceneIdForNotePath(path),
 			getSceneReviewIndex: () => this.sceneReviewIndex,
 			getActiveBookScope: () => this.activeBookScope,

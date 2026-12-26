@@ -5,7 +5,8 @@ import { ReviewEngine } from "../core/ReviewEngine";
 import { MatchEngine } from "../core/MatchEngine";
 import { SuggestionParser } from "../core/SuggestionParser";
 import { ContributorDirectory } from "../state/ContributorDirectory";
-import { isBatchReadyToClean } from "../core/review/SweepCompletion";
+import { getEndableRoundBatches } from "../orchestrators/EndReviewRound";
+import { buildCompletedSweepNextSteps, isBatchFinished, isBatchReadyToClean } from "../core/review/SweepCompletion";
 import { TFile, TFolder, type App } from "obsidian";
 import { describe, expect, it } from "vitest";
 import { createReviewBlock } from "../core/ReviewBlockFormat";
@@ -336,6 +337,12 @@ it("imports a pass without appending to scenes or exposing package offsets in th
 	expect(session.suggestions[0]?.source.batchId).toBe(batch.batchId);
 	expect(isBatchReadyToClean({ batchId: batch.batchId, status: "completed", totalSuggestions: 1 },
 		{ accepted: 1, rejected: 0, rewritten: 0, deferred: 0 })).toBe(false);
+	expect(isBatchFinished({ batchId: batch.batchId, status: "completed", totalSuggestions: 1 },
+		{ accepted: 1, rejected: 0, rewritten: 0, deferred: 0 })).toBe(true);
+	expect(buildCompletedSweepNextSteps({ separateReview: true, isCleaned: false, hasImportedNotes: true, respondTo: "Morgan" })
+		.map(step => step.action)).toEqual(["respond", "start", "import"]);
+	expect(getEndableRoundBatches([{ batchId: batch.batchId, contentHash: "x", importedAt: 1, updatedAt: 1,
+		importedNotePaths: [SCENE], sceneOrder: [SCENE], status: "completed", totalSuggestions: 1 }], "Book", batch.batchId)).toEqual([]);
 	await reopened.setArchived(batch.batchId, true);
 	expect(review.buildSession(SCENE, before).hasReviewBlock).toBe(false);
 	expect(await app.vault.read(file)).toBe(before);
