@@ -294,3 +294,9 @@ describe("batch accounting compatibility", () => {
 		expect(result.b1).toMatchObject({ totalSuggestions: 3, importedNotePaths: ["s1.md"], sceneOrder: ["s1.md", "s2.md"] });
 	});
 });
+
+it("moves a Word comment link even when its note is no longer in the sweep order", () => {
+	const reg = { b1: entry({ wordMemoLinks: [{ path: "old.md", ids: ["7"], fingerprints: ["1:55"] }] }) };
+	expect(makeManager().renameNotePath(reg, "old.md", "new.md")).toBe(true);
+	expect(reg.b1.wordMemoLinks?.[0]).toEqual({ path: "new.md", ids: ["7"], fingerprints: ["1:55"] });
+});

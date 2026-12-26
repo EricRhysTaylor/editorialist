@@ -183,7 +183,11 @@ it("replies to only the selected comment after importing identical comments and 
 	expect(batch.contentHash).toBe(older.contentHash);
 	const originals = await Promise.all(notes.map(n => app.vault.read(app.vault.getAbstractFileByPath(n.path)!)));
 	const imported = await engine.importBatch(batch);
-	const links = readMemoLinks(JSON.parse(JSON.stringify(wordMemoLinks(imported))));
+	// Both groups claim the first scene, but the second was redirected.
+	const redirected = imported.map(group => ({ ...group, sceneId: notes[0]!.frontmatter.id }));
+	const links = readMemoLinks(JSON.parse(JSON.stringify(wordMemoLinks(redirected,
+		path => notes.find(note => note.path === path)?.frontmatter.id))));
+	expect(links?.map(link => link.sceneId)).toEqual(notes.map(note => note.frontmatter.id));
 	const scenes = await Promise.all(notes.map(async (n, index) => {
 		const persisted = await app.vault.read(app.vault.getAbstractFileByPath(n.path)!);
 		expect(removeImportedReviewBlocks(persisted, batch.batchId).text).toBe(originals[index]);
@@ -202,6 +206,19 @@ it("replies to only the selected comment after importing identical comments and 
 	expect(answers.expected).toBe(1);
 	expect(result.placed).toBe(1);
 	expect([...saved.comments.values()].filter(c => c.parentId).map(c => [c.parentId, c.text])).toEqual([["0", "Only for the first scene."]]);
+
+	const first = scenes[0]!;
+	const base = first.memos[0]!;
+	const commentsIn = (texts: string[], original: boolean) => texts.map((body, index) =>
+		({ ...base, body, source: { ...base.source, wordCommentId: original ? String(index) : undefined } }));
+	const linksFor = (texts: string[]) => wordMemoLinks([{ ...imported[0]!, filePath: first.notePath, memos: commentsIn(texts, true) }]);
+	const rematch = (before: string[], after: string[]) => linkWordMemos(commentsIn(after, false), first.notePath, undefined, () => linksFor(before));
+	const remaining = rematch(["A", "B", "C"], ["C", "A"]);
+	expect(remaining.map(m => m.source.wordCommentId)).toEqual(["2", "0"]);
+	expect(rematch(["A", "A", "B"], ["A", "B"]).map(m => m.source.wordCommentId)).toEqual([undefined, "2"]);
+	const partial = wordAnswers({ batchId: batch.batchId, scenes: [{ ...first, memos: remaining }],
+		replies: { [keys[0]!]: "A", [keys[1]!]: "B" } });
+	expect(partial).toMatchObject({ unlinked: 1, expected: 2 });
 
 	const legacy = scenes.map(scene => ({
 		...scene, memos: scene.memos.map(m => ({ ...m, source: { ...m.source, wordCommentId: undefined } })),

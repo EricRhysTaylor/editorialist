@@ -1103,10 +1103,6 @@ export class ImportEngine {
 				continue;
 			}
 			lines.push("=== MEMO ===");
-			if (batchId.startsWith("external-") && memo.source.wordCommentId && memo.body && !memo.strengths && !memo.issues) {
-				lines.push(`WordCommentId: ${memo.source.wordCommentId}`, `Body: ${memo.body}`);
-				continue;
-			}
 			if (memo.strengths) {
 				lines.push(`Strengths: ${memo.strengths}`);
 			}

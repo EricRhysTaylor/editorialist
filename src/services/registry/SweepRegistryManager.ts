@@ -27,6 +27,7 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
 export interface SweepRegistryManagerDeps {
 	getSceneReviewIndex: () => Record<string, SceneReviewRecord>;
 	getActiveBookScope: () => ActiveBookScopeInfo;
+	getSceneIdForNotePath?: (path: string) => string | undefined;
 	now?: () => number;
 }
 
@@ -150,7 +151,7 @@ export class SweepRegistryManager {
 			activeBookSourceFolder: activeBookScope.sourceFolder ?? undefined,
 			batchId: batch.batchId,
 			contentHash: batch.contentHash,
-			wordMemoLinks: wordMemoLinks(importedGroups),
+			wordMemoLinks: wordMemoLinks(importedGroups, this.deps.getSceneIdForNotePath),
 			importedAt: batch.createdAt,
 			importedNotePaths: importedGroups.map((group) => group.filePath),
 			currentNotePath: currentNotePath ?? importedGroups[0]?.filePath,
@@ -177,6 +178,7 @@ export class SweepRegistryManager {
 		let changed = false;
 		for (const [batchId, entry] of Object.entries(registry)) {
 			const touches =
+				entry.wordMemoLinks?.some(link => link.path === oldPath) ||
 				entry.importedNotePaths.includes(oldPath) ||
 				entry.sceneOrder.includes(oldPath) ||
 				entry.currentNotePath === oldPath ||
@@ -186,6 +188,7 @@ export class SweepRegistryManager {
 			}
 			registry[batchId] = {
 				...entry,
+				wordMemoLinks: entry.wordMemoLinks?.map(link => ({ ...link, path: remap(link.path) })),
 				importedNotePaths: remapList(entry.importedNotePaths),
 				sceneOrder: remapList(entry.sceneOrder),
 				currentNotePath: entry.currentNotePath === undefined ? undefined : remap(entry.currentNotePath),

@@ -1915,6 +1915,10 @@ export default class EditorialistPlugin extends Plugin {
 	async collectEditorResponse(batchId: string): Promise<EditorResponse | null> {
 		const batch = await this.collectBatchScenes(batchId);
 		if (!batch?.reviewer || batch.reviewer.kind !== "human") return null;
+		const replies = this.registry.getEditorReplies();
+		if (wordAnswers({ batchId, scenes: batch.scenes, replies }).unlinked) {
+			new Notice("Some saved replies no longer match a comment. They are still saved, but will be missing from the letter.");
+		}
 		return composeEditorResponse({
 			batchId,
 			reviewer: batch.reviewer.displayName,
@@ -2041,6 +2045,10 @@ export default class EditorialistPlugin extends Plugin {
 			return null;
 		}
 		const answers = wordAnswers({ batchId, scenes: batch.scenes, replies: this.registry.getEditorReplies() });
+		if (answers.unlinked) {
+			new Notice("Some saved replies no longer match a Word comment. Check the original comments before exporting. Your replies are still saved.");
+			return null;
+		}
 		if (answers.expected === 0) {
 			new Notice("Nothing to write yet. Reply to a comment, or reject a change, first.");
 			return null;
