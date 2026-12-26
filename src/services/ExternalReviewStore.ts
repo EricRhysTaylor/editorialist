@@ -105,6 +105,17 @@ export class ExternalReviewStore {
 		return this.problems;
 	}
 
+	/** Identity survives a failed read. Never interpret a damaged pass as embedded. */
+	hasReviewFiles(id: string): boolean {
+		return this.records.has(id) || this.problems.some(issue => issue.batchId === id);
+	}
+
+	knownBatchIds(): string[] {
+		const ids = new Set(this.records.keys());
+		for (const issue of this.problems) if (issue.batchId) ids.add(issue.batchId);
+		return [...ids];
+	}
+
 	/** Rebuilds the cache from the vault. One damaged package never hides the rest. */
 	load(): Promise<void> {
 		return this.run(() => this.loadNow());
@@ -170,7 +181,9 @@ export class ExternalReviewStore {
 		if (this.isCutDestination(notePath)) return [];
 		const blocks: string[] = [];
 		for (const { review, archived, paths, bookFolder } of this.sorted()) {
-			if (archived || (bookFolder && !isPathInFolderScope(notePath, bookFolder))) continue;
+			// A pass is one unit for both inventory and editing. Never expose
+			// a subset under an unavailable pass identity.
+			if (archived || paths.includes(null) || (bookFolder && !isPathInFolderScope(notePath, bookFolder))) continue;
 			const matches = review.scenes.filter((scene, index) =>
 				this.belongsTo(scene, paths[index] ?? null, notePath, idKey(sceneId), bookFolder));
 			// Conflicting move events or two source scenes targeting one note

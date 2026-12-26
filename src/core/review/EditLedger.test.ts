@@ -41,6 +41,23 @@ describe("edit ledger", () => {
 		expect(ledgerScenes(book)[0]!.dots.map((dot) => [dot.state, dot.live])).toEqual([["done", false], ["declined", false]]);
 	});
 
+	it("keeps the Word source and open dots through missing files, a partial read and a new round", () => {
+		const key = "b1|Book/One.md|0";
+		const word = { ...edit(key, "pending"), viaWord: true };
+		const other = { ...edit("b2|Book/Two.md|0", "pending"), batchId: "b2" };
+		const initial = recordLiveEdits(undefined, [word, other], 100).book;
+		const held = (id: string) => id === "b1";
+		const missing = recordLiveEdits(initial, [], 200, held).book;
+		expect(missing.entries[key]).toEqual(initial.entries[key]);
+		expect(missing.entries[other.key]?.live).toBe(false);
+		const partial = recordLiveEdits(missing, [edit(key, "accepted")], 300, held);
+		expect(partial.changed).toBe(false);
+		const next = startNewRound(partial.book, 400, true);
+		expect(keys(next)).toEqual([key]);
+		expect(next.entries[key]).toMatchObject({ live: true, viaWord: true, status: "pending" });
+		expect(recordLiveEdits(next, [], 500, () => false).book.entries[key]?.live).toBe(false);
+	});
+
 	it("starts a new round empty of handled edits, keeping what is still to do", () => {
 		const first = recordLiveEdits(undefined, [edit("e1", "accepted"), edit("e2", "pending"), edit("e3", "rejected")], 200).book;
 		const next = startNewRound(first, 500, false);
