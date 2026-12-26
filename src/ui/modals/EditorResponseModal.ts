@@ -1,3 +1,4 @@
+import { studioThreads } from "../../core/StudioThreads";
 import { buildDialog } from "../primitives/Dialog";
 import { ButtonComponent, Modal, Notice, TextAreaComponent, TextComponent, setIcon, type App } from "obsidian";
 import type { EditorResponse, EditorResponseItem } from "../../core/review/EditorResponse";
@@ -15,6 +16,8 @@ const KINDS: Record<EditorResponseItem["kind"], { label: string; icon: string }>
 // Word file to send back. Each item reads as a short thread, top to bottom:
 // the author's passage, what the editor said, then the author's reply.
 export class EditorResponseModal extends Modal {
+	private readonly studioDrafts = new Map<string, string>();
+	private folder?: string;
 	private summaryEl: HTMLElement | null = null;
 
 	constructor(
@@ -28,6 +31,7 @@ export class EditorResponseModal extends Modal {
 	}
 
 	onOpen(): void {
+		this.folder = studioThreads(this.app) ? this.plugin.studioWordFolder(this.batchId, this.response.scenes) : undefined;
 		this.modalEl.addClass("editorialist-response");
 		const { body: contentEl, footer } = buildDialog(this, `Response to ${this.response.reviewer}`, "large");
 		const wordSource = this.plugin.getBatchWordSource(this.batchId);
@@ -113,7 +117,30 @@ export class EditorResponseModal extends Modal {
 		}
 	}
 
+	private draftTimer?: number;
+	private draftSync = Promise.resolve();
+
+	private syncDrafts(): void {
+		window.clearTimeout(this.draftTimer);
+		const folder = this.folder;
+		if (!folder || !this.studioDrafts.size) return;
+		this.draftSync = this.draftSync.then(async () => {
+			const changes = [...this.studioDrafts].map(([key, text]) => ({ key, text, batch: this.batchId }));
+			if (!changes.length) return;
+			const threads = studioThreads(this.app);
+			if (!threads) return;
+			if (folder !== this.plugin.studioWordFolder(this.batchId, this.response.scenes)) throw new Error("The active book changed.");
+			await threads.respond(folder, changes);
+			for (const { key, text } of changes) {
+				if (this.studioDrafts.get(key) === text) this.studioDrafts.delete(key);
+			}
+		}).catch(() => {
+			new Notice("Your Word response was saved in Editorialist. Studio could not update the conversation.");
+		});
+	}
+
 	onClose(): void {
+		this.syncDrafts();
 		this.contentEl.empty();
 		this.plugin.refreshReviewPanel();
 	}
@@ -152,6 +179,11 @@ export class EditorResponseModal extends Modal {
 				const hadReply = Boolean(item.reply.trim());
 				item.reply = value;
 				this.plugin.saveEditorReply(item.key, value);
+				if (this.folder && item.kind === "comment" && item.key.includes("Studio · ")) {
+					this.studioDrafts.set(item.key, value);
+					window.clearTimeout(this.draftTimer);
+					this.draftTimer = window.setTimeout(() => this.syncDrafts(), 450);
+				}
 				if (item.kind === "comment" && hadReply !== Boolean(value.trim())) {
 					this.response.counts.replied += value.trim() ? 1 : -1;
 					this.renderSummary();

@@ -31,7 +31,17 @@ export interface StudioReceipt {
 	key: string;
 }
 
+export interface StudioFeedback {
+	folder: string;
+	reviewer: string;
+	items: (StudioItem & { answer: string })[];
+}
+
 export interface StudioBridge {
+	checkFeedback(feedback: StudioFeedback): Promise<void>;
+	savedReaderFeedback(feedback: StudioFeedback): Promise<Record<string, string>>;
+	importReaderFeedback(feedback: StudioFeedback): Promise<StudioReceipt>;
+	importFeedback(feedback: StudioFeedback): Promise<StudioReceipt>;
 	importWord(folder: string, file: File): Promise<void>;
 	isCleaned?(receipt: StudioReceipt): boolean;
 	send(pass: StudioPass, linked: (receipt: StudioReceipt, ids: string[]) => Promise<void>): Promise<void>;
@@ -62,14 +72,14 @@ export function findDirective(document: Editorialism, item: StudioItem) {
 	return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function studioAgenda(pass: StudioPass, book: string, items: StudioItem[]) {
+export function studioAgenda(pass: StudioPass, book: string, items: StudioItem[], role: "author" | "ai-editor" | "beta-reader" = "author") {
 	const now = new Date();
 	const day = localDate(now);
 	const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, "0")).join(".");
 	const suffix = day + " " + time;
 	const title = line(pass.title) + " · " + suffix;
 	const lines = ["---", "type: editorialism", "title: " + JSON.stringify(title), "book: " + JSON.stringify(book),
-		"reviewer: " + JSON.stringify(pass.author), "reviewer_type: author", "status: in-progress",
+		"reviewer: " + JSON.stringify(pass.author), "reviewer_type: " + role, "status: in-progress",
 		"created: " + day, "---", "", "# " + title, "", "## Writing Studio"];
 	for (const item of items) {
 		const scene = numberOf(item);
@@ -79,7 +89,7 @@ export function studioAgenda(pass: StudioPass, book: string, items: StudioItem[]
 			(tags.length ? " [tags:: " + tags.join(", ") + "]" : ""));
 		if (item.quote) {
 			const fragments = buildAnchorFragments(item.quote.replace(/^["“]+|["”]+$/g, ""));
-			if (!fragments) throw new Error("This passage needs a locatable quotation. Keep it in Studio or adjust the selection.");
+			if (!fragments) throw new Error(`Note ${items.indexOf(item) + 1} in ${item.path.split("/").pop()} needs a locatable quotation. Keep it in Studio or adjust the selection.`);
 			lines.push("  - [ ] " + formatAnchorBody(scene, fragments));
 		}
 	}

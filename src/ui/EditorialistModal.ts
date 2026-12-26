@@ -78,6 +78,7 @@ export interface EditorialistModalOptions {
 	onReadClipboardText: () => Promise<string | null>;
 	onImportBatch: (batch: ReviewImportBatch, startReview: boolean, afterImport?: () => Promise<void>) => Promise<boolean>;
 	// Keep the editor's Word file a batch was imported from, for the reply.
+	onLinkWordThreads?: (batchId: string, conversion: WordConversion) => Promise<void>;
 	onKeepWordFile: (batchId: string, fileName: string, editor: string, bytes: Uint8Array) => Promise<void>;
 	onImportRawToActiveNote: (rawText: string, startReview: boolean) => Promise<void>;
 	// Formalize the raw review block already present in the active note (stamp +
@@ -246,7 +247,13 @@ export class EditorialistModal extends Modal {
 			return this.keepImportedWord(this.pendingWordRetention.batchId, this.pendingWordRetention.word);
 		}
 		const word = this.activeWordImport();
-		const imported = await this.options.onImportBatch(batch, true, word ? async () => { await this.keepImportedWord(batch.batchId, word); } : undefined);
+		const imported = await this.options.onImportBatch(batch, true, word ? async () => {
+			await this.keepImportedWord(batch.batchId, word);
+			if (word.conversion.placements?.some(item => item.studioReply)) {
+				try { await this.options.onLinkWordThreads?.(batch.batchId, word.conversion); }
+				catch { new Notice("Word comments were imported. Studio could not link them. Check the active book and review file."); }
+			}
+		} : undefined);
 		return imported && this.pendingWordRetention?.batchId !== batch.batchId;
 	}
 

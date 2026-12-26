@@ -1,3 +1,4 @@
+import { threadButton } from "./StudioThreadButton";
 import { anchorEditBody } from "../core/AnchorDirective";
 import { t } from "../i18n";
 import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
@@ -1612,6 +1613,7 @@ export class ReviewPanel extends ItemView implements IdleSectionsHost {
 			return;
 		}
 		const key = editorReplyKey(notePath, batchId, item);
+		if (!("operation" in item) && item.body?.includes("Studio · ")) threadButton(parent, this.plugin, key);
 		renderEditorReplyLink(parent, {
 			reply: this.plugin.getEditorReply(key).trim(),
 			prompt,

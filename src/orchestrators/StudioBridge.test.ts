@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
+import { makeEditorialismService } from "../../tests/mocks/editorialismVault";
 import { createMockApp } from "../../tests/mocks/vault";
 import { passReviewerType } from "../core/ContributorIdentity";
 import { ImportEngine, IncompleteRollbackError } from "../core/ImportEngine";
@@ -36,7 +37,7 @@ function fixture(directory = new ContributorDirectory()) {
 		},
 		importBatch: async (batch, onWritten) => { events.push("import"); await engine.importBatch(batch); onWritten(); return true; },
 		save: async agenda => { events.push("save"); files.set("file.md", agenda.content); return { filePath: "file.md" }; },
-		attribute: async () => {}, redraw: () => {},
+		attribute: vi.fn(async () => {}), redraw: () => {},
 		load: async path => files.has(path) ? parseEditorialism(path, files.get(path)!) : null,
 		candidates: () => [...files.keys()],
 		batchStatus: () => "in_progress", decision: () => undefined,
@@ -182,5 +183,90 @@ describe("Writing Studio bridge", () => {
 		expect((await bridge.status(receipts[0]!, [edit]))[edit.id]).toBe("accepted");
 		host.decision = () => undefined;
 		expect((await bridge.status(receipts[0]!, [edit]))[edit.id]).toBe("cleaned");
+	});
+});
+
+describe("Studio AI feedback", () => {
+	const item = { ...note, id: "b515e8ae-8e71-428c-a053-a0417cfcbe72", kind: "comment" as const, answer: "Leave a pause.\n- [ ] Extra [scope:: 8] [[file]]" };
+	const feedback = { reviewer: "AI · test model", folder: "Book", items: [item] };
+	it("checks the same anchor before a paid request without creating a file", async () => {
+		const { bridge, events } = fixture();
+		await bridge.checkFeedback(feedback);
+		const bad = { ...item, quote: "She turned. " + "quietly ".repeat(20) + '"Fine."' };
+		await expect(bridge.checkFeedback({ ...feedback, items: [item, { ...bad, id: note.id }] })).rejects.toThrow(/Note 2 in 2 Departure.md.*quotation/);
+		expect(events).toEqual([]);
+	});
+	it("keeps feedback inert and attributes the same cleaned contributor as the saved file", async () => {
+		for (const reader of [true, false]) {
+			const { bridge, host, files } = fixture();
+			const input = { ...feedback, reviewer: "Model [test]", items: [{ ...item, answer: "@liz · #loved #🔥 #🌿/draft # café https://example.com www.example.com" }] };
+			const result = await (reader ? bridge.importReaderFeedback(input) : bridge.importFeedback(input));
+			const saved = files.get(result.key)!;
+			expect(saved).toContain("@liz · ＃loved ＃🔥 ＃🌿/draft # café");
+			expect(saved).not.toMatch(/#loved|#🔥|#🌿|:\/\/|www\./);
+			expect(host.attribute).toHaveBeenCalledWith(reader ? "Community readers" : "Model ［test］", reader ? "beta-reader" : "ai-editor");
+		}
+	});
+	it.each(["reader", "AI"])("saves selected %s replies once without replacing other files", async source => {
+		const { host, bridge, events } = fixture();
+		const { service, vault, markAsScene } = makeEditorialismService();
+		markAsScene(edit.path);
+		await vault.create("Research.md", "Unrelated note");
+		const original = new Map(vault.contents);
+		host.save = agenda => service.saveEditorialismFile(agenda, async () => false);
+		host.candidates = () => [...vault.contents.keys()].filter(path => path.startsWith("Editorialist/"));
+		host.load = async path => vault.contents.has(path) ? parseEditorialism(path, vault.contents.get(path)!) : null;
+		const reader = source === "reader";
+		const first = { ...item, quote: reader ? "" : item.quote, note: reader ? "Round 1 · Version 2" : item.note, answer: "@alice · Needs time.\n- [ ] Extra [scope:: 8] [[Research]]" };
+		const second = { ...first, id: note.id, answer: "@bob · #agree\n---\nreviewer: Other" };
+		const input = { ...feedback, reviewer: reader ? "Community readers" : feedback.reviewer, items: [first, second] };
+		const save = () => reader ? bridge.importReaderFeedback(input) : bridge.importFeedback(input);
+		const receipt = await save();
+		expect(receipt.key).toMatch(reader ? /^Editorialist\/Book\/Reader feedback .*\.md$/ : /^Editorialist\/Book\/Studio feedback .*\.md$/);
+		const saved = vault.contents.get(receipt.key)!;
+		expect(saved).not.toMatch(/\[\[Research\]\]|\[scope:: 8\]|#agree|\nreviewer: Other/);
+		const parsed = parseEditorialism(receipt.key, saved);
+		expect(parsed.sections.flatMap(section => section.items.map(row => row.studioId))).toEqual([first.id, second.id]);
+		if (reader) expect(await bridge.savedReaderFeedback(input)).toEqual({ [first.id]: receipt.key, [second.id]: receipt.key });
+		expect(await save()).toEqual(receipt);
+		expect(vault.contents).toEqual(new Map([...original, [receipt.key, saved]]));
+		expect(events).toEqual([]);
+	});
+	it("keeps a reader reply attached to its Studio turn without taking a reviewer name or task syntax from it", async () => {
+		const { bridge, events, files } = fixture();
+		const result = await bridge.importReaderFeedback(feedback);
+		const saved = files.get(result.key)!;
+		expect(parseEditorialism(result.key, saved).reviewerType).toBe("beta-reader");
+		expect(saved).toContain("Community readers");
+		expect(saved).toContain("[studio:: " + item.id + "]");
+		expect(saved).not.toMatch(/AI feedback|test model|\[scope:: 8\]/);
+		expect(await bridge.savedReaderFeedback({ ...feedback, items: [item, { ...item, id: note.id }] })).toEqual({ [item.id]: result.key });
+		expect(await bridge.importReaderFeedback(feedback)).toEqual(result);
+		expect(events).toEqual(["save"]);
+	});
+	it("saves only one attributed task per reply and never imports an edit or consumes the author's mark", async () => {
+		const { bridge, events, files, host } = fixture();
+		const result = await bridge.importFeedback(feedback);
+		const doc = parseEditorialism(result.key, files.get(result.key)!);
+		expect(doc.reviewerType).toBe("ai-editor");
+		expect(doc.sections[0]?.items).toHaveLength(1);
+		expect(doc.sections[0]?.items[0]?.text).toContain("Is this too abrupt?");
+		expect(doc.sections[0]?.items[0]?.text).toContain("Leave a pause.");
+		expect(doc.sections[0]?.items[0]?.anchors[0]?.scene).toBe("2");
+		expect(files.get(result.key)).not.toContain("[scope:: 8]");
+		expect(await bridge.importFeedback(feedback)).toEqual(result);
+		expect(events).toEqual(["save"]);
+		await bridge.open(result, item);
+		expect(host.openDirective).toHaveBeenCalledOnce();
+	});
+	it("refuses mismatched books, scene IDs, unnumbered notes and edit payloads before writing", async () => {
+		const { bridge, events, host } = fixture();
+		await expect(bridge.importFeedback({ ...feedback, folder: "Other" })).rejects.toThrow();
+		await expect(bridge.importFeedback({ ...feedback, items: [{ ...item, sceneId: "scn_00000000" }] })).rejects.toThrow();
+		await expect(bridge.importFeedback({ ...feedback, items: [{ ...item, kind: "edit" }] })).rejects.toThrow();
+		const path = "Book/No number.md";
+		host.paths = () => new Set([path]);
+		await expect(bridge.importFeedback({ ...feedback, items: [{ ...item, path }] })).rejects.toThrow(/Number/);
+		expect(events).toEqual([]);
 	});
 });
