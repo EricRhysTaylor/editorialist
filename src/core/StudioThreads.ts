@@ -1,15 +1,19 @@
 import type { App } from "obsidian";
 import { isPathInFolderScope } from "./VaultScope";
-import { editorReplyKey, type EditorResponseSceneInput } from "./review/EditorResponse";
+import { editorReplyKey, GENERAL_COMMENTS_TITLE, type EditorResponseSceneInput } from "./review/EditorResponse";
 import type { WordPlacement } from "./word/WordTrackedChanges";
 
 // Batch records span books. Never infer ownership from the active dialog or
 // the scene ID alone, even if just one comment in the batch has a reply.
-export function wordFolder(folder: string | null, imported: readonly string[], scenes: readonly { notePath: string }[],
+export function wordFolder(folder: string | null, imported: readonly string[], scenes: readonly { notePath: string; title?: string }[],
 	isTarget: (path: string) => boolean): string | undefined {
 	if (!folder || !imported.length || !scenes.length) return;
 	const paths = new Set(imported);
-	if (scenes.some(scene => !paths.has(scene.notePath))) return;
+	// composeEditorResponse groups shared memos under a synthetic heading.
+	for (const scene of scenes) {
+		if (scene.notePath === "" && scene.title === GENERAL_COMMENTS_TITLE) continue;
+		if (!paths.has(scene.notePath)) return;
+	}
 	for (const path of paths) if (!isPathInFolderScope(path, folder) || !isTarget(path)) return;
 	return folder;
 }

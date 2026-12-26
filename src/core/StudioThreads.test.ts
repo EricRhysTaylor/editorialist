@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { wordFolder, wordTurns } from "./StudioThreads";
-import type { EditorResponseSceneInput } from "./review/EditorResponse";
+import { composeEditorResponse, type EditorResponseSceneInput } from "./review/EditorResponse";
 import type { WordPlacement } from "./word/WordTrackedChanges";
 
 const placement: WordPlacement = {
@@ -28,6 +28,20 @@ describe("Word responses and Studio", () => {
 		expect(wordFolder("Book", [path], [{ notePath: "Other/One.md" }], inside)).toBeUndefined();
 		expect(wordFolder("Book", [path], scenes, () => false)).toBeUndefined();
 		expect(wordFolder("Book", [path], [], inside)).toBeUndefined();
+	});
+	it.each([true, false])("allows general comments with or without a scene-specific memo (%s)", includeLocal => {
+		const paths = ["Book/One.md", "Book/Two.md"];
+		const first = scene();
+		const local = { ...first.memos[0]!, body: "Check just this sentence." };
+		const response = composeEditorResponse({
+			batchId: "batch", reviewer: "Reader", date: "2026-12-25", replies: {},
+			scenes: paths.map((notePath, i) => ({
+				...first, notePath, memos: includeLocal && !i ? [...first.memos, local] : first.memos,
+			})),
+		});
+		expect(response.scenes.map(s => s.notePath)).toEqual(includeLocal ? ["", paths[0]] : [""]);
+		expect(wordFolder("Book", paths, response.scenes, () => true)).toBe("Book");
+		expect(wordFolder("Book", [...paths, "Other/Three.md"], response.scenes, () => true)).toBeUndefined();
 	});
 	it("links a persisted memo to its response key with the full quotation", () => {
 		expect(wordTurns("batch", [placement], [scene()])).toEqual([{

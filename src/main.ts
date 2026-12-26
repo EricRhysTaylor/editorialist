@@ -1472,7 +1472,7 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	/** Local, versioned handoff. Writing Studio remains usable without this plugin. */
-	studioWordFolder(batchId: string, scenes: readonly { notePath: string }[]): string | undefined {
+	studioWordFolder(batchId: string, scenes: readonly { notePath: string; title: string }[]): string | undefined {
 		const entry = this.getSweepRegistryEntry(batchId);
 		if (!entry || entry.status === "cleaned") return;
 		return wordFolder(this.getActiveBookScopeInfo().sourceFolder, entry.importedNotePaths, scenes,
