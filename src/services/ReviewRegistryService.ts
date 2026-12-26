@@ -1438,13 +1438,24 @@ export class ReviewRegistryService {
 		return injectedCount;
 	}
 
-	// Reset decisions and statistics while preserving the source of a live
-	// Word pass. Replies are author text, independent of revision history.
-	private resetSweepHistory(batchId: string): void {
+	// A scan of the active book cannot tell whether another book still
+	// contains the pass. Check the tracked notes before discarding its source.
+	private async hasLiveWordPass(entry?: ReviewSweepRegistryEntry): Promise<boolean> {
+		if (!entry || (!entry.wordMemoLinks?.length && !entry.wordSource)) return false;
+		const paths = new Set([...entry.importedNotePaths, ...entry.sceneOrder,
+			...(entry.wordMemoLinks ?? []).map(link => link.path)]);
+		for (const path of paths) {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile)) continue;
+			const text = this.openNoteTextResolver(path) ?? await this.app.vault.cachedRead(file);
+			if (findImportedReviewBlocks(text).some(block => block.batchId === entry.batchId)) return true;
+		}
+		return false;
+	}
+
+	private resetSweepHistory(batchId: string, live: boolean): void {
 		const entry = this.sweepRegistry[batchId];
-		// An empty inventory may just mean that another book was active.
-		const hasSavedReply = Object.keys(this.editorReplies).some(key => key.startsWith(`word-comment::${batchId}::`));
-		if (!entry || (!entry.importedNotePaths.length && !hasSavedReply) || (!entry.wordMemoLinks?.length && !entry.wordSource)) {
+		if (!entry || !live) {
 			delete this.sweepRegistry[batchId];
 			return;
 		}
@@ -1469,6 +1480,9 @@ export class ReviewRegistryService {
 	// was decided outside any sweep — is deliberately immune: no batch erase
 	// claims it. "Reset all revision history" is the only thing that clears it.
 	async resetBatchHistory(batchId: string): Promise<{ removedDecisions: number; removedSignals: number; removedSweep: boolean }> {
+		const prior = this.sweepRegistry[batchId];
+		const live = await this.hasLiveWordPass(prior);
+		if (prior !== this.sweepRegistry[batchId]) throw new Error("Review changed. Try resetting this pass again.");
 		let removedDecisions = 0;
 		let removedSignals = 0;
 
@@ -1491,7 +1505,7 @@ export class ReviewRegistryService {
 		}
 
 		const removedSweep = Boolean(this.sweepRegistry[batchId]);
-		this.resetSweepHistory(batchId);
+		this.resetSweepHistory(batchId, live);
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
 
@@ -1503,6 +1517,14 @@ export class ReviewRegistryService {
 	}
 
 	async resetAllRevisionHistory(): Promise<{ removedDecisions: number; removedSignals: number; removedSweeps: number }> {
+		const previous = Object.entries(this.sweepRegistry);
+		const live = new Set<string>();
+		for (const [id, entry] of previous) {
+			if (await this.hasLiveWordPass(entry)) live.add(id);
+		}
+		if (previous.length !== Object.keys(this.sweepRegistry).length || previous.some(([id, entry]) => this.sweepRegistry[id] !== entry)) {
+			throw new Error("Reviews changed. Try resetting history again.");
+		}
 		const removedDecisions = Object.keys(this.reviewDecisionIndex).length;
 		const removedSignals = Object.keys(this.reviewerSignalIndex).length;
 		const removedSweeps = Object.keys(this.sweepRegistry).length;
@@ -1510,7 +1532,7 @@ export class ReviewRegistryService {
 		this.reviewDecisionIndex = {};
 		this.reviewerSignalIndex = {};
 		this.sceneReviewIndex = {};
-		for (const id of Object.keys(this.sweepRegistry)) this.resetSweepHistory(id);
+		for (const id of Object.keys(this.sweepRegistry)) this.resetSweepHistory(id, live.has(id));
 		this.rawAcceptances.clear();
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
