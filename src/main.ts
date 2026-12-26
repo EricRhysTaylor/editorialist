@@ -591,13 +591,14 @@ export default class EditorialistPlugin extends Plugin {
 		{
 			const packages = new ExternalReviewStore(this.app, () => this.getCutFolderOverride());
 			this.importEngine.externalReviews = packages;
+			this.registry.hasReviewFiles = id => packages.hasReviewFiles(id);
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			const startReviewFiles = async () => {
 				let timer: number | undefined;
 				const readFiles = async () => {
 					await packages.load();
-					await this.registry.registerReviewFiles(packages.list().map(item => item.batchId));
+					await this.registry.registerReviewFiles(packages.knownBatchIds());
 					if (packages.list().some(pass => pass.scenePaths.includes(null))) new Notice("Conflicting scene moves. Check the Reviews folder and sync before continuing.");
 					if (packages.issues.length) new Notice("Some review files could not be opened. Check the Reviews folder and sync.");
 					await this.registry.syncSceneInventory();

@@ -1456,6 +1456,22 @@ describe("reviews kept beside the scenes", () => {
 		expect(service.getSweepRegistryEntry(id)?.separateReview).toBe(true);
 	});
 
+	it("retains migrated progress when the backup predates the move and files are damaged", async () => {
+		const first = setup().service;
+		await first.syncSceneInventory();
+		const saved = structuredClone(first.buildPluginData([]));
+		delete saved.sweepRegistry[id]!.separateReview;
+		const { service } = makeService({ app: makeApp([{ path: "A.md", text: "Only prose." }]) });
+		service.isArchivedReview = () => undefined;
+		service.hasReviewFiles = key => key === id;
+		service.load(saved);
+		expect(service.isSeparateReviewPass(id)).toBe(true);
+		await service.syncOperationalMetadata();
+		expect(service.getSweepRegistryEntry(id)).toBeNull();
+		expect(service.buildPluginData([]).sceneReviewIndex["A.md"]).toMatchObject({ batchIds: [id], pendingCount: 1 });
+		expect(service.buildPluginData([]).sweepRegistry[id]).toMatchObject({ separateReview: true, status: "in_progress", importedNotePaths: ["A.md"] });
+	});
+
 	it("marks a recovered pass as separate, and a start before the files load loses nothing", async () => {
 		const first = setup().service;
 		first.isArchivedReview = () => false;

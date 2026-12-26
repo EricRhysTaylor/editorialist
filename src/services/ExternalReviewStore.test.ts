@@ -162,6 +162,9 @@ describe("ExternalReviewStore packages", () => {
 		vault.put(`${ROOT}/batch-a/${extra}`, "broken");
 		await store.load();
 		expect(store.status("batch-a")).not.toBe("ready");
+		expect(store.hasReviewFiles("batch-a")).toBe(true);
+		expect(store.hasReviewFiles("unrelated")).toBe(false);
+		expect(store.knownBatchIds()).toEqual(["batch-a"]);
 		expect(store.blocksFor(SCENE, "scn-1")).toEqual([]);
 		expect(store.issues.some(issue => issue.batchId === "batch-a")).toBe(true);
 		await expect(store.setArchived("batch-a", true)).rejects.toThrow();
@@ -296,6 +299,21 @@ describe("ExternalReviewStore scene matching", () => {
 		await next.recordRename("Renamed/Book/Two.md", "Renamed/Book/Three.md");
 		await next.recordRename("Renamed", "Library", true);
 		expect((await reload(vault.app)).blocksFor("Library/Book/Three.md")).toHaveLength(1);
+	});
+
+	it("never exposes a partial batch while one scene has disputed moves", async () => {
+		const { vault, store } = await setup();
+		const pass = withoutId();
+		const stable = "Book/Stable.md";
+		await store.create({ ...pass, scenes: [...pass.scenes, { path: stable, block: block(pass.batchId, "Second") }] });
+		await store.create({ ...withoutId("batch-b"), scenes: [{ path: stable, block: block("batch-b") }] });
+		expect(store.blocksFor(stable)).toHaveLength(2);
+		const other = await reload(vault.app);
+		await store.recordRename(SCENE, "Book/Two.md");
+		await other.recordRename(SCENE, "Book/Three.md");
+		const next = await reload(vault.app);
+		expect(next.status(pass.batchId)).toBe("conflict");
+		expect(next.blocksFor(stable)).toEqual([block("batch-b")]);
 	});
 
 	it("holds a disputed scene move unless explicitly archived", async () => {

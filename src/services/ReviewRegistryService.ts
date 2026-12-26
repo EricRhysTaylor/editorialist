@@ -116,6 +116,7 @@ function rawEntryOf({ operation, executionMode, contributor: { raw }, why, sourc
 }
 
 export class ReviewRegistryService {
+	hasReviewFiles?: (id: string) => boolean;
 	isArchivedReview?: (id: string) => boolean | undefined;
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
@@ -183,7 +184,7 @@ export class ReviewRegistryService {
 		});
 		this.inventoryBuilder = new SceneInventoryBuilder({
 			externalBlocks: path => this.reviewEngine.externalBlocks?.(path) ?? [],
-			isUnavailablePass: id => this.isSeparateReviewPass(id) && this.isArchivedReview?.(id) === undefined,
+			isUnavailablePass: id => this.isUnavailablePass(id),
 			getMarkdownFiles: () => this.getScopedMarkdownFiles(),
 			resolveNoteText: async (file) =>
 				this.openNoteTextResolver(file.path) ?? (await this.app.vault.cachedRead(file)),
@@ -332,7 +333,7 @@ export class ReviewRegistryService {
 		this.sweepRegistry = normalizeSweepRegistry(savedData?.sweepRegistry);
 		// An older backup can predate the move of these passes into separate files.
 		for (const [id, entry] of Object.entries(this.sweepRegistry)) {
-			if (this.isArchivedReview?.(id) !== undefined) entry.separateReview = true;
+			if (this.isSeparateReviewPass(id)) entry.separateReview = true;
 		}
 		this.batchAttributionVersion = normalizeBatchAttributionVersion(savedData?.batchAttributionVersion);
 		this.settings = normalizeEditorialistSettings(savedData?.settings);
@@ -528,7 +529,11 @@ export class ReviewRegistryService {
 	// The public list filters out passes still syncing. Author-file safeguards
 	// must still recognize their original IDs after migration.
 	isSeparateReviewPass(id: string): boolean {
-		return this.isArchivedReview?.(id) !== undefined || isExternalReviewPass(id, this.sweepRegistry[id]);
+		return this.hasReviewFiles?.(id) || this.isArchivedReview?.(id) !== undefined || isExternalReviewPass(id, this.sweepRegistry[id]);
+	}
+
+	private isUnavailablePass(id: string): boolean {
+		return this.isSeparateReviewPass(id) && this.isArchivedReview?.(id) === undefined;
 	}
 
 	getSweepRegistryEntry(batchId?: string): ReviewSweepRegistryEntry | null {
@@ -545,6 +550,8 @@ export class ReviewRegistryService {
 		};
 		assertBook();
 		const book = this.editLedgerBookKey();
+		// Keep the old ledger even if the files arrive partway through this scan.
+		const unavailable = new Set(Object.keys(this.sweepRegistry).filter(id => this.isUnavailablePass(id)));
 		const live: LiveEdit[] = [...directives];
 		const pass = (batchId: string | undefined) => {
 			const entry = batchId ? this.sweepManager.getEntry(this.sweepRegistry, batchId) : undefined;
@@ -560,7 +567,8 @@ export class ReviewRegistryService {
 			live.push(...liveEdits(record.notePath, record.noteTitle, session.suggestions, pass));
 		}
 		assertBook();
-		const { book: next, changed } = recordLiveEdits(this.editLedger.books[book], live, Date.now());
+		const { book: next, changed } = recordLiveEdits(this.editLedger.books[book], live, Date.now(),
+			id => unavailable.has(id) || this.isUnavailablePass(id));
 		if (changed) {
 			this.editLedger = { ...this.editLedger, books: { ...this.editLedger.books, [book]: next } };
 		}
