@@ -96,4 +96,6 @@ To schedule everything at once, open **Editor engagement → Schedule** (or the 
 
 ## License
 
-Source-available, non-commercial software license. Free for personal, educational, and professional creative work — including manuscripts and other commercial creative output produced with the plugin. Commercial use of the software itself, redistribution, and forks for public distribution require written permission. See [LICENSE](https://github.com/EricRhysTaylor/Editorialist/blob/main/LICENSE) for full terms.
+You can use Editorialist for free in your personal, educational, or professional creative work. You own what you write and can publish, license, and sell it.
+
+You may fork this repository on GitHub and [submit a pull request](https://github.com/EricRhysTaylor/editorialist/blob/main/CONTRIBUTING.md). You need written permission from Eric Rhys Taylor to redistribute the plugin, publish a separate edition, sell or host the software, or use it to build a competing product. See the [Editorialist Source-Available License](https://github.com/EricRhysTaylor/editorialist/blob/main/LICENSE) for full terms.

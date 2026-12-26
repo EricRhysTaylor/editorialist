@@ -64,7 +64,9 @@ export async function readZipEntries(bytes: Uint8Array, names?: readonly string[
 		offset += 46 + nameLength + extraLength + commentLength;
 		if (wanted && !wanted.has(name)) continue;
 
-		if (view.getUint32(localOffset, true) !== LOCAL_FILE_HEADER) throw new NotAZipError("Damaged ZIP entry.");
+		if (localOffset + 30 > view.byteLength || view.getUint32(localOffset, true) !== LOCAL_FILE_HEADER) {
+			throw new NotAZipError("Damaged ZIP entry.");
+		}
 		const dataStart = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
 		const data = bytes.subarray(dataStart, dataStart + compressedSize);
 		const remaining = MAX_TOTAL_BYTES - totalRead;
