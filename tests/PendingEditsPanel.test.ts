@@ -67,7 +67,7 @@ function createPanelHarness(options: {
 		ensureParents(normalized);
 	}
 
-	const openLinkText = vi.fn(async () => undefined);
+	const openFile = vi.fn(async () => undefined);
 	const app = {
 		vault: {
 			configDir: ".obsidian",
@@ -110,7 +110,7 @@ function createPanelHarness(options: {
 		},
 		workspace: {
 			on: vi.fn(() => ({})),
-			openLinkText,
+			getLeaf: () => ({ openFile }),
 		},
 		plugins: {
 			getPlugin: (id: string) =>
@@ -159,7 +159,7 @@ function createPanelHarness(options: {
 		panel,
 		plugin,
 		markerTasksV1,
-		openLinkText,
+		openFile,
 		setActiveBook(next: { id: string; title: string; sourceFolder: string } | null) {
 			activeBook = next;
 		},
@@ -228,7 +228,7 @@ describe("PendingEditsPanel private marker tasks", () => {
 		expect(openButton).not.toBeNull();
 		openButton?.click();
 		await flushAsyncWork();
-		expect(harness.openLinkText).toHaveBeenCalledWith("Books/Book One/05 Kitchen Talk.md", "", false);
+		expect(harness.openFile).toHaveBeenCalledWith(expect.objectContaining({ path: "Books/Book One/05 Kitchen Talk.md" }));
 
 		const completeButton = harness.panel.contentEl.querySelector<HTMLButtonElement>(
 			'button[aria-label="Mark private task complete"]',

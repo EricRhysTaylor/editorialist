@@ -68,7 +68,7 @@ function createVaultHarness(options: {
 		}
 	}
 
-	const openLinkText = vi.fn(async (_link: string, _source: string, _newLeaf: boolean) => undefined);
+	const openFile = vi.fn(async (_file: TFile) => undefined);
 	const processFrontMatter = vi.fn(async () => undefined);
 	const adapterRead = vi.fn(async () => {
 		throw new Error("adapter.read should not be used for private tasks");
@@ -133,7 +133,7 @@ function createVaultHarness(options: {
 			processFrontMatter,
 		},
 		workspace: {
-			openLinkText,
+			getLeaf: () => ({ openFile }),
 		},
 		plugins: {
 			getPlugin: (id: string) => {
@@ -152,7 +152,7 @@ function createVaultHarness(options: {
 		folders,
 		frontmatterByPath,
 		writtenPaths,
-		openLinkText,
+		openFile,
 		processFrontMatter,
 		adapterRead,
 		adapterWrite,
@@ -187,7 +187,7 @@ describe("MarkerTasks", () => {
 		};
 		await service.create(noisyInput);
 
-		const storePath = markerTaskStorePath("Books/Book One");
+		const storePath = markerTaskStorePath("b1");
 		expect(storePath.startsWith(`${PRIVATE_TASKS_FOLDER}/`)).toBe(true);
 		expect(storePath).not.toContain("Book One");
 		expect(harness.writtenPaths).toEqual([storePath]);
@@ -212,6 +212,11 @@ describe("MarkerTasks", () => {
 			status: "open",
 			completedAt: null,
 		});
+		harness.setActiveBook({ id: "b1", title: "Book One", sourceFolder: "Renamed" });
+		expect(await service.lookup({ bookFolder: "Renamed", markerId: "mk_alpha" })).toMatchObject({
+			bookFolder: "Renamed", text: "Clarify why Mara hesitates at the door",
+		});
+		harness.setActiveBook({ id: "b1", title: "Book One", sourceFolder: "Books/Book One" });
 		const conflict = JSON.parse(rawStored) as { tasks: unknown[] };
 		conflict.tasks.push(conflict.tasks[0]);
 		const damaged = JSON.stringify(conflict);
@@ -387,7 +392,7 @@ describe("MarkerTasks", () => {
 		).rejects.toThrow("Enter task wording");
 	});
 
-	it("supports independent completion, reopening, scene opening, and drops invalidated scenes from active listing", async () => {
+	it("supports independent completion, reopening, scene opening, and keeps invalidated tasks visible", async () => {
 		const harness = createVaultHarness({
 			activeBook: { id: "b1", title: "Book One", sourceFolder: "Books/Book One" },
 			scenes: [
@@ -411,7 +416,7 @@ describe("MarkerTasks", () => {
 		});
 
 		expect(await service.openScene("Books/Book One", "scn_10101010")).toBe(true);
-		expect(harness.openLinkText).toHaveBeenCalledWith("Books/Book One/10 Confrontation.md", "", false);
+		expect(harness.openFile).toHaveBeenCalledWith(expect.objectContaining({ path: "Books/Book One/10 Confrontation.md" }));
 
 		const completed = await service.complete({ bookFolder: "Books/Book One", markerId: "mk_10" });
 		expect(completed).toBe(true);
@@ -429,9 +434,9 @@ describe("MarkerTasks", () => {
 		expect(await service.setCompleted({ bookFolder: "Books/Book One", markerId: "mk_10" }, false)).toBe(true);
 		expect(await service.listForActiveBook()).toHaveLength(1);
 
-		// If scene identity is removed from the note, active listing omits it and openScene refuses.
+		// If scene identity is removed from the note, active listing marks it unavailable and openScene refuses.
 		harness.frontmatterByPath.set("Books/Book One/10 Confrontation.md", { Class: "Scene" });
-		expect(await service.listForActiveBook()).toEqual([]);
+		expect(await service.listForActiveBook()).toMatchObject([{ sceneValid: false, markerId: "mk_10" }]);
 		expect(await service.openScene("Books/Book One", "scn_10101010")).toBe(false);
 	});
 });

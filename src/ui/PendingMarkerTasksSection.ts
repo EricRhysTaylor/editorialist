@@ -60,6 +60,7 @@ export function renderPendingMarkerTasksSection(
 		meta.createSpan({ text: `${task.sceneTitle} · ` });
 		meta.createSpan({ text: task.sourceLabel });
 
+		if (!task.sceneValid) continue;
 		const rowActions = row.createDiv({ cls: "editorialist-project__row-actions" });
 		const openButton = rowActions.createEl("button", {
 			cls: "clickable-icon editorialist-project__icon-button",

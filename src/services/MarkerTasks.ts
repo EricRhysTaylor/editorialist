@@ -5,7 +5,6 @@ import {
 	getSceneIdForFile,
 	isPathInFolderScope,
 	isSceneNoteForScope,
-	readRadialTimelineActiveBookScope,
 } from "../core/VaultScope";
 
 export const PRIVATE_TASKS_FOLDER = "Editorialist/Private tasks";
@@ -44,7 +43,7 @@ export interface MarkerTaskRecord {
 
 export interface ResolvedMarkerTask extends MarkerTaskRecord {
 	sceneTitle: string;
-	sceneValid: true;
+	sceneValid: boolean;
 }
 
 interface StoredMarkerTask {
@@ -59,12 +58,14 @@ interface StoredMarkerTask {
 }
 
 interface StoredMarkerTaskFile {
+	bookId: string;
 	version: 1;
 	bookFolder: string;
 	tasks: StoredMarkerTask[];
 }
 
 interface ActiveBookInfo {
+	id: string;
 	sourceFolder: string;
 	title: string | null;
 }
@@ -169,8 +170,8 @@ function hashBookFolder(bookFolder: string): string {
 	return `${(high >>> 0).toString(16).padStart(8, "0")}${(low >>> 0).toString(16).padStart(8, "0")}`;
 }
 
-export function markerTaskStorePath(bookFolder: string): string {
-	const normalized = normalizeBookFolder(bookFolder);
+export function markerTaskStorePath(bookId: string): string {
+	const normalized = bookId.trim();
 	return normalizePath(`${PRIVATE_TASKS_FOLDER}/book-${hashBookFolder(normalized)}.json`);
 }
 
@@ -251,7 +252,7 @@ function sanitizeStoredTask(raw: unknown, expectedBookFolder: string): StoredMar
 	};
 }
 
-function parseStoreContent(raw: string, expectedBookFolder: string, strict: boolean): StoredMarkerTaskFile {
+function parseStoreContent(raw: string, expectedBookFolder: string, bookId: string, strict: boolean): StoredMarkerTaskFile {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(raw) as unknown;
@@ -259,14 +260,14 @@ function parseStoreContent(raw: string, expectedBookFolder: string, strict: bool
 		if (strict) {
 			throw new Error("Private tasks storage could not be read.");
 		}
-		return { version: STORE_SCHEMA_VERSION, bookFolder: expectedBookFolder, tasks: [] };
+		return { version: STORE_SCHEMA_VERSION, bookId, bookFolder: expectedBookFolder, tasks: [] };
 	}
 
 	if (!isPlainObject(parsed) || parsed.version !== STORE_SCHEMA_VERSION || !Array.isArray(parsed.tasks)) {
 		if (strict) {
 			throw new Error("Private tasks storage format is invalid.");
 		}
-		return { version: STORE_SCHEMA_VERSION, bookFolder: expectedBookFolder, tasks: [] };
+		return { version: STORE_SCHEMA_VERSION, bookId, bookFolder: expectedBookFolder, tasks: [] };
 	}
 
 	let storedBookFolder: string | null = null;
@@ -277,27 +278,27 @@ function parseStoreContent(raw: string, expectedBookFolder: string, strict: bool
 			storedBookFolder = null;
 		}
 	}
-	if (storedBookFolder !== expectedBookFolder) {
+	if (!storedBookFolder || parsed.bookId !== bookId) {
 		if (strict) {
 			throw new Error("Private tasks storage belongs to a different book.");
 		}
-		return { version: STORE_SCHEMA_VERSION, bookFolder: expectedBookFolder, tasks: [] };
+		return { version: STORE_SCHEMA_VERSION, bookId, bookFolder: expectedBookFolder, tasks: [] };
 	}
 
 	const seenMarkers = new Set<string>();
 	const tasks: StoredMarkerTask[] = [];
 	for (const entry of parsed.tasks) {
-		const valid = sanitizeStoredTask(entry, expectedBookFolder);
+		const valid = sanitizeStoredTask(entry, storedBookFolder);
 		if (!valid || seenMarkers.has(valid.markerId)) {
 			if (strict) throw new Error("Private tasks contain conflicting or damaged records. Check the file before making changes.");
 			continue;
 		}
 		seenMarkers.add(valid.markerId);
-		tasks.push(valid);
+		tasks.push({ ...valid, bookFolder: expectedBookFolder });
 	}
 
 	return {
-		version: STORE_SCHEMA_VERSION,
+		version: STORE_SCHEMA_VERSION, bookId,
 		bookFolder: expectedBookFolder,
 		tasks,
 	};
@@ -358,7 +359,8 @@ function extractLiveActiveBook(app: App): ActiveBookInfo | null {
 				: typeof rawBook.name === "string" && rawBook.name.trim()
 					? rawBook.name.trim()
 					: null;
-		return { sourceFolder, title };
+		if (typeof rawBook.id !== "string" || !rawBook.id.trim()) return null;
+		return { id: rawBook.id.trim(), sourceFolder, title };
 	} catch {
 		return null;
 	}
@@ -397,7 +399,8 @@ export class MarkerTasks {
 				throw new Error("Could not prepare the private tasks folder.");
 			}
 
-			const filePath = markerTaskStorePath(bookFolder);
+			const bookId = await this.assertActiveBookMatches(bookFolder);
+			const filePath = markerTaskStorePath(bookId);
 			const existing = this.app.vault.getAbstractFileByPath(filePath);
 			if (existing && !(existing instanceof TFile)) {
 				throw new Error("Private tasks storage location is unavailable.");
@@ -406,7 +409,7 @@ export class MarkerTasks {
 			let created = false;
 			if (!existing) {
 				const store: StoredMarkerTaskFile = {
-					version: STORE_SCHEMA_VERSION,
+					version: STORE_SCHEMA_VERSION, bookId,
 					bookFolder,
 					tasks: [
 						{
@@ -425,8 +428,11 @@ export class MarkerTasks {
 				created = true;
 			} else {
 				await this.app.vault.process(existing, (currentContent) => {
-					const store = parseStoreContent(currentContent, bookFolder, true);
-					if (store.tasks.some((task) => task.markerId === markerId)) {
+					const store = parseStoreContent(currentContent, bookFolder, bookId, true);
+					const existingTask = store.tasks.find(task => task.markerId === markerId);
+					if (existingTask) {
+						if (existingTask.sceneId !== sceneId) throw new Error("This task belongs to a different scene. Check Pending edits.");
+
 						return currentContent;
 					}
 					store.tasks.push({
@@ -496,6 +502,7 @@ export class MarkerTasks {
 			}
 			const matches = sceneIndex.get(task.sceneId);
 			if (!matches || matches.length !== 1) {
+				resolved.push({ ...toRecord(task), sceneTitle: "Scene unavailable", sceneValid: false });
 				continue;
 			}
 			const sceneFile = matches[0];
@@ -532,14 +539,15 @@ export class MarkerTasks {
 		let changed = false;
 
 		await this.enqueueWrite(async () => {
-			const filePath = markerTaskStorePath(bookFolder);
+			const bookId = await this.assertActiveBookMatches(bookFolder);
+			const filePath = markerTaskStorePath(bookId);
 			const file = this.app.vault.getAbstractFileByPath(filePath);
 			if (!(file instanceof TFile)) {
 				return;
 			}
 
 			await this.app.vault.process(file, (currentContent) => {
-				const store = parseStoreContent(currentContent, bookFolder, true);
+				const store = parseStoreContent(currentContent, bookFolder, bookId, true);
 				const target = store.tasks.find((task) => task.markerId === markerId);
 				if (!target) {
 					return currentContent;
@@ -584,7 +592,7 @@ export class MarkerTasks {
 			return false;
 		}
 
-		await this.app.workspace.openLinkText(sceneFile.path, "", false);
+		await this.app.workspace.getLeaf(false).openFile(sceneFile); // SAFE: already resolved the unique file. Link parsing would split a folder name containing #.
 		return true;
 	}
 
@@ -623,35 +631,21 @@ export class MarkerTasks {
 	}
 
 	private async readBookStore(bookFolder: string): Promise<StoredMarkerTaskFile> {
-		const filePath = markerTaskStorePath(bookFolder);
+		const bookId = await this.assertActiveBookMatches(bookFolder);
+		const filePath = markerTaskStorePath(bookId);
 		const file = this.app.vault.getAbstractFileByPath(filePath);
 		if (!(file instanceof TFile)) {
-			return { version: STORE_SCHEMA_VERSION, bookFolder, tasks: [] };
+			return { version: STORE_SCHEMA_VERSION, bookId, bookFolder, tasks: [] };
 		}
 		const raw = await this.app.vault.read(file);
-		return parseStoreContent(raw, bookFolder, false);
+		return parseStoreContent(raw, bookFolder, bookId, false);
 	}
 
 	private async resolveActiveBook(): Promise<ActiveBookInfo | null> {
-		const live = extractLiveActiveBook(this.app);
-		if (live) {
-			return live;
-		}
-		const scope = await readRadialTimelineActiveBookScope(this.app);
-		if (!scope.sourceFolder) {
-			return null;
-		}
-		try {
-			return {
-				sourceFolder: normalizeBookFolder(scope.sourceFolder),
-				title: scope.label,
-			};
-		} catch {
-			return null;
-		}
+		return extractLiveActiveBook(this.app);
 	}
 
-	private async assertActiveBookMatches(bookFolder: string): Promise<void> {
+	private async assertActiveBookMatches(bookFolder: string): Promise<string> {
 		const activeBook = await this.resolveActiveBook();
 		if (!activeBook) {
 			throw new Error("Select an active book before creating a private task.");
@@ -659,6 +653,7 @@ export class MarkerTasks {
 		if (activeBook.sourceFolder !== bookFolder) {
 			throw new Error("Select the same active book before creating a private task.");
 		}
+		return activeBook.id;
 	}
 
 	private indexBookScenes(bookFolder: string): Map<string, TFile[]> {
