@@ -685,10 +685,8 @@ export default class EditorialistPlugin extends Plugin {
 						const scope = await currentReviewScope();
 						if (!scope) return;
 						const key = manuscriptScopeKey(scope), folder = reviewFolder(scope.sourceFolder);
-						const passes = packages.list().filter(pass => {
-							if (scope.target?.kind === "note") return pass.scenePaths.includes(scope.target.path);
-							return reviewFolder(pass.bookFolder) === folder;
-						});
+						const note = scope.target?.kind === "note" ? scope.target.path : undefined;
+						const passes = packages.list().filter(pass => packages.inScope(pass.batchId, folder, note));
 						if (!passes.length) {
 							new Notice("No separate reviews for this book.");
 							return;

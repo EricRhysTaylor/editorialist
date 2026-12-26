@@ -1529,6 +1529,7 @@ export class ReviewRegistryService {
 		const prior = this.sweepRegistry[batchId];
 		const live = await this.hasLiveWordPass(prior);
 		if (prior !== this.sweepRegistry[batchId]) throw new Error("Review changed. Try resetting this pass again.");
+		if (this.isUnavailablePass(batchId)) throw new Error("Review unavailable. Check sync before resetting its history.");
 		let removedDecisions = 0;
 		let removedSignals = 0;
 
@@ -1571,6 +1572,13 @@ export class ReviewRegistryService {
 		if (previous.length !== Object.keys(this.sweepRegistry).length || previous.some(([id, entry]) => this.sweepRegistry[id] !== entry)) {
 			throw new Error("Reviews changed. Try resetting history again.");
 		}
+		// Check after the asynchronous Word lookups, before mutating any index.
+		const ids = new Set(previous.map(([id]) => id));
+		for (const record of Object.values(this.sceneReviewIndex)) for (const id of record.batchIds) ids.add(id);
+		for (const record of [...Object.values(this.reviewDecisionIndex), ...Object.values(this.reviewerSignalIndex)]) {
+			if (record.sessionId) ids.add(record.sessionId);
+		}
+		if ([...ids].some(id => this.isUnavailablePass(id))) throw new Error("Some reviews are unavailable. Check sync before resetting history.");
 		const removedDecisions = Object.keys(this.reviewDecisionIndex).length;
 		const removedSignals = Object.keys(this.reviewerSignalIndex).length;
 		const removedSweeps = Object.keys(this.sweepRegistry).length;

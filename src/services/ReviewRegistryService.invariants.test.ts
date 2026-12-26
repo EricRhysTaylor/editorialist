@@ -1479,6 +1479,16 @@ describe("reviews kept beside the scenes", () => {
 		expect(service.getSweepRegistryEntry(id)?.separateReview).toBe(true);
 	});
 
+	it.each(["one", "all"])("refuses to reset %s while a pass cannot be read, without changing any index", async mode => {
+		const { service } = setup();
+		service.isArchivedReview = () => false;
+		await service.syncSceneInventory();
+		service.isArchivedReview = () => undefined;
+		const before = structuredClone(service.buildPluginData([]));
+		await expect(mode === "one" ? service.resetBatchHistory(id) : service.resetAllRevisionHistory()).rejects.toThrow(/sync/);
+		expect(service.buildPluginData([])).toEqual(before);
+	});
+
 	it("retains migrated progress when the backup predates the move and files are damaged", async () => {
 		const first = setup().service;
 		await first.syncSceneInventory();

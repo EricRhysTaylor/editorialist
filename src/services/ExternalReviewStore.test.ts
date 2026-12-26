@@ -1,6 +1,6 @@
 import { createSuggestionApplyPlan } from "../core/OperationSupport";
 import { createMockApp } from "../../tests/mocks/vault";
-import { ImportEngine } from "../core/ImportEngine";
+import { ImportEngine, IncompleteRollbackError } from "../core/ImportEngine";
 import { ReviewEngine } from "../core/ReviewEngine";
 import { MatchEngine } from "../core/MatchEngine";
 import { SuggestionParser } from "../core/SuggestionParser";
@@ -325,6 +325,9 @@ describe("ExternalReviewStore scene matching", () => {
 		const next = await reload(vault.app);
 		expect(next.status("batch-a")).toBe("conflict");
 		expect(next.list()[0]?.scenePaths).toEqual([null]);
+		expect(next.inScope("batch-a", "", SCENE)).toBe(true);
+		expect(next.inScope("batch-a", "", "Book/Two.md")).toBe(true);
+		expect(next.inScope("batch-a", "", "Other/One.md")).toBe(false);
 		await next.setArchived("batch-a", true);
 		expect(next.status("batch-a")).toBe("archived");
 		await next.setArchived("batch-a", false);
@@ -472,4 +475,25 @@ it("imports a pass without appending to scenes or exposing package offsets in th
 	expect(review.buildSession(SCENE, before).hasReviewBlock).toBe(false);
 	expect(await app.vault.read(file)).toBe(before);
 	expect(vault.writes).not.toContain(SCENE);
+});
+
+it("makes a vault pass available to archive under the containing book", async () => {
+	const { store } = await setup();
+	await store.create({ ...input(), bookFolder: "" });
+	expect(store.inScope("batch-a", "Book")).toBe(true);
+	expect(store.inScope("batch-a", "Other")).toBe(false);
+});
+
+it.each(["kept-changed", "not-created", "failure"] as const)("reports incomplete rollback if the target changes and the review stays (%s)", async outcome => {
+	const { store } = await setup();
+	const app = createMockApp([{ path: SCENE, body: "Manuscript prose.", frontmatter: { Class: "Scene", id: "scn-1" } }]);
+	const engine = new ImportEngine(app as unknown as App, new SuggestionParser(new ContributorDirectory()), new MatchEngine());
+	engine.externalReviews = store;
+	const batch = await engine.inspectBatch(createReviewBlock(["Reviewer: Morgan", "ReviewerType: copy-editor", "", "=== MEMO ===", "SceneId: scn-1", "Body: Check the opening."].join("\n")));
+	engine.validateImportTarget = async () => { if (store.hasReviewFiles(batch.batchId)) throw new Error("changed"); };
+	store.rollback = async () => {
+		if (outcome === "failure") throw new Error("offline");
+		return outcome;
+	};
+	await expect(engine.importBatch(batch)).rejects.toBeInstanceOf(IncompleteRollbackError);
 });
