@@ -390,8 +390,9 @@ export function findUnimportedReviewBlock(noteText: string): ExtractedReviewBloc
 // end is a guess — and a wrong guess here takes manuscript prose with it. When a
 // stamped block is found unfenced we count it and leave it in place; the caller
 // tells the user to remove it by hand rather than silently reporting success.
-export function removeImportedReviewBlocks(noteText: string, batchId?: string): RemoveImportedReviewBlocksResult {
+export function removeImportedReviewBlocks(noteText: string, batchId?: string, preserve?: (id: string) => boolean): RemoveImportedReviewBlocksResult {
 	const blocks = findImportedReviewBlocks(noteText, batchId)
+		.filter(block => !block.batchId || !preserve?.(block.batchId))
 		.filter((block) => block.source === "fenced" && !hasDamagedFence(noteText, block))
 		.sort((left, right) => right.startOffset - left.startOffset);
 	if (blocks.length === 0) {

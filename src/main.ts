@@ -412,6 +412,7 @@ export default class EditorialistPlugin extends Plugin {
 		},
 		saveRawAcceptances: (...args) => this.registry.saveRawAcceptances(...args),
 		getSweepRegistryEntry: (batchId) => this.getSweepRegistryEntry(batchId),
+		isSeparateReviewPass: id => this.registry.isSeparateReviewPass(id),
 		updateSweepRegistry: (batchId, updates, options) =>
 			this.registry.updateSweepRegistry(batchId, updates, options),
 		syncSceneInventory: () => this.registry.syncSceneInventory(),
@@ -610,7 +611,8 @@ export default class EditorialistPlugin extends Plugin {
 					await readFiles();
 					await this.refreshPlanViews();
 				};
-				const migration = new ReviewMigration(this.app, packages, () => this.getCutFolderOverride());
+				// Keep tentative packages private until the move has committed or rolled back.
+				const migration = new ReviewMigration(this.app, new ExternalReviewStore(this.app, () => this.getCutFolderOverride()), () => this.getCutFolderOverride());
 				const currentReviewScope = async () => {
 					await this.registry.refreshActiveBookScope();
 					const scope = this.getActiveBookScopeInfo();
@@ -626,10 +628,34 @@ export default class EditorialistPlugin extends Plugin {
 					if (scope) new Notice("The manuscript changed. Open the command again.");
 					return false;
 				};
-				let moving = false;
-				this.moveReviewsOutOfScenes = async () => {
-					if (moving) return;
-					moving = true;
+				let busy = false, dirty = false;
+				let pending = Promise.resolve();
+				const schedule = (path: string) => {
+					if (!path.startsWith(EXTERNAL_REVIEWS_FOLDER + "/") && path !== EXTERNAL_REVIEWS_FOLDER) return;
+					dirty = true;
+					if (busy) return;
+					window.clearTimeout(timer);
+					timer = window.setTimeout(() => {
+						if (busy) return;
+						dirty = false;
+						pending = pending.then(reload).catch(() => { new Notice("Review files unavailable. Check sync."); });
+					}, 500);
+				};
+				this.register(() => window.clearTimeout(timer));
+				const exclusive = (run: () => Promise<void>) => async () => {
+					await this.reviewFilesRead;
+					if (busy) return;
+					busy = true;
+					window.clearTimeout(timer);
+					try {
+						await pending;
+						await run();
+					} finally {
+						busy = false;
+						if (dirty) schedule(EXTERNAL_REVIEWS_FOLDER);
+					}
+				};
+				this.moveReviewsOutOfScenes = exclusive(async () => {
 					try {
 						const scope = await currentReviewScope();
 						if (!scope) return;
@@ -651,18 +677,9 @@ export default class EditorialistPlugin extends Plugin {
 					} catch (error) {
 						await reload().catch(() => new Notice("Review files unavailable. Check sync before trying again."));
 						new Notice(error instanceof ReviewMigrationError ? error.problems.slice(0, 3).join("\n") : "Check the Reviews folder and the migration backups before trying again.");
-					} finally {
-						moving = false;
 					}
-				};
-				const schedule = (path: string) => {
-					if (moving) return;
-					if (!path.startsWith(EXTERNAL_REVIEWS_FOLDER + "/") && path !== EXTERNAL_REVIEWS_FOLDER) return;
-					window.clearTimeout(timer);
-					timer = window.setTimeout(() => void reload().catch(() => new Notice("Review files unavailable. Check sync.")), 500);
-				};
-				this.register(() => window.clearTimeout(timer));
-				this.manageSeparateReviews = async () => {
+				});
+				this.manageSeparateReviews = exclusive(async () => {
 					try {
 						await packages.load();
 						const scope = await currentReviewScope();
@@ -696,7 +713,7 @@ export default class EditorialistPlugin extends Plugin {
 					} catch {
 						new Notice("Check the Reviews folder and sync before trying again.");
 					}
-				};
+				});
 				this.registerEvent(this.app.vault.on("create", file => schedule(file.path)));
 				this.registerEvent(this.app.vault.on("modify", file => schedule(file.path)));
 				this.registerEvent(this.app.vault.on("delete", file => schedule(file.path)));
@@ -4280,7 +4297,7 @@ export default class EditorialistPlugin extends Plugin {
 		let skippedUnfencedCount = 0;
 
 		if (context) {
-			const removed = removeImportedReviewBlocks(context.view.editor.getValue());
+			const removed = removeImportedReviewBlocks(context.view.editor.getValue(), undefined, id => this.registry.isSeparateReviewPass(id));
 			skippedUnfencedCount = removed.skippedUnfencedCount;
 			if (removed.removedCount > 0) {
 				writeOpenNote(context.view.editor, removed.text);
@@ -4293,7 +4310,7 @@ export default class EditorialistPlugin extends Plugin {
 				return;
 			}
 			await this.app.vault.process(file, (currentText) => {
-				const removed = removeImportedReviewBlocks(currentText);
+				const removed = removeImportedReviewBlocks(currentText, undefined, id => this.registry.isSeparateReviewPass(id));
 				removedCount = removed.removedCount;
 				skippedUnfencedCount = removed.skippedUnfencedCount;
 				return removed.removedCount > 0 ? removed.text : currentText;
@@ -4327,7 +4344,7 @@ export default class EditorialistPlugin extends Plugin {
 		for (const notePath of notePaths) {
 			const context = this.getNoteContextByPath(notePath);
 			if (context) {
-				const removed = removeImportedReviewBlocks(context.view.editor.getValue());
+				const removed = removeImportedReviewBlocks(context.view.editor.getValue(), undefined, id => this.registry.isSeparateReviewPass(id));
 				skippedUnfencedCount += removed.skippedUnfencedCount;
 				if (removed.removedCount > 0) {
 					writeOpenNote(context.view.editor, removed.text);
@@ -4343,7 +4360,7 @@ export default class EditorialistPlugin extends Plugin {
 
 			let currentRemovedCount = 0;
 			await this.app.vault.process(file, (currentText) => {
-				const removed = removeImportedReviewBlocks(currentText);
+				const removed = removeImportedReviewBlocks(currentText, undefined, id => this.registry.isSeparateReviewPass(id));
 				currentRemovedCount = removed.removedCount;
 				skippedUnfencedCount += removed.skippedUnfencedCount;
 				return removed.removedCount > 0 ? removed.text : currentText;

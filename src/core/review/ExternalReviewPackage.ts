@@ -53,7 +53,7 @@ export interface ExternalReviewEvent {
 	type: ExternalReviewEventType;
 	/** decision: the item key. move: the scene's index. archive: empty. */
 	subject: string;
-	/** decision: the decision. move: the new path. archive: archived or active. */
+	/** decision: the decision. move: path in original book coordinates, or / followed by a vault path for a move out of the book. archive: archived or active. */
 	value: string;
 	replaces: string[];
 }
@@ -135,7 +135,7 @@ async function buildEvent(input: unknown): Promise<{ event: ExternalReviewEvent;
 	if (typeof subject !== "string" || typeof value !== "string") return invalid("The review event has no value.");
 	if (!Array.isArray(replaces) || !replaces.every((item): item is string => typeof item === "string" && EVENT_ID.test(item) && item !== id)) return invalid("The review event's history is not valid.");
 	const known = type === "decision" ? ITEM_KEY.test(subject) && (DECISIONS as readonly string[]).includes(value)
-		: type === "move" ? /^\d{1,6}$/.test(subject) && isScenePath(value)
+		: type === "move" ? /^\d{1,6}$/.test(subject) && isScenePath(value.startsWith("/") ? value.slice(1) : value)
 			: type === "folder" ? subject === "" && isVaultPath(value)
 			: type === "archive" && subject === "" && (value === "archived" || value === "active");
 	if (!known) return invalid("The review event is not a known decision, move or archive change.");

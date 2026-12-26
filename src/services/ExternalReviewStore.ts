@@ -278,9 +278,11 @@ export class ExternalReviewStore {
 					if (this.isCutDestination(destination)) continue;
 					// Store a scene move in original book coordinates. One folder event
 					// can then rebase the whole pass, including any earlier moves.
-					const saved = root && destination.startsWith(root + "/")
-						? record.review.bookFolder + destination.slice(root.length) : destination;
-					if (!isScenePath(saved)) continue;
+					// A leading slash tags a vault-relative move outside the book. It
+					// cannot collide with a valid scene path, even if the old root is reused.
+					const saved = !root ? destination : destination.startsWith(root + "/")
+						? record.review.bookFolder + destination.slice(root.length) : "/" + destination;
+					if (!isScenePath(destination)) continue;
 					await recordMove(record.review.batchId, "move", String(index), saved, 1);
 				}
 			}
@@ -435,6 +437,7 @@ export class ExternalReviewStore {
 				const moves = currentEvents(events, "move", String(index));
 				if (hasConflict(moves) || hasConflict(folders)) return null;
 				const path = moves[0]?.value ?? scene.path;
+				if (path.startsWith("/")) return path.slice(1);
 				return review.bookFolder && path.startsWith(review.bookFolder + "/")
 					? bookFolder + path.slice(review.bookFolder.length) : path;
 			}),

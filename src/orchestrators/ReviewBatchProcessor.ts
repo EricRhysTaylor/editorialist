@@ -81,6 +81,7 @@ export interface ReviewBatchProcessorHost {
 	): Promise<void>;
 	/** Saves what was accepted in a raw review block, under the batch it is about to be stamped with. `undo` forgets the batch again. */
 	saveRawAcceptances(notePath: string, rawBlock: string, stampedBlock: string, noteText: string, batchId: string): { saved: Promise<void>; undo: () => void };
+	isSeparateReviewPass?(batchId: string): boolean;
 	getSweepRegistryEntry(batchId?: string): ReviewSweepRegistryEntry | null;
 	updateSweepRegistry(
 		batchId: string,
@@ -557,7 +558,7 @@ export class ReviewBatchProcessor {
 			return;
 		}
 
-		const removed = removeImportedReviewBlocks(context.view.editor.getValue());
+		const removed = removeImportedReviewBlocks(context.view.editor.getValue(), undefined, this.host.isSeparateReviewPass);
 		if (removed.removedCount === 0) {
 			new Notice(
 				removed.skippedUnfencedCount > 0
@@ -618,7 +619,7 @@ export class ReviewBatchProcessor {
 		batchId: string,
 		options?: { notify?: boolean },
 	): Promise<CleanupOutcome> {
-		if (isExternalReviewPass(batchId, this.host.getSweepRegistryEntry(batchId))) return { removedCount: 0, skippedUnfencedCount: 0, skipped: true };
+		if (this.host.isSeparateReviewPass?.(batchId) || isExternalReviewPass(batchId, this.host.getSweepRegistryEntry(batchId))) return { removedCount: 0, skippedUnfencedCount: 0, skipped: true };
 		const notify = options?.notify ?? true;
 		const entry = this.host.getSweepRegistryEntry(batchId);
 		if (!entry) {
@@ -648,7 +649,7 @@ export class ReviewBatchProcessor {
 			if (targetChanged()) { skipped = true; break; }
 			const context = this.host.getNoteContextByPath(notePath);
 			if (context) {
-				const removed = removeImportedReviewBlocks(context.view.editor.getValue(), batchId);
+				const removed = removeImportedReviewBlocks(context.view.editor.getValue(), batchId, this.host.isSeparateReviewPass);
 				skippedUnfencedCount += removed.skippedUnfencedCount;
 				if (removed.removedCount > 0) {
 					writeOpenNote(context.view.editor, removed.text);
@@ -666,7 +667,7 @@ export class ReviewBatchProcessor {
 			await saveOpenEditors(this.host.app, file.path);
 			await this.host.app.vault.process(file, (currentText) => {
 				if (targetChanged()) { skipped = true; return currentText; }
-				const removed = removeImportedReviewBlocks(currentText, batchId);
+				const removed = removeImportedReviewBlocks(currentText, batchId, this.host.isSeparateReviewPass);
 				currentRemovedCount = removed.removedCount;
 				skippedUnfencedCount += removed.skippedUnfencedCount;
 				return removed.removedCount > 0 ? removed.text : currentText;
