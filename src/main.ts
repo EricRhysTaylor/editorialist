@@ -309,7 +309,7 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	private readonly store = new ReviewStore();
-	private reviewFilesRead: Promise<void> = Promise.resolve();
+	private reviewFilesRead!: Promise<void>;
 
 	private readonly reviewerDirectory = new ContributorDirectory();
 	private readonly parser = new SuggestionParser(this.reviewerDirectory);
@@ -593,9 +593,9 @@ export default class EditorialistPlugin extends Plugin {
 			this.importEngine.externalReviews = packages;
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
-			this.app.workspace.onLayoutReady(() => {
+			const startReviewFiles = async () => {
 				let timer: number | undefined;
-				const reload = async (startup = false) => {
+				const readFiles = async () => {
 					await packages.load();
 					await this.registry.registerReviewFiles(packages.list().map(item => item.batchId));
 					if (packages.list().some(pass => pass.scenePaths.includes(null))) new Notice("Conflicting scene moves. Check the Reviews folder and sync before continuing.");
@@ -604,7 +604,10 @@ export default class EditorialistPlugin extends Plugin {
 					this.store.clearUnavailableSweeps(id => this.registry.isSeparateReviewPass(id) && packages.status(id) !== "ready");
 					this.resyncSessionForActiveNote();
 					this.refreshReviewPanel();
-					if (!startup) await this.refreshPlanViews();
+				};
+				const reload = async () => {
+					await readFiles();
+					await this.refreshPlanViews();
 				};
 				const migration = new ReviewMigration(this.app, packages, () => this.getCutFolderOverride());
 				const currentReviewScope = async () => {
@@ -700,8 +703,17 @@ export default class EditorialistPlugin extends Plugin {
 					schedule(from);
 					schedule(file.path);
 				}));
-				this.reviewFilesRead = reload(true).catch(() => { new Notice("Review files unavailable. Check sync."); });
+				await readFiles();
+			};
+			// Install the barrier before registering views. Restored leaves can open
+			// before layout-ready, so finish the read before asking them to refresh.
+			this.reviewFilesRead = new Promise<void>(resolve => {
+				this.app.workspace.onLayoutReady(() => {
+					void startReviewFiles().catch(() => { new Notice("Review files unavailable. Check sync."); }).finally(resolve);
+				});
 			});
+			void this.reviewFilesRead.then(() => this.refreshPlanViews())
+				.catch((error: unknown) => console.error("Editorialist: initial plan refresh failed", error));
 		}
 		this.pendingEdits.initialize();
 		this.registerEditorExtension(createReviewDecorationsExtension());
@@ -2649,6 +2661,7 @@ export default class EditorialistPlugin extends Plugin {
 	// The round's edits: review edits from the scenes, plus each directive of
 	// the active book's Editorialism agendas that are still in use.
 	async collectEditMatrix(): Promise<{ scenes: EditMatrixScene[]; startedAt: number; rounds: EditRound[] }> {
+		await this.reviewFilesRead;
 		const scope = this.getActiveBookScopeInfo();
 		const expected = manuscriptScopeKey(scope);
 		const directives: LiveEdit[] = [];
