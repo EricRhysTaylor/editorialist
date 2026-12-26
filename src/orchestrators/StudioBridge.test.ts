@@ -199,11 +199,11 @@ describe("Studio AI feedback", () => {
 	it("keeps feedback inert and attributes the same cleaned contributor as the saved file", async () => {
 		for (const reader of [true, false]) {
 			const { bridge, host, files } = fixture();
-			const input = { ...feedback, reviewer: "Model [test]", items: [{ ...item, answer: "@liz · #loved https://example.com www.example.com" }] };
+			const input = { ...feedback, reviewer: "Model [test]", items: [{ ...item, answer: "@liz · #loved #🔥 #🌿/draft # café https://example.com www.example.com" }] };
 			const result = await (reader ? bridge.importReaderFeedback(input) : bridge.importFeedback(input));
 			const saved = files.get(result.key)!;
-			expect(saved).toContain("@liz · ＃loved");
-			expect(saved).not.toMatch(/#loved|:\/\/|www\./);
+			expect(saved).toContain("@liz · ＃loved ＃🔥 ＃🌿/draft # café");
+			expect(saved).not.toMatch(/#loved|#🔥|#🌿|:\/\/|www\./);
 			expect(host.attribute).toHaveBeenCalledWith(reader ? "Community readers" : "Model ［test］", reader ? "beta-reader" : "ai-editor");
 		}
 	});
