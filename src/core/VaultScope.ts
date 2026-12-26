@@ -153,14 +153,24 @@ const SCENE_ID_KEYS = [
 	"Scene_ID",
 ];
 
+// Obsidian briefly drops the cache after a note write. As with Class, keep
+// the last known values for this file object only until a fresh cache arrives.
+// A fresh cache with no ID explicitly clears the old identity.
+const lastSceneIds = new WeakMap<TFile, string[]>();
+function sceneIdsFor(app: App, file: TFile): string[] {
+	const cache = app.metadataCache.getFileCache(file);
+	if (!cache) return lastSceneIds.get(file) ?? [];
+	const ids = getFrontmatterStringValues(cache.frontmatter, SCENE_ID_KEYS);
+	lastSceneIds.set(file, ids);
+	return ids;
+}
+
 export function getSceneIdForFile(app: App, file: TFile): string | undefined {
-	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-	return getFrontmatterStringValues(frontmatter, SCENE_ID_KEYS)[0]?.trim() || undefined;
+	return sceneIdsFor(app, file)[0]?.trim() || undefined;
 }
 
 export function hasSceneId(app: App, file: TFile, id: string): boolean {
-	return getFrontmatterStringValues(app.metadataCache.getFileCache(file)?.frontmatter, SCENE_ID_KEYS)
-		.some(value => value.trim().toLowerCase() === id.trim().toLowerCase());
+	return sceneIdsFor(app, file).some(value => value.trim().toLowerCase() === id.trim().toLowerCase());
 }
 
 export function matchesSceneId(app: App, file: TFile, sceneId: string): boolean {

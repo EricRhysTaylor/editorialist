@@ -204,6 +204,24 @@ export class ExternalReviewStore {
 		return this.problems.find((issue) => issue.batchId === batchId)?.code ?? "missing";
 	}
 
+	/** Archive is a whole-pass action. Use known paths only to locate the
+	 * pass in the chooser, never to attach feedback to disputed scenes. */
+	inScope(id: string, folder: string, note?: string): boolean {
+		const record = this.records.get(id);
+		if (!record) return false;
+		if (!note && record.bookFolder === folder) return true;
+		const paths = new Set(record.paths.filter((path): path is string => path !== null));
+		for (const [index, path] of record.paths.entries()) {
+			if (path !== null) continue;
+			const original = record.review.scenes[index]?.path;
+			if (original) paths.add(original);
+			for (const event of currentEvents(record.events, "move", String(index))) {
+				paths.add(event.value.startsWith("/") ? event.value.slice(1) : event.value);
+			}
+		}
+		return note ? paths.has(note) : !record.bookFolder && [...paths].some(path => isPathInFolderScope(path, folder));
+	}
+
 	list(): Array<{ batchId: string; importedAt: number; bookFolder: string; archived: boolean; scenePaths: Array<string | null> }> {
 		return this.sorted().map(({ review, archived, paths, bookFolder }) => ({
 			batchId: review.batchId, importedAt: review.importedAt, bookFolder, archived, scenePaths: [...paths],

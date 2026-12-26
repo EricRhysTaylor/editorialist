@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { App, TFile } from "obsidian";
-import { buildConfiguredBookScope, isCutArchivePath, isSceneNoteForScope, matchesSceneId, noteRouteName } from "./VaultScope";
+import { getSceneIdForFile, hasSceneId, buildConfiguredBookScope, isCutArchivePath, isSceneNoteForScope, matchesSceneId, noteRouteName } from "./VaultScope";
 
 describe("buildConfiguredBookScope", () => {
 	it("returns an empty, unstructured scope for a blank override", () => {
@@ -219,4 +219,21 @@ describe("noteRouteName", () => {
 		const files = [fileAt("Book/Part 1/Chapter 1.md"), fileAt("Book/Part 2/Chapter 1.md")];
 		expect(noteRouteName(files[1]!, files)).toBe("Book/Part 2/Chapter 1");
 	});
+});
+
+it("retains scene identity only across a transient metadata gap on the same file", () => {
+	let cache: { frontmatter?: Record<string, string> } | null = { frontmatter: { id: "One" } };
+	const app = { metadataCache: { getFileCache: () => cache } } as unknown as App;
+	const file = { path: "Book/One.md" } as TFile;
+	expect(getSceneIdForFile(app, file)).toBe("One");
+	cache = null;
+	expect(getSceneIdForFile(app, file)).toBe("One");
+	expect(hasSceneId(app, file, "one")).toBe(true);
+	expect(getSceneIdForFile(app, { path: file.path } as TFile)).toBeUndefined();
+	cache = { frontmatter: { id: "Two" } };
+	expect(hasSceneId(app, file, "One")).toBe(false);
+	cache = {};
+	expect(getSceneIdForFile(app, file)).toBeUndefined();
+	cache = null;
+	expect(hasSceneId(app, file, "Two")).toBe(false);
 });
