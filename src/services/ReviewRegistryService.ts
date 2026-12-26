@@ -17,11 +17,12 @@ import {
 	type ActiveBookScopeInfo,
 	getFrontmatterStringValues,
 } from "../core/VaultScope";
-import type {
-	ReviewImportBatch,
-	ReviewImportNoteGroup,
-	ReviewSweepRegistryEntry,
-	ReviewSweepStatus,
+import {
+	isExternalReviewPass,
+	type ReviewImportBatch,
+	type ReviewImportNoteGroup,
+	type ReviewSweepRegistryEntry,
+	type ReviewSweepStatus,
 } from "../models/ReviewImport";
 import type { AuthorQueryStatus, ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
 import type {
@@ -1444,6 +1445,9 @@ export class ReviewRegistryService {
 	// A scan of the active book cannot tell whether another book still
 	// contains the pass. Check the tracked notes before discarding its source.
 	private async hasLiveWordPass(entry?: ReviewSweepRegistryEntry): Promise<boolean> {
+		// Separate passes never have scene blocks. Their source survives
+		// resets, including on devices that cannot display the pilot.
+		if (entry && isExternalReviewPass(entry.batchId)) return true;
 		if (!entry || (!entry.wordMemoLinks?.length && !entry.wordSource)) return false;
 		const paths = new Set([...entry.importedNotePaths, ...entry.sceneOrder,
 			...(entry.wordMemoLinks ?? []).map(link => link.path)]);
@@ -1462,6 +1466,7 @@ export class ReviewRegistryService {
 			delete this.sweepRegistry[batchId];
 			return;
 		}
+		if (isExternalReviewPass(batchId) && this.isArchivedReview?.(batchId) !== false) return;
 		const { contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
 			activeBookSourceFolder, wordMemoLinks, wordSource, totalSuggestions } = entry;
 		this.sweepRegistry[batchId] = {
