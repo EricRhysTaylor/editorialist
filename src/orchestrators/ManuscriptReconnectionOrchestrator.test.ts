@@ -49,6 +49,8 @@ describe("reconnecting a manuscript", () => {
 	it("refreshes after a renamed folder only when saved work followed it", async () => {
 		const followed = makeHost(true);
 		await new ManuscriptReconnectionOrchestrator(followed.host).followFolderRename("Old", "New");
+		expect(followed.host.moveReviews).toHaveBeenCalledWith("Old", "New");
+		expect(followed.host.moveReviews.mock.invocationCallOrder[0]).toBeLessThan(followed.associations.followRename.mock.invocationCallOrder[0]!);
 		expect(followed.associations.followRename).toHaveBeenCalledWith("Old", "New");
 		expect(followed.host.clearReviewState).toHaveBeenCalledOnce();
 
