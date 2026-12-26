@@ -192,7 +192,7 @@ export function wordAnswers(input: {
 	batchId: string;
 	scenes: readonly EditorResponseSceneInput[];
 	replies: Readonly<Record<string, string>>;
-}): { expected: number; answerFor: (placement: WordPlacement) => string | null } {
+}): { expected: number; unlinked: number; answerFor: (placement: WordPlacement) => string | null } {
 	type Place = { answer: string | null; used: boolean };
 	const places = new Map<string, Place[]>();
 	const comments = new Map<string, string>();
@@ -228,8 +228,12 @@ export function wordAnswers(input: {
 			else comments.set(change, reply);
 		}
 	}
+	const prefix = `word-comment::${input.batchId}::`;
+	const unlinked = Object.entries(input.replies).filter(([key, reply]) =>
+		key.startsWith(prefix) && reply.trim() && !addressed.has(key.slice(prefix.length))).length;
 	return {
-		expected: expected + comments.size + addressed.size,
+		unlinked,
+		expected: expected + comments.size + addressed.size + unlinked,
 		answerFor: (placement) => {
 			const change = changeKey(placement.operation, placement.original, placement.revised);
 			if (placement.operation === "memo") {
