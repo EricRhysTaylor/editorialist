@@ -15,10 +15,21 @@ const TAG = /<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))
 const ATTRIBUTE = /([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
 
+// XML 1.0 character ranges. Reject the whole part rather than changing a comment ID or its text.
+function xmlCharacter(value: number): string {
+	if (value === 9 || value === 10 || value === 13 ||
+		(value >= 0x20 && value <= 0xd7ff) || (value >= 0xe000 && value <= 0xfffd) ||
+		(value >= 0x10000 && value <= 0x10ffff)) {
+		return String.fromCodePoint(value);
+	}
+	throw new Error("Invalid numeric character reference in Word XML.");
+}
+
 export function decodeXmlEntities(text: string): string {
-	return text.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_match, entity: string) => {
-		if (entity.startsWith("#x")) return String.fromCodePoint(parseInt(entity.slice(2), 16));
-		if (entity.startsWith("#")) return String.fromCodePoint(parseInt(entity.slice(1), 10));
+	return text.replace(/&(?:(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);|#)/g, (_match, entity?: string) => {
+		if (!entity) throw new Error("Malformed numeric character reference in Word XML.");
+		if (entity.startsWith("#x")) return xmlCharacter(parseInt(entity.slice(2), 16));
+		if (entity.startsWith("#")) return xmlCharacter(parseInt(entity.slice(1), 10));
 		return NAMED_ENTITIES[entity] ?? "";
 	});
 }
