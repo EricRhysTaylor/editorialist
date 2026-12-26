@@ -1110,7 +1110,9 @@ export class ImportEngine {
 				lines.push(`Issues: ${memo.issues}`);
 			}
 			if (memo.body && !memo.strengths && !memo.issues) {
-				lines.push(memo.body);
+				// Literal Word prose may start with a recognized field label.
+				lines.push(memo.source.wordCommentId && /^[\w -]+:/u.test(memo.body)
+					? `Body: ${memo.body}` : memo.body);
 			} else if (memo.body) {
 				lines.push(`Notes: ${memo.body}`);
 			}

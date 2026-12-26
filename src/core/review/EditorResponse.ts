@@ -42,6 +42,7 @@ export interface EditorResponseCounts {
 }
 
 export interface EditorResponse {
+	unlinkedReplies?: number;
 	reviewer: string;
 	bookLabel?: string;
 	date: string;
@@ -190,9 +191,6 @@ export function editorResponseParagraphs(response: EditorResponse): DocxParagrap
 // the document names one, and no answer lands twice.
 export function wordAnswers(input: {
 	batchId: string;
-	// Only supply IDs from the import record when the writer verifies the
-	// retained file's digest before any placement callback.
-	retainedCommentIds?: ReadonlySet<string>;
 	scenes: readonly EditorResponseSceneInput[];
 	replies: Readonly<Record<string, string>>;
 }): { expected: number; unlinked: number; answerFor: (placement: WordPlacement) => string | null } {
@@ -242,11 +240,6 @@ export function wordAnswers(input: {
 			if (placement.operation === "memo") {
 				const match = addressed.get(placement.commentIds[0] ?? "");
 				if (match) return match.change === change ? match.reply : null;
-				const id = placement.commentIds[0];
-				if (id && input.retainedCommentIds?.has(id)) {
-					const saved = input.replies[prefix + id]?.trim();
-					if (saved) return saved;
-				}
 				const legacy = comments.get(change);
 				if (!legacy) return null;
 				if (matchedLegacy.has(change)) throw new Error("Several Word comments match an old reply. Save a letter instead and check each comment.");

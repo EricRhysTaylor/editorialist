@@ -1113,6 +1113,9 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		service.setEditorReply("word-comment::word::7", "Keep this.");
 		if (mode === "single") await service.resetBatchHistory("word");
 		else await service.resetAllRevisionHistory();
+		// A second reset can occur while another book is active.
+		await service.updateSweepRegistry("word", { importedNotePaths: [], status: "cleaned" });
+		await service.resetAllRevisionHistory();
 		const entry = service.getSweepRegistryEntry("word");
 		expect(entry).toMatchObject({ wordMemoLinks, wordSource });
 		expect(entry?.responseSavedAt).toBeUndefined();

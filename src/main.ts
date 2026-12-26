@@ -1916,17 +1916,17 @@ export default class EditorialistPlugin extends Plugin {
 		const batch = await this.collectBatchScenes(batchId);
 		if (!batch?.reviewer || batch.reviewer.kind !== "human") return null;
 		const replies = this.registry.getEditorReplies();
-		if (wordAnswers({ batchId, scenes: batch.scenes, replies }).unlinked) {
-			new Notice("Some saved replies no longer match a comment. They are still saved, but will be missing from the letter.");
-		}
-		return composeEditorResponse({
+		const response = composeEditorResponse({
 			batchId,
 			reviewer: batch.reviewer.displayName,
 			bookLabel: batch.entry.activeBookLabel,
 			date: new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }),
 			scenes: batch.scenes,
-			replies: this.registry.getEditorReplies(),
+			replies,
 		});
+		const { unlinked } = wordAnswers({ batchId, scenes: batch.scenes, replies });
+		if (unlinked) response.unlinkedReplies = unlinked;
+		return response;
 	}
 
 	async openEditorResponse(batchId?: string, focusKey?: string): Promise<void> {
@@ -1935,6 +1935,9 @@ export default class EditorialistPlugin extends Plugin {
 		if (!id || !response) {
 			new Notice("There is no editor's pass to respond to. A response is made from an editor's changes while they are still in your scenes.");
 			return;
+		}
+		if (response.unlinkedReplies) {
+			new Notice("Some saved replies have no matching comment here. They remain saved and will be omitted from both exports.");
 		}
 		new EditorResponseModal(this.app, this, id, response, focusKey).open();
 	}
@@ -2046,7 +2049,6 @@ export default class EditorialistPlugin extends Plugin {
 		}
 		const answers = wordAnswers({
 			batchId, scenes: batch.scenes, replies: this.registry.getEditorReplies(),
-			retainedCommentIds: source.digest ? new Set(batch.entry.wordMemoLinks?.flatMap(row => row.ids)) : undefined,
 		});
 		if (answers.expected === 0) {
 			new Notice("Nothing to write yet. Reply to a comment, or reject a change, first.");
@@ -2065,7 +2067,7 @@ export default class EditorialistPlugin extends Plugin {
 			return null;
 		}
 		if (result.placed === 0 || result.placed > answers.expected) {
-			new Notice("Some replies could not be matched safely. Check the original Word file or save a letter instead.");
+			new Notice("No replies could be placed safely. Check the original comments and the saved Word file.");
 			return null;
 		}
 		if (!(await this.ensureVaultFolder(RESPONSES_FOLDER))) return null;
