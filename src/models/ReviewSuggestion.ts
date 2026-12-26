@@ -55,6 +55,8 @@ export interface ReviewContributor {
 }
 
 export interface ReviewSourceRef {
+	// Scoped to the Word document retained for this batch.
+	wordCommentId?: string;
 	studioId?: string;
 	blockIndex: number;
 	entryIndex: number;

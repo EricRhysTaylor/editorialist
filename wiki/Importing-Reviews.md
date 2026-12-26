@@ -8,6 +8,18 @@ Check the file summary for omitted fenced blocks. If you meant to include a lett
 
 **Change**, closing the dialog, disabling Editorialist or quitting Obsidian removes the temporary attachment. After an interruption, Editorialist checks for its abandoned attachments the next time it loads. Copies already attached to a chat are outside Editorialist.
 
+## Where your reviews live
+
+Each new Word or pasted review gets its own file in `Editorialist/Reviews` in your vault. Keep this folder with the book when you sync or back up. It can contain private comments and passages. Applying an edit still changes your manuscript. Importing, archiving and restoring a review leave the scene text alone. Use **Editorialist: Archive or restore a separate review** in the command palette to hide or reopen a pass.
+
+### Move earlier imports once per book
+
+1. Update Editorialist on all your devices, finish syncing and close the book on other devices. Back up the vault.
+2. Choose your book and run **Editorialist: Move review batches out of scenes**. Check the book name and the number of scenes before continuing.
+3. Editorialist saves full scene copies under `Editorialist/Review migration backups` in the vault. These private copies may sync. It checks the separate reviews before removing the original blocks. Keep the backups until you have checked your scenes and reviews. Older versions cannot read separate reviews.
+
+If a scene or block cannot be identified safely, leave the original in place. Check sync and the scene named in the notice. Run the command again after resolving the issue. An interrupted move can use the copies already saved. The command skips completed moves. A manually pasted, unregistered block stays in its note.
+
 ## Bringing notes back
 
 Choose **Preview scenes** (or **Preview notes** for notes) if a passage is missing or appears more than once. This also applies to advice without replacement text. **Import anyway** can place unmatched feedback in the open note.
@@ -27,7 +39,7 @@ The launcher's template includes two output formats. They are different objects 
 | Object | Use it for | When you get it | Where it goes |
 |---|---|---|---|
 | **Pass** | Concrete suggestions for specific passages in specific scenes | After an AI review, or after an AI converts human notes into Editorialist format | Imported through the review launcher, then split into per-scene review blocks |
-| **Review block** | The scene-local copy of the imported suggestions | Created by Editorialist when you import feedback | Appended to the bottom of each targeted scene note |
+| **Review block** | The suggestions for one scene | Created by Editorialist when you import feedback | Saved with the other scenes in the separate review file |
 | **Editorialism file** | Structural or manuscript-level guidance that should be worked as a checklist | When feedback is broader than scene-targeted line edits | Saved as a separate file under `Editorialist/<Book>/<Title>.md` |
 
 Most feedback arrives as a **pass**. Use an **Editorialism file** when the output is a durable checklist: subplot work, design rules, multi-scene directives, or manuscript-level guidance.
@@ -239,7 +251,7 @@ Run **Open review launcher** (command palette). The launcher modal:
 3. **Preview scenes** — check which scenes would receive feedback and which entries could not be placed. **Review mis-targeted entries** opens the correction step when needed. Otherwise use **Import placed entries** when some entries are omitted, or **Import and start review** when everything is placed. The action is disabled when nothing resolves.
 4. **Copy instructions for AI** — step 1 copies the full format guidance, both templates, and your book's actual scene-ID list to the clipboard.
 
-Import appends review blocks to the targeted scene notes. Nothing else in the note is touched, and no suggestion is applied until you act on it in [Line edits](Line-Edits).
+Import saves the review separately in your vault, and no suggestion is applied until you act on it in [Line edits](Line-Edits).
 
 Replies to the Editorialisms panel's **Draft fixes with AI…** and **Hand off to AI** prompts are ordinary passes and come in the same way — see [Handing directives to AI](Editorialisms-Panel#handing-directives-to-ai).
 

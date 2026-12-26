@@ -1100,6 +1100,45 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		expect((await service.resetBatchHistory("b1")).removedSweep).toBe(true);
 	});
 
+	it.each(["one", "all"])("refuses a stale %s reset if the source changes during the read", async mode => {
+		const app = mutableApp(new Map([["A.md", reviewNote("word")]]));
+		const { service } = makeService({ app, engine: makeEngine({ "A.md": [suggestion("r1", "pending")] }) });
+		await service.recordImportedBatch(batch("word", 1), [group("A.md")], "in_progress", "A.md");
+		await service.updateSweepRegistry("word", { wordSource: { path: "Ed.docx", editor: "Ed" } });
+		vi.spyOn(app.vault, "cachedRead").mockImplementationOnce(async () => {
+			await service.updateSweepRegistry("word", { responseSavedAt: 99 }, { persist: false });
+			return reviewNote("word");
+		});
+		await expect(mode === "one" ? service.resetBatchHistory("word") : service.resetAllRevisionHistory())
+			.rejects.toThrow(/changed/);
+		expect(service.getSweepRegistryEntry("word")?.responseSavedAt).toBe(99);
+	});
+
+	it.each(["word-comment::word::7", "comment::word::question", "A.md::reply::word::edit", ""])(
+		"retains a live Word pass across resets but forgets cleaned passes (%s)", async key => {
+		const texts = new Map([["A.md", reviewNote("word")]]);
+		const { service } = makeService({
+			app: mutableApp(texts),
+			engine: makeEngine({ "A.md": [suggestion("r1", "pending")] }),
+		});
+		await service.recordImportedBatch(batch("word", 1), [group("A.md")], "in_progress", "A.md");
+		const wordMemoLinks = [{ path: "A.md", ids: ["7"], fingerprints: ["1:55"] }];
+		const wordSource = { path: "Ed.docx", editor: "Ed" };
+		await service.updateSweepRegistry("word", { wordMemoLinks, wordSource, responseSavedAt: 5 });
+		if (key) service.setEditorReply(key, "Keep this.");
+		await service.resetBatchHistory("word");
+		// A second reset can occur while another book is active.
+		await service.updateSweepRegistry("word", { importedNotePaths: [], status: "cleaned" });
+		await service.resetAllRevisionHistory();
+		const entry = service.getSweepRegistryEntry("word");
+		expect(entry).toMatchObject({ wordMemoLinks, wordSource });
+		expect(entry?.responseSavedAt).toBeUndefined();
+		if (key) expect(service.getEditorReplies()[key]).toBe("Keep this.");
+		texts.set("A.md", "Only prose.");
+		await service.resetBatchHistory("word");
+		expect(service.getSweepRegistryEntry("word")).toBeNull();
+	});
+
 	it("a deleted note drops its record and cleans the sweep, but an empty listing never wipes the index", async () => {
 		const texts = new Map([["B.md", `Prose.\n\n${reviewNote("b2")}\n`], ["Other.md", "Nothing here.\n"]]);
 		const { service } = makeService({

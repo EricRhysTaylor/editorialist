@@ -179,7 +179,7 @@ export class EditorResponseModal extends Modal {
 				const hadReply = Boolean(item.reply.trim());
 				item.reply = value;
 				this.plugin.saveEditorReply(item.key, value);
-				if (this.folder && item.kind === "comment" && item.key.includes("Studio · ")) {
+				if (this.folder && item.kind === "comment" && item.text.includes("Studio · ")) {
 					this.studioDrafts.set(item.key, value);
 					window.clearTimeout(this.draftTimer);
 					this.draftTimer = window.setTimeout(() => this.syncDrafts(), 450);
@@ -203,7 +203,7 @@ export class EditorResponseModal extends Modal {
 		if (placement) {
 			saved.createDiv({
 				text: `${placement.placed} ${placement.placed === 1 ? "reply is" : "replies are"} in the file as comments, next to the editor's notes and changes.`
-					+ (missing > 0 ? ` ${missing} could not be placed; save as a letter to send ${missing === 1 ? "it" : "them"} too.` : ""),
+					+ (missing > 0 ? ` ${missing} could not be placed. Check the saved copy before sharing.` : ""),
 			});
 		}
 		const files = desktopFileActions(this.app);
