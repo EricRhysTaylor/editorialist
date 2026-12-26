@@ -330,7 +330,6 @@ export default class EditorialistPlugin extends Plugin {
 			const store = this.importEngine.externalReviews;
 			if (!store) return;
 			await store.recordRename(from, to, true);
-			await store.load();
 		},
 		clearReviewState: () => this.clearReviewState(),
 		syncOperationalMetadata: () => this.registry.syncOperationalMetadata(),
@@ -673,11 +672,6 @@ export default class EditorialistPlugin extends Plugin {
 				this.registerEvent(this.app.vault.on("rename", (file, from) => {
 					schedule(from);
 					schedule(file.path);
-					if (file instanceof TFolder || (file instanceof TFile && file.extension === "md")) {
-						void packages.recordRename(from, file.path, file instanceof TFolder).then(count => {
-							if (count) schedule(EXTERNAL_REVIEWS_FOLDER);
-						}).catch(() => new Notice("Could not update the review link after moving a scene. Check the Reviews folder."));
-					}
 				}));
 				reviewFilesRead = reload().catch(() => { new Notice("Review files unavailable. Check sync."); });
 			});
@@ -845,7 +839,11 @@ export default class EditorialistPlugin extends Plugin {
 						});
 					} else if (file instanceof TFile && file.extension === "md") {
 						const newPath = file.path;
-						this.manuscriptRenameQueue = this.manuscriptRenameQueue.then(() => this.handleNoteRenamed(oldPath, newPath)).catch((error: unknown) => {
+						this.manuscriptRenameQueue = this.manuscriptRenameQueue.then(async () => {
+							// An open review must follow the move before session reconciliation.
+							await this.importEngine.externalReviews?.recordRename(oldPath, newPath);
+							await this.handleNoteRenamed(oldPath, newPath);
+						}).catch((error: unknown) => {
 							console.error("Editorialist: note rename tracking failed", error);
 							new Notice(error instanceof Error ? `Note moved. ${error.message}` : "Note moved, but its saved review references could not be updated. Check the manuscript target before continuing.", 12000);
 						});

@@ -1491,13 +1491,14 @@ export class ReviewRegistryService {
 			delete this.sweepRegistry[batchId];
 			return;
 		}
-		if (isExternalReviewPass(batchId, entry) && this.isArchivedReview?.(batchId) !== false) return;
+		const archived = isExternalReviewPass(batchId, entry) ? this.isArchivedReview?.(batchId) : false;
+		if (archived === undefined) return;
 		const { contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
 			activeBookSourceFolder, wordMemoLinks, wordSource, totalSuggestions } = entry;
 		this.sweepRegistry[batchId] = {
-			batchId, contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
+			batchId, contentHash, importedAt, importedNotePaths: archived ? [] : importedNotePaths, sceneOrder, activeBookLabel,
 			activeBookSourceFolder, separateReview: entry.separateReview, wordMemoLinks, wordSource, totalSuggestions,
-			status: "in_progress", updatedAt: Date.now(),
+			status: archived ? "cleaned" : "in_progress", updatedAt: Date.now(),
 		};
 	}
 

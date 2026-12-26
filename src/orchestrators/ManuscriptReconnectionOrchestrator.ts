@@ -54,6 +54,7 @@ export class ManuscriptReconnectionOrchestrator {
 
 	/** A folder renamed in the vault: saved work follows it when it was a manuscript's. */
 	async followFolderRename(oldPath: string, newPath: string): Promise<void> {
+		await this.host.moveReviews?.(oldPath, newPath);
 		if (await this.host.associations.followRename(oldPath, newPath)) await this.refreshViews();
 	}
 

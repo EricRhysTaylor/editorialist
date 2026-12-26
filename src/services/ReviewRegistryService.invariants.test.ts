@@ -1421,6 +1421,28 @@ describe("reviews kept beside the scenes", () => {
 		expect(service.resolveCurrentBatchId(null, "Only prose.", "B.md")).toBeNull();
 	});
 
+	it.each(["one", "all"])("resets %s archived review history without reviving it or losing its origin", async mode => {
+		const first = setup().service;
+		first.isArchivedReview = () => false;
+		await first.syncSceneInventory();
+		const saved = JSON.parse(JSON.stringify(first.buildPluginData([]))) as EditorialistPluginData;
+		Object.assign(saved.sweepRegistry[id]!, {
+			acceptedCount: 2, rejectedCount: 1, rewrittenCount: 1, deferredCount: 1,
+			responseSavedAt: 22, studioAcceptedIds: ["item"], contributorId: "person",
+		});
+		const { service } = makeService({ app: makeApp([{ path: "A.md", text: "Only prose." }]) });
+		service.isArchivedReview = () => true;
+		service.load(saved);
+		if (mode === "one") await service.resetBatchHistory(id);
+		else await service.resetAllRevisionHistory();
+		const result = service.getSweepRegistryEntry(id);
+		expect(result).toMatchObject({ status: "cleaned", separateReview: true, importedNotePaths: [] });
+		expect(result?.studioAcceptedIds).toBeUndefined();
+		expect(result?.responseSavedAt).toBeUndefined();
+		expect(result?.contributorId).toBeUndefined();
+		expect(result?.acceptedCount ?? 0).toBe(0);
+	});
+
 	it("marks a recovered pass as separate, and a start before the files load loses nothing", async () => {
 		const first = setup().service;
 		first.isArchivedReview = () => false;
