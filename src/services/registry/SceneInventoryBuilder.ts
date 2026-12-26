@@ -10,7 +10,7 @@
 // the same effective-status tally as the combined scene inventory.
 
 import type { TFile } from "obsidian";
-import { findImportedReviewBlocks } from "../../core/ReviewBlockFormat";
+import { findImportedReviewBlocks, reviewsOutsideNote } from "../../core/ReviewBlockFormat";
 import { getSweepStatus, tallySuggestionStatuses } from "../../core/review/SweepCompletion";
 import type { ReviewSession, ReviewSuggestion } from "../../models/ReviewSuggestion";
 import type {
@@ -119,7 +119,7 @@ export class SceneInventoryBuilder {
 		for (const file of [...scoped, ...outside]) {
 			scannedPaths.add(file.path);
 			const noteText = await this.deps.resolveNoteText(file);
-			const importedBlocks = [noteText, ...(this.deps.externalBlocks?.(file.path) ?? [])].flatMap(text => findImportedReviewBlocks(text));
+			const importedBlocks = [noteText, ...reviewsOutsideNote(noteText, this.deps.externalBlocks?.(file.path) ?? [])].flatMap(text => findImportedReviewBlocks(text));
 			if (importedBlocks.length === 0) {
 				continue;
 			}
@@ -205,7 +205,7 @@ export class SceneInventoryBuilder {
 		session: ReviewSession,
 	): Promise<SceneReviewRecord | null> {
 		const noteText = await this.deps.resolveNoteText(file);
-		const importedBlocks = [noteText, ...(this.deps.externalBlocks?.(file.path) ?? [])].flatMap(text => findImportedReviewBlocks(text));
+		const importedBlocks = [noteText, ...reviewsOutsideNote(noteText, this.deps.externalBlocks?.(file.path) ?? [])].flatMap(text => findImportedReviewBlocks(text));
 		if (importedBlocks.length === 0) {
 			return null;
 		}

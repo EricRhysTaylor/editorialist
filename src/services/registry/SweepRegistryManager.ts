@@ -71,7 +71,7 @@ export class SweepRegistryManager {
 
 		// Builds without package support keep synced records intact but never
 		// offer them as work or as duplicate inline imports.
-		if (isExternalReviewPass(batchId) && this.deps.isArchivedReview?.(batchId) === undefined) return null;
+		if (isExternalReviewPass(batchId, registry[batchId]) && this.deps.isArchivedReview?.(batchId) === undefined) return null;
 		return registry[batchId] ?? null;
 	}
 
@@ -245,7 +245,7 @@ export class SweepRegistryManager {
 			// A package can arrive after the manuscript on a second device.
 			// Keep absent packages until an explicit archive. For a partial
 			// scan, update the remaining scenes without marking the pass done.
-			const separate = isExternalReviewPass(entry.batchId);
+			const separate = isExternalReviewPass(entry.batchId, entry);
 			const archived = separate ? this.deps.isArchivedReview?.(entry.batchId) : false;
 			if (separate && (archived === undefined || (!archived && currentPaths.length === 0))) {
 				nextRegistry[entry.batchId] = entry;

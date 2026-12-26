@@ -190,7 +190,9 @@ export class ReviewBatchProcessor {
 
 		if (!startReview) {
 			new Notice(
-				`Imported ${describeImportedEntries(importedGroups)} into ${importedGroups.length} note${importedGroups.length === 1 ? "" : "s"}.`,
+				this.host.getImportEngine().externalReviews
+					? `Saved ${describeImportedEntries(importedGroups)} in Editorialist/Reviews. Your scenes are unchanged.`
+					: `Imported ${describeImportedEntries(importedGroups)} into ${importedGroups.length} note${importedGroups.length === 1 ? "" : "s"}.`,
 			);
 		}
 
@@ -221,6 +223,19 @@ export class ReviewBatchProcessor {
 
 		const batch = await this.inspectReviewBatch(rawText, { activeNotePath: context.filePath });
 		if (!(await this.confirmDuplicateImport(batch))) {
+			return;
+		}
+
+		if (this.host.getImportEngine().externalReviews) {
+			if (batch.groups.length !== 1 || batch.groups[0]?.filePath !== context.filePath ||
+				!batch.groups[0].isReady || batch.unroutedMemos.length || context.view.file?.path !== context.filePath) {
+				new Notice("Open Import to check the destination for each review.");
+				return;
+			}
+			const groups = await this.host.getImportEngine().importBatch(batch);
+			if (!groups.length) return;
+			await this.host.recordImportedBatch(batch, groups, "in_progress", context.filePath);
+			if (startReview) await this.host.startGuidedSweep(batch.batchId, batch.createdAt, [context.filePath]);
 			return;
 		}
 
@@ -257,6 +272,10 @@ export class ReviewBatchProcessor {
 	// mutated is the active one (the block's own range). Gated by the
 	// detectFileWrittenReviewBlocks setting at the call site.
 	async formalizeAuthoredReviewBlockInActiveNote(startReview: boolean): Promise<void> {
+		if (this.host.getImportEngine().externalReviews) {
+			new Notice("This block is still in your note. To keep it separately, cut the block and paste it into Import.");
+			return;
+		}
 		const context = this.host.getActiveNoteContext();
 		if (!context) {
 			new Notice("No active Markdown note to import from.");
@@ -583,7 +602,7 @@ export class ReviewBatchProcessor {
 		batchId: string,
 		options?: { notify?: boolean },
 	): Promise<CleanupOutcome> {
-		if (isExternalReviewPass(batchId)) return { removedCount: 0, skippedUnfencedCount: 0, skipped: true };
+		if (isExternalReviewPass(batchId, this.host.getSweepRegistryEntry(batchId))) return { removedCount: 0, skippedUnfencedCount: 0, skipped: true };
 		const notify = options?.notify ?? true;
 		const entry = this.host.getSweepRegistryEntry(batchId);
 		if (!entry) {

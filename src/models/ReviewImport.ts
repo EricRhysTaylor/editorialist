@@ -144,6 +144,7 @@ export function isLocalNoteBatch(batch: ReviewImportBatch): boolean {
 }
 
 export interface ReviewSweepRegistryEntry {
+	separateReview?: boolean;
 	batchId: string;
 	contentHash: string;
 	activeBookLabel?: string;
@@ -183,6 +184,7 @@ export interface ReviewSweepRegistryEntry {
 
 // Reserve only the generated pilot ID format. Legacy imports may have
 // arbitrary names starting with "external-".
-export function isExternalReviewPass(batchId?: string): boolean {
+export function isExternalReviewPass(batchId?: string, entry?: { separateReview?: boolean } | null): boolean {
+	if (entry?.separateReview) return true;
 	return !!batchId && /^external-batch-[0-9a-z]+-[0-9a-f]{8}$/.test(batchId);
 }

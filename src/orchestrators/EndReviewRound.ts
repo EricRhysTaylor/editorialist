@@ -26,7 +26,7 @@ export function getEndableRoundBatches(
 	currentBatchId: string | null,
 ): ReviewSweepRegistryEntry[] {
 	return entries.filter((entry) => {
-		if (isExternalReviewPass(entry.batchId) || entry.status === "ended_early" || entry.status === "cleaned" || entry.importedNotePaths.length === 0) return false;
+		if (isExternalReviewPass(entry.batchId, entry) || entry.status === "ended_early" || entry.status === "cleaned" || entry.importedNotePaths.length === 0) return false;
 		return scopeFolder !== null
 			? entry.importedNotePaths.every((path) => isPathInFolderScope(path, scopeFolder))
 			: entry.batchId === currentBatchId;

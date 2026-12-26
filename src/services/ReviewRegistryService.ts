@@ -116,7 +116,7 @@ function rawEntryOf({ operation, executionMode, contributor: { raw }, why, sourc
 }
 
 export class ReviewRegistryService {
-	isArchivedReview?: (id: string) => boolean;
+	isArchivedReview?: (id: string) => boolean | undefined;
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
 	private reread: Promise<void> | null = null;
@@ -496,6 +496,18 @@ export class ReviewRegistryService {
 		}
 
 		return this.isSceneClassNote(notePath) && isPathInFolderScope(notePath, this.activeBookScope.sourceFolder);
+	}
+
+	async registerReviewFiles(ids: string[]): Promise<void> {
+		let dirty = false;
+		for (const id of ids) {
+			const entry = this.sweepRegistry[id];
+			if (entry && !isExternalReviewPass(id, entry)) {
+				entry.separateReview = true;
+				dirty = true;
+			}
+		}
+		if (dirty) await this.persistData();
 	}
 
 	getSweepRegistryEntries(): ReviewSweepRegistryEntry[] {
@@ -1447,7 +1459,7 @@ export class ReviewRegistryService {
 	private async hasLiveWordPass(entry?: ReviewSweepRegistryEntry): Promise<boolean> {
 		// Separate passes never have scene blocks. Their source survives
 		// resets, including on devices that cannot display the pilot.
-		if (entry && isExternalReviewPass(entry.batchId)) return true;
+		if (entry && isExternalReviewPass(entry.batchId, entry)) return true;
 		if (!entry || (!entry.wordMemoLinks?.length && !entry.wordSource)) return false;
 		const paths = new Set([...entry.importedNotePaths, ...entry.sceneOrder,
 			...(entry.wordMemoLinks ?? []).map(link => link.path)]);
@@ -1466,12 +1478,12 @@ export class ReviewRegistryService {
 			delete this.sweepRegistry[batchId];
 			return;
 		}
-		if (isExternalReviewPass(batchId) && this.isArchivedReview?.(batchId) !== false) return;
+		if (isExternalReviewPass(batchId, entry) && this.isArchivedReview?.(batchId) !== false) return;
 		const { contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
 			activeBookSourceFolder, wordMemoLinks, wordSource, totalSuggestions } = entry;
 		this.sweepRegistry[batchId] = {
 			batchId, contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
-			activeBookSourceFolder, wordMemoLinks, wordSource, totalSuggestions,
+			activeBookSourceFolder, separateReview: entry.separateReview, wordMemoLinks, wordSource, totalSuggestions,
 			status: "in_progress", updatedAt: Date.now(),
 		};
 	}

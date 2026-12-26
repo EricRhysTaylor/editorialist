@@ -292,11 +292,13 @@ function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor 
 	return null;
 }
 
+import { ReviewMigration, ReviewMigrationError } from "./services/ReviewMigration";
 import { ExternalReviewStore } from "./services/ExternalReviewStore";
 import { EXTERNAL_REVIEWS_FOLDER } from "./core/review/ExternalReviewPackage";
 
-declare const __EXTERNAL_WORD_PILOT__: boolean;
-const externalWordPilot = typeof __EXTERNAL_WORD_PILOT__ !== "undefined" && __EXTERNAL_WORD_PILOT__;
+const reviewFolder = (folder?: string | null) => folder?.trim() ? normalizePath(folder.trim()).replace(/\/+$/, "") : "";
+const passCount = (n: number) => n + (n === 1 ? " pass" : " passes");
+const sceneCount = (n: number) => n + (n === 1 ? " scene" : " scenes");
 
 export default class EditorialistPlugin extends Plugin {
 	private readonly store = new ReviewStore();
@@ -573,21 +575,55 @@ export default class EditorialistPlugin extends Plugin {
 			async () => { await this.registry.refreshActiveBookScope(); return this.registry.getActiveBookScopeInfo(); },
 			() => this.getCutFolderOverride(),
 		);
-		if (externalWordPilot) {
+		{
 			const packages = new ExternalReviewStore(this.app);
 			this.importEngine.externalReviews = packages;
-			this.registry.isArchivedReview = id => packages.status(id) === "archived";
+			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			this.app.workspace.onLayoutReady(() => {
 				let timer: number | undefined;
 				const reload = async () => {
 					await packages.load();
+					await this.registry.registerReviewFiles(packages.list().map(item => item.batchId));
 					if (packages.issues.length) new Notice("Some review files could not be opened. Check the Reviews folder and sync.");
 					await this.registry.syncSceneInventory();
 					this.resyncSessionForActiveNote();
 					this.refreshReviewPanel();
 				};
+				const migration = new ReviewMigration(this.app, packages, () => this.getCutFolderOverride());
+				let moving = false;
+				this.addCommand({
+					id: "move-reviews-out-of-scenes",
+					name: "Move review batches out of scenes",
+					callback: async () => {
+						if (moving) return;
+						moving = true;
+						try {
+							const folder = this.getActiveBookScopeInfo().sourceFolder ?? "";
+							const plan = await migration.preview(folder, this.registry.getSweepRegistryEntries());
+							if (!plan.sceneCount) {
+								new Notice("No imported review batches to move in this book.");
+								return;
+							}
+							const choice = await openEditorialistChoiceModal(this.app, {
+								title: "Move review batches out of scenes?",
+								description: `${folder} · ${passCount(plan.batchCount)} in ${sceneCount(plan.sceneCount)}. A full copy of each scene will stay in Editorialist/Review migration backups in this vault and may sync to other devices. Only verified review blocks move to Editorialist/Reviews. Update Editorialist on all devices first.`,
+								choices: [{value: "cancel", label: "Cancel"}, {value: "move", label: "Back up and move reviews"}],
+							});
+							if (choice !== "move" || this.getActiveBookScopeInfo().sourceFolder !== folder) return;
+							const result = await migration.run(plan);
+							await reload();
+							new Notice(`Moved ${passCount(result.batchCount)} from ${sceneCount(result.sceneCount)}. Backup saved in Editorialist/Review migration backups.`);
+						} catch (error) {
+							await reload().catch(() => new Notice("Review files unavailable. Check sync before trying again."));
+							new Notice(error instanceof ReviewMigrationError ? error.problems.slice(0, 3).join("\n") : "Check the Reviews folder and the migration backups before trying again.");
+						} finally {
+							moving = false;
+						}
+					},
+				});
 				const schedule = (path: string) => {
+					if (moving) return;
 					if (!path.startsWith(EXTERNAL_REVIEWS_FOLDER + "/") && path !== EXTERNAL_REVIEWS_FOLDER) return;
 					window.clearTimeout(timer);
 					timer = window.setTimeout(() => void reload().catch(() => new Notice("Review files unavailable. Check sync.")), 500);
@@ -595,18 +631,18 @@ export default class EditorialistPlugin extends Plugin {
 				this.register(() => window.clearTimeout(timer));
 				this.addCommand({
 					id: "manage-separate-reviews",
-					name: "Archive or restore a separate Word review",
+					name: "Archive or restore a separate review",
 					callback: async () => {
 						try {
 							await packages.load();
-							const folder = this.getActiveBookScopeInfo().sourceFolder ?? "";
-							const passes = packages.list().filter(pass => pass.bookFolder === folder && isExternalReviewPass(pass.batchId));
+							const folder = reviewFolder(this.getActiveBookScopeInfo().sourceFolder);
+							const passes = packages.list().filter(pass => reviewFolder(pass.bookFolder) === folder);
 							if (!passes.length) {
-								new Notice("No separate Word reviews for this book.");
+								new Notice("No separate reviews for this book.");
 								return;
 							}
 							const id = await openEditorialistChoiceModal(this.app, {
-								title: "Separate Word reviews",
+								title: "Separate reviews",
 								description: "Archive to hide a review or restore to show it again. Both keep the review files and leave your scenes unchanged.",
 								choices: passes.map(pass => ({
 									value: pass.batchId,
@@ -615,7 +651,7 @@ export default class EditorialistPlugin extends Plugin {
 								})),
 							});
 							const pass = passes.find(item => item.batchId === id);
-							if (!pass || (this.getActiveBookScopeInfo().sourceFolder ?? "") !== folder) return;
+							if (!pass || reviewFolder(this.getActiveBookScopeInfo().sourceFolder) !== folder) return;
 							await packages.setArchived(pass.batchId, !pass.archived);
 							await reload();
 						} catch {
@@ -902,7 +938,6 @@ export default class EditorialistPlugin extends Plugin {
 			isBatchImported: (batch) => this.registry.findDuplicateSweep(batch) !== null,
 			isEditorialismSaved: async (rawText) => this.isEditorialismSavedFromText(rawText),
 			onReadClipboardText: async () => this.batchProcessor.readClipboardText(),
-			externalWordPilot,
 			onImportBatch: (batch, startReview, afterImport) => this.batchProcessor.importReviewBatch(batch, startReview, afterImport),
 			onLinkWordThreads: async (batchId, conversion) => {
 				const threads = studioThreads(this.app);
@@ -1761,7 +1796,7 @@ export default class EditorialistPlugin extends Plugin {
 		notePath: string,
 		batchId: string,
 	): Promise<{ from: number; to: number } | null> {
-		if (isExternalReviewPass(batchId)) return null;
+		if (isExternalReviewPass(batchId, this.getSweepRegistryEntry(batchId))) return null;
 		// Gate 3: only bump when the user has actually closed all suggestions
 		// for this scene. Abandoning mid-review must not advance the counter.
 		const session = this.getReviewSession();
@@ -2846,7 +2881,7 @@ export default class EditorialistPlugin extends Plugin {
 		// rules, so it stays testable and cannot drift from isBatchReadyToClean.
 		const nextSteps: CompletedSweepPanelState["nextSteps"] = batchFinished
 			? buildCompletedSweepNextSteps({
-				separateReview: isExternalReviewPass(entry?.batchId),
+				separateReview: isExternalReviewPass(entry?.batchId, entry),
 				isCleaned,
 				hasImportedNotes: (entry?.importedNotePaths.length ?? 0) > 0,
 				respondTo: this.getBatchResponder(completedSweep.batchId)?.displayName,

@@ -314,11 +314,11 @@ it("imports a pass without appending to scenes or exposing package offsets in th
 		"WordCommentId: 55", "Body: Check the opening.", "", "=== EDIT ===", "SceneId: scn-1",
 		"Original: Manuscript prose.", "Revised: A better opening.",
 	].join("\n")));
-	batch.batchId = "external-" + batch.batchId;
+	expect(batch.batchId).toMatch(/^external-batch-/);
 	const noId = createMockApp([{ path: SCENE, body: "Manuscript prose.", frontmatter: { Class: "Scene" } }]);
 	const other = new ImportEngine(noId as unknown as App, parser, matcher);
 	other.externalReviews = store;
-	await expect(other.importBatch(batch)).rejects.toThrow(/unique ID/);
+	await expect(other.importBatch({ ...batch, batchId: "batch-stale" })).rejects.toThrow(/Preview/);
 	expect(vault.writes).toHaveLength(0);
 	expect(await engine.importBatch(batch)).toHaveLength(1);
 	const reopened = new ExternalReviewStore(vault.app);

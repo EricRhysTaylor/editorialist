@@ -169,7 +169,7 @@ export class ExternalReviewStore {
 		for (const { review, archived, paths } of this.sorted()) {
 			if (archived || (review.bookFolder && !isPathInFolderScope(notePath, review.bookFolder))) continue;
 			const matches = review.scenes.filter((scene, index) =>
-				this.belongsTo(scene, paths[index] ?? null, notePath, idKey(sceneId)));
+				this.belongsTo(scene, paths[index] ?? null, notePath, idKey(sceneId), review.bookFolder));
 			// Conflicting move events or two source scenes targeting one note
 			// cannot safely share a session or item IDs.
 			if (matches.length === 1 && matches[0]) blocks.push(matches[0].block);
@@ -379,7 +379,7 @@ export class ExternalReviewStore {
 		};
 	}
 
-	private belongsTo(scene: ExternalReviewScene, recordedPath: string | null, notePath: string, noteId: string): boolean {
+	private belongsTo(scene: ExternalReviewScene, recordedPath: string | null, notePath: string, noteId: string, bookFolder: string): boolean {
 		if (recordedPath === null) return false;
 		const samePath = normalizePath(recordedPath) === notePath;
 		const sceneId = idKey(scene.sceneId);
@@ -388,7 +388,7 @@ export class ExternalReviewStore {
 		if (samePath) return true;
 		// An unrecorded move is safe only if no other note claims this ID.
 		const claimedElsewhere = this.app.vault.getMarkdownFiles()
-			.some((file) => normalizePath(file.path) !== notePath && idKey(getSceneIdForFile(this.app, file)) === sceneId);
+			.some((file) => (!bookFolder || isPathInFolderScope(file.path, bookFolder)) && normalizePath(file.path) !== notePath && idKey(getSceneIdForFile(this.app, file)) === sceneId);
 		if (claimedElsewhere) return false;
 		// The original note still being there, its id not read yet, makes this a copy.
 		const original = this.app.vault.getAbstractFileByPath(recordedPath);

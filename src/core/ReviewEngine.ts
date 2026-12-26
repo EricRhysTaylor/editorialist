@@ -1,3 +1,4 @@
+import { reviewsOutsideNote } from "./ReviewBlockFormat";
 import type { ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
 import { findAppliedChange, sameStart, type AppliedChange } from "./AppliedChange";
 import { getLegacyContributorSignatureKind } from "./ContributorIdentity";
@@ -23,7 +24,7 @@ export class ReviewEngine {
 
 	buildSession(notePath: string, noteText: string, previousSession?: ReviewSession | null): ReviewSession {
 		const parsedDocument = this.parser.parse(noteText);
-		for (const block of this.externalBlocks?.(notePath) ?? []) {
+		for (const block of reviewsOutsideNote(noteText, this.externalBlocks?.(notePath) ?? [])) {
 			const extra = this.parser.parse(block);
 			const index = parsedDocument.blockCount++;
 			for (const item of [...extra.suggestions, ...extra.memos]) {

@@ -181,6 +181,7 @@ export function normalizeSweepRegistry(
 					batchId,
 					contentHash: entry?.contentHash ?? "",
 					wordMemoLinks: readMemoLinks(entry?.wordMemoLinks),
+					...(entry?.separateReview === true ? { separateReview: true } : {}),
 					activeBookLabel: entry?.activeBookLabel,
 					activeBookSourceFolder: entry?.activeBookSourceFolder,
 					cleanedAt: entry?.cleanedAt,

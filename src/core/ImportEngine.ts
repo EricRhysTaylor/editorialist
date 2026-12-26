@@ -92,7 +92,7 @@ export class ImportEngine {
 		if (!groups.length) return [];
 		const ids = new Map<string, number>();
 		for (const file of this.app.vault.getMarkdownFiles()) {
-			if (scope.sourceFolder && !isPathInFolderScope(file.path, scope.sourceFolder)) continue;
+			if (!isSceneNoteForScope(this.app, file, scope, this.getCutFolderOverride())) continue;
 			const key = getSceneIdForFile(this.app, file)?.trim().toLowerCase();
 			if (key) ids.set(key, (ids.get(key) ?? 0) + 1);
 		}
@@ -100,14 +100,14 @@ export class ImportEngine {
 			const file = this.app.vault.getAbstractFileByPath(group.filePath);
 			if (!(file instanceof TFile)) throw new Error("A scene is missing. Preview the review again.");
 			const sceneId = getSceneIdForFile(this.app, file)?.trim();
-			if (!sceneId || ids.get(sceneId.toLowerCase()) !== 1) {
-				throw new Error("Separate review files require a unique ID for each scene. Check " + file.path + ". No scenes were changed.");
+			if (!isSceneNoteForScope(this.app, file, scope, this.getCutFolderOverride()) || (sceneId && ids.get(sceneId.toLowerCase()) !== 1)) {
+				throw new Error("Check the scene folder and any duplicate IDs in " + file.path + ". No scenes were changed.");
 			}
 			return { path: file.path, sceneId, block: this.serializeGroup(batch.batchId, batch.createdAt, group, true) };
 		});
 		await this.validateImportTarget(batch);
 		const receipt = await this.externalReviews.create({
-			batchId: batch.batchId, importedAt: batch.createdAt, bookFolder: scope.sourceFolder ?? "", scenes,
+			batchId: batch.batchId, importedAt: batch.createdAt, bookFolder: scope.sourceFolder?.trim() ? normalizePath(scope.sourceFolder.trim()).replace(/\/+$/, "") : "", scenes,
 		});
 		try {
 			await this.validateImportTarget(batch);
@@ -177,7 +177,7 @@ export class ImportEngine {
 
 		return {
 			targetSnapshot: { key: manuscriptScopeKey(bookScope), label: bookScope.label, paths: markdownFiles.map((file) => file.path).sort(), unavailableReason: bookScope.unavailableReason },
-			batchId: `batch-${createdAt.toString(36)}-${contentHash.slice(0, 8)}`,
+			batchId: `${this.externalReviews ? "external-" : ""}batch-${createdAt.toString(36)}-${contentHash.slice(0, 8)}`,
 			contentHash,
 			createdAt,
 			rawText,
@@ -194,7 +194,10 @@ export class ImportEngine {
 	 */
 	async importBatch(batch: ReviewImportBatch): Promise<ReviewImportNoteGroup[]> {
 		await this.validateImportTarget(batch);
-		if (isExternalReviewPass(batch.batchId)) return this.importExternal(batch);
+		if (this.externalReviews || isExternalReviewPass(batch.batchId)) {
+			if (!isExternalReviewPass(batch.batchId)) throw new Error("Preview the review again before importing it.");
+			return this.importExternal(batch);
+		}
 		const importedGroups: ReviewImportNoteGroup[] = [];
 		const transaction = new ReviewMutationScope();
 		try {
