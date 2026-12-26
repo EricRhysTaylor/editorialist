@@ -183,7 +183,10 @@ export class ExternalReviewStore {
 	/** Tells a missing package from an archived, damaged or unreadable one. */
 	status(batchId: string): ExternalReviewStatus {
 		const record = this.records.get(batchId);
-		if (record) return record.archived ? "archived" : "ready";
+		if (record?.archived) return "archived";
+		// A disputed move hides at least one scene. Preserve the whole pass
+		// in inventory until the devices agree on where that scene belongs.
+		if (record) return record.paths.includes(null) ? "conflict" : "ready";
 		if (!this.isLoaded) return "unavailable";
 		return this.problems.find((issue) => issue.batchId === batchId)?.code ?? "missing";
 	}
