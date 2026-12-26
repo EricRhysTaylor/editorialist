@@ -997,7 +997,7 @@ export class ReviewRegistryService {
 			this.reviewerSignalIndex,
 			session,
 			(notePath) => this.getNoteIdentityKeys(notePath),
-			{ sessionId: options?.sessionId, sessionStartedAt: options?.sessionStartedAt },
+			{ sessionId: options?.sessionId, sessionStartedAt: options?.sessionStartedAt, preserveBatch: id => this.isUnavailablePass(id) },
 		);
 
 		// An accepted suggestion whose old text was put back in the note is open

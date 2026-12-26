@@ -262,6 +262,29 @@ describe("invariant: reviewer stats equal a direct tally of the signal index", (
 		}
 	});
 
+	it.each([true, false])("preserves missing pass totals on a shared note until archive, session ID present %s", async hasId => {
+		const { service, directory } = makeService();
+		const first = suggestion("r1", "accepted", { source: { blockIndex: 0, entryIndex: 0, batchId: "migrated" } });
+		const second = suggestion("r2", "pending", { source: { blockIndex: 1, entryIndex: 0, batchId: "visible" } });
+		await service.syncReviewerSignalsForSession(session("n.md", [first, second]), { persist: false });
+		if (!hasId) {
+			const saved = service.buildPluginData(directory.getProfiles());
+			for (const record of Object.values(saved.reviewerSignalIndex)) if (record.sessionId === "migrated") delete record.sessionId;
+			service.load(saved);
+		}
+		service.hasReviewFiles = id => id === "migrated";
+		service.isArchivedReview = () => undefined;
+		const partial = session("n.md", [{ ...second, status: "rejected" }]);
+		await service.syncReviewerSignalsForSession(partial, { persist: false });
+		expect(directory.getProfileById("r1")?.stats?.accepted).toBe(1);
+		expect(directory.getProfileById("r2")?.stats?.rejected).toBe(1);
+		expect(Object.keys(service.buildPluginData([]).reviewerSignalIndex)).toHaveLength(2);
+		service.isArchivedReview = id => id === "migrated" ? true : undefined;
+		await service.syncReviewerSignalsForSession(partial, { persist: false });
+		expect(Object.keys(service.buildPluginData([]).reviewerSignalIndex)).toHaveLength(1);
+		expect(directory.getProfileById("r1")?.stats?.accepted).toBe(0);
+	});
+
 	it("repeated identical sync does not multiply counts", async () => {
 		const { service, directory } = makeService();
 		const s = session("n.md", [suggestion("r1", "accepted"), suggestion("r1", "pending")]);
