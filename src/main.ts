@@ -114,7 +114,7 @@ import { openContributorStrengthsModal } from "./ui/ContributorStrengthsModal";
 import { EDITORIALISM_PANEL_VIEW_TYPE, EditorialismPanel } from "./ui/EditorialismPanel";
 import { PENDING_EDITS_PANEL_VIEW_TYPE, PendingEditsPanel } from "./ui/PendingEditsPanel";
 import { AuthorQueryModal } from "./ui/modals/AuthorQueryModal";
-import { studioThreads, wordTurns } from "./core/StudioThreads";
+import { studioThreads, wordFolder, wordTurns } from "./core/StudioThreads";
 import { EditorResponseModal } from "./ui/modals/EditorResponseModal";
 import { composeEditorResponse, editorResponseParagraphs, wordAnswers, type EditorResponse, type EditorResponseSceneInput } from "./core/review/EditorResponse";
 import { writeDocx } from "./core/word/DocxWriter";
@@ -833,10 +833,13 @@ export default class EditorialistPlugin extends Plugin {
 			onImportBatch: (batch, startReview, afterImport) => this.batchProcessor.importReviewBatch(batch, startReview, afterImport),
 			onLinkWordThreads: async (batchId, conversion) => {
 				const threads = studioThreads(this.app);
-				if (!threads || !scope.sourceFolder) return;
+				if (!threads) return;
+				await this.refreshActiveBookScope();
 				const saved = await this.collectBatchScenes(batchId);
-				const rows = wordTurns(batchId, conversion.placements, saved?.scenes ?? []);
-				const count = rows.length ? await threads.receive(scope.sourceFolder, rows) : 0;
+				const folder = saved && this.studioWordFolder(batchId, saved.scenes);
+				if (!folder || !saved) throw new Error("Check the book for this Word pass.");
+				const rows = wordTurns(batchId, conversion.placements, saved.scenes);
+				const count = rows.length ? await threads.receive(folder, rows) : 0;
 				const total = conversion.placements.filter(p => p.studioReply).length;
 				new Notice(count === total ? `Linked ${count} ${count === 1 ? "reply" : "replies"} in Writing Studio.` :
 					`Linked ${count} of ${total} ${total === 1 ? "reply" : "replies"}. Check unmatched passages in the Editorialist review panel.`);
@@ -1469,13 +1472,20 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	/** Local, versioned handoff. Writing Studio remains usable without this plugin. */
+	studioWordFolder(batchId: string, scenes: readonly { notePath: string }[]): string | undefined {
+		const entry = this.getSweepRegistryEntry(batchId);
+		if (!entry || entry.status === "cleaned") return;
+		return wordFolder(this.getActiveBookScopeInfo().sourceFolder, entry.importedNotePaths, scenes,
+			path => this.isManuscriptTargetPath(path));
+	}
+
 	readonly writingStudioV1 = {
 		replyToWord: async (folder: string, batch: string, key: string) => {
 			await this.refreshActiveBookScope();
 			const active = () => folder && this.getActiveBookScopeInfo().sourceFolder?.replace(/\/$/, "") === folder.replace(/\/$/, "");
 			const response = active() ? await this.collectEditorResponse(batch) : null;
 			const items = response?.scenes.flatMap(scene => scene.items).filter(item => item.key === key && item.kind === "comment");
-			if (!active() || !response || items?.length !== 1) throw new Error("Choose the matching book and check the original Word review in Editorialist.");
+			if (!active() || !response || items?.length !== 1 || !this.studioWordFolder(batch, response.scenes)) throw new Error("Choose the matching book and check the original Word review in Editorialist.");
 			new EditorResponseModal(this.app, this, batch, response, key).open();
 		},
 		...createStudioBridge({

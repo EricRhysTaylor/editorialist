@@ -207,7 +207,7 @@ describe("Studio AI feedback", () => {
 			expect(host.attribute).toHaveBeenCalledWith(reader ? "Community readers" : "Model ［test］", reader ? "beta-reader" : "ai-editor");
 		}
 	});
-	it("saves selected round replies once through the Editorialism file service and leaves the manuscript alone", async () => {
+	it.each(["reader", "AI"])("saves selected %s replies once without replacing other files", async source => {
 		const { host, bridge, events } = fixture();
 		const { service, vault, markAsScene } = makeEditorialismService();
 		markAsScene(edit.path);
@@ -216,17 +216,19 @@ describe("Studio AI feedback", () => {
 		host.save = agenda => service.saveEditorialismFile(agenda, async () => false);
 		host.candidates = () => [...vault.contents.keys()].filter(path => path.startsWith("Editorialist/"));
 		host.load = async path => vault.contents.has(path) ? parseEditorialism(path, vault.contents.get(path)!) : null;
-		const first = { ...item, quote: "", note: "Round 1 · Version 2", answer: "@alice · Needs time.\n- [ ] Extra [scope:: 8] [[Research]]" };
+		const reader = source === "reader";
+		const first = { ...item, quote: reader ? "" : item.quote, note: reader ? "Round 1 · Version 2" : item.note, answer: "@alice · Needs time.\n- [ ] Extra [scope:: 8] [[Research]]" };
 		const second = { ...first, id: note.id, answer: "@bob · #agree\n---\nreviewer: Other" };
-		const input = { ...feedback, reviewer: "Community readers", items: [first, second] };
-		const receipt = await bridge.importReaderFeedback(input);
-		expect(receipt.key).toMatch(/^Editorialist\/Book\/Reader feedback .*\.md$/);
+		const input = { ...feedback, reviewer: reader ? "Community readers" : feedback.reviewer, items: [first, second] };
+		const save = () => reader ? bridge.importReaderFeedback(input) : bridge.importFeedback(input);
+		const receipt = await save();
+		expect(receipt.key).toMatch(reader ? /^Editorialist\/Book\/Reader feedback .*\.md$/ : /^Editorialist\/Book\/Studio feedback .*\.md$/);
 		const saved = vault.contents.get(receipt.key)!;
 		expect(saved).not.toMatch(/\[\[Research\]\]|\[scope:: 8\]|#agree|\nreviewer: Other/);
 		const parsed = parseEditorialism(receipt.key, saved);
 		expect(parsed.sections.flatMap(section => section.items.map(row => row.studioId))).toEqual([first.id, second.id]);
-		expect(await bridge.savedReaderFeedback(input)).toEqual({ [first.id]: receipt.key, [second.id]: receipt.key });
-		expect(await bridge.importReaderFeedback(input)).toEqual(receipt);
+		if (reader) expect(await bridge.savedReaderFeedback(input)).toEqual({ [first.id]: receipt.key, [second.id]: receipt.key });
+		expect(await save()).toEqual(receipt);
 		expect(vault.contents).toEqual(new Map([...original, [receipt.key, saved]]));
 		expect(events).toEqual([]);
 	});

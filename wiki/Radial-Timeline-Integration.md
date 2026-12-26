@@ -29,7 +29,7 @@ Edits from Studio use the Author role for that pass, even if the same person has
 
 In Writing Studio, choose **Get feedback → Ask AI editor**. Check the notes to share and optionally ask the editor to focus on a concern. **Quoted passages only** is the default. **Include full selected scenes** shares the prose from the scenes containing those notes. Check the model, price estimate and text in **Preview AI request**. Expand **View full prompt and response format** to inspect the instructions as well. **Send to AI editor** starts the request.
 
-Review each answer beside the original note. Check the replies worth keeping and choose **Import into Editorialist**. The new Editorialism credits the model and links the feedback to numbered scenes. Your marks stay open and the manuscript stays unchanged. You can also copy selected replies. Closing the window discards unsaved replies.
+Review each answer beside the original note. Check the replies worth keeping and choose **Import into Editorialist**. The new Editorialism credits the model and links the feedback to numbered scenes. Studio saves a copy of the selected replies and a link to the Editorialism in the book’s review file. The Editorialism stores feedback as plain text, so links, tags and checklist syntax stay inactive. Import leaves existing notes and manuscript prose intact. Your marks stay open. You can also copy selected replies. Closing the window discards unsaved replies.
 
 ### Continue a conversation
 

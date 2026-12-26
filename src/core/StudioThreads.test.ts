@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wordTurns } from "./StudioThreads";
+import { wordFolder, wordTurns } from "./StudioThreads";
 import type { EditorResponseSceneInput } from "./review/EditorResponse";
 import type { WordPlacement } from "./word/WordTrackedChanges";
 
@@ -17,6 +17,18 @@ function scene(batch = "batch", kind = "human") {
 }
 
 describe("Word responses and Studio", () => {
+	it("only routes a complete batch to the matching current manuscript", () => {
+		const path = "Book/Part/One.md";
+		const scenes = [{ notePath: path }];
+		const inside = () => true;
+		expect(wordFolder("Book", [path], scenes, inside)).toBe("Book");
+		expect(wordFolder(null, [path], scenes, inside)).toBeUndefined();
+		expect(wordFolder("Other", [path], scenes, inside)).toBeUndefined();
+		expect(wordFolder("Book", [path, "Book 2/One.md"], scenes, inside)).toBeUndefined();
+		expect(wordFolder("Book", [path], [{ notePath: "Other/One.md" }], inside)).toBeUndefined();
+		expect(wordFolder("Book", [path], scenes, () => false)).toBeUndefined();
+		expect(wordFolder("Book", [path], [], inside)).toBeUndefined();
+	});
 	it("links a persisted memo to its response key with the full quotation", () => {
 		expect(wordTurns("batch", [placement], [scene()])).toEqual([{
 			batch: "batch", sceneId: placement.sceneId, by: "Editor", quote: "The entire passage",
