@@ -21,7 +21,7 @@ import {
 	type ExternalReviewScene,
 } from "../core/review/ExternalReviewPackage";
 import { ensureVaultFolderPath } from "../core/VaultFolders";
-import { getSceneIdForFile, isPathInFolderScope } from "../core/VaultScope";
+import { getSceneIdForFile, hasSceneId, isPathInFolderScope } from "../core/VaultScope";
 
 const REVIEW_FILE = "review.json";
 const EVENTS_FOLDER = "events";
@@ -64,6 +64,7 @@ export interface ExternalReviewRestoreResult {
 }
 
 interface StoredReview {
+	bookFolder: string;
 	review: ExternalReviewPackage;
 	events: ExternalReviewEvent[];
 	archived: boolean;
@@ -166,10 +167,10 @@ export class ExternalReviewStore {
 	blocksFor(path: string, sceneId?: string): string[] {
 		const notePath = normalizePath(path);
 		const blocks: string[] = [];
-		for (const { review, archived, paths } of this.sorted()) {
-			if (archived || (review.bookFolder && !isPathInFolderScope(notePath, review.bookFolder))) continue;
+		for (const { review, archived, paths, bookFolder } of this.sorted()) {
+			if (archived || (bookFolder && !isPathInFolderScope(notePath, bookFolder))) continue;
 			const matches = review.scenes.filter((scene, index) =>
-				this.belongsTo(scene, paths[index] ?? null, notePath, idKey(sceneId), review.bookFolder));
+				this.belongsTo(scene, paths[index] ?? null, notePath, idKey(sceneId), bookFolder));
 			// Conflicting move events or two source scenes targeting one note
 			// cannot safely share a session or item IDs.
 			if (matches.length === 1 && matches[0]) blocks.push(matches[0].block);
@@ -186,8 +187,8 @@ export class ExternalReviewStore {
 	}
 
 	list(): Array<{ batchId: string; importedAt: number; bookFolder: string; archived: boolean; scenePaths: Array<string | null> }> {
-		return this.sorted().map(({ review, archived, paths }) => ({
-			batchId: review.batchId, importedAt: review.importedAt, bookFolder: review.bookFolder, archived, scenePaths: [...paths],
+		return this.sorted().map(({ review, archived, paths, bookFolder }) => ({
+			batchId: review.batchId, importedAt: review.importedAt, bookFolder, archived, scenePaths: [...paths],
 		}));
 	}
 
@@ -225,16 +226,27 @@ export class ExternalReviewStore {
 	}
 
 	/** Call from the vault's rename event. Returns how many scenes moved. */
-	recordRename(oldPath: string, newPath: string): Promise<number> {
+	recordRename(oldPath: string, newPath: string, folder = false): Promise<number> {
 		return this.run(async () => {
 			await this.ensureLoaded();
 			const from = normalizePath(oldPath), to = normalizePath(newPath);
-			if (from === to || !isScenePath(to)) return 0;
+			if (from === to || (!folder && !isScenePath(to))) return 0;
 			let moved = 0;
 			for (const record of this.sorted()) {
+				const root = record.bookFolder;
+				if (folder && root && (root === from || root.startsWith(from + "/"))) {
+					await this.append(record.review.batchId, "folder", "", to + root.slice(from.length));
+					moved += record.paths.length;
+					continue;
+				}
 				for (const [index, path] of [...record.paths].entries()) {
-					if (path === null || normalizePath(path) !== from) continue;
-					await this.append(record.review.batchId, "move", String(index), to);
+					if (!path || (folder ? !path.startsWith(from + "/") : path !== from)) continue;
+					const destination = to + path.slice(from.length);
+					// Store a scene move in original book coordinates. One folder event
+					// can then rebase the whole pass, including any earlier moves.
+					const saved = root && destination.startsWith(root + "/")
+						? record.review.bookFolder + destination.slice(root.length) : destination;
+					await this.append(record.review.batchId, "move", String(index), saved);
 					moved += 1;
 				}
 			}
@@ -367,14 +379,20 @@ export class ExternalReviewStore {
 	private project(review: ExternalReviewPackage, unsorted: ExternalReviewEvent[]): StoredReview {
 		const events = [...unsorted].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 		const archive = currentEvents(events, "archive", "");
+		const folders = currentEvents(events, "folder", "");
+		const bookFolder = folders[0]?.value ?? review.bookFolder;
 		return {
+			bookFolder,
 			review,
 			events,
 			// When devices disagree the pass stays visible, so no work is hidden.
 			archived: archive.length > 0 && archive.every((event) => event.value === "archived"),
 			paths: review.scenes.map((scene, index) => {
 				const moves = currentEvents(events, "move", String(index));
-				return hasConflict(moves) ? null : moves[0]?.value ?? scene.path;
+				if (hasConflict(moves) || hasConflict(folders)) return null;
+				const path = moves[0]?.value ?? scene.path;
+				return review.bookFolder && path.startsWith(review.bookFolder + "/")
+					? bookFolder + path.slice(review.bookFolder.length) : path;
 			}),
 		};
 	}
@@ -384,7 +402,10 @@ export class ExternalReviewStore {
 		const samePath = normalizePath(recordedPath) === notePath;
 		const sceneId = idKey(scene.sceneId);
 		if (!sceneId) return samePath;
-		if (noteId !== sceneId) return false;
+		if (noteId !== sceneId) {
+			const file = this.app.vault.getAbstractFileByPath(notePath);
+			if (!samePath || !noteId || !(file instanceof TFile) || idKey(getSceneIdForFile(this.app, file)) !== noteId || !hasSceneId(this.app, file, sceneId)) return false;
+		}
 		if (samePath) return true;
 		// An unrecorded move is safe only if no other note claims this ID.
 		const claimedElsewhere = this.app.vault.getMarkdownFiles()

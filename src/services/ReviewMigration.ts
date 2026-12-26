@@ -263,7 +263,7 @@ export class ReviewMigration {
 		const ids = this.readSceneIds(folder);
 		const texts = await this.readStampedNotes(folder);
 		const saved = await this.readPackages();
-		const locations = new Map(this.store.list().map((item) => [item.batchId, item.scenePaths]));
+		const locations = new Map(this.store.list().map((item) => [item.batchId, item]));
 		const packages: ExternalReviewInput[] = [];
 		const blocksByPath = new Map<string, SceneBlock[]>();
 		const seen = new Set<string>();
@@ -273,7 +273,7 @@ export class ReviewMigration {
 			if (isExternalReviewPass(batchId)) continue;
 			const listed = [...new Set(entry.importedNotePaths)];
 			const pkg = saved.get(batchId);
-			const packagePaths = pkg ? locations.get(batchId) ?? [] : [];
+			const packagePaths = pkg ? locations.get(batchId)?.scenePaths ?? [] : [];
 			const found = [...texts].filter(([path, text]) => listed.includes(path) || packagePaths.includes(path)
 				? countStamps(text, batchId) > 0
 				: hasStampLine(text, batchId)).map(([path]) => path);
@@ -297,8 +297,8 @@ export class ReviewMigration {
 				continue;
 			}
 			if (listed.some((path) => this.noteExists(path) && !isPathInFolderScope(path, folder))) report("It also has scenes outside this book.");
-			if (entry.activeBookSourceFolder && cleanFolder(entry.activeBookSourceFolder) !== folder) report("It was recorded for a different book folder.");
-			if (pkg && cleanFolder(pkg.bookFolder) !== folder) report("Its review file belongs to a different book folder.");
+			if (!pkg && entry.activeBookSourceFolder && cleanFolder(entry.activeBookSourceFolder) !== folder) report("It was recorded for a different book folder.");
+			if (pkg && cleanFolder(locations.get(batchId)?.bookFolder ?? pkg.bookFolder) !== folder) report("Its review file belongs to a different book folder.");
 			if (!pkg) this.checkListedScenes(entry, listed, found, ids).forEach(report);
 
 			const scenes: ExternalReviewInput["scenes"] = [];

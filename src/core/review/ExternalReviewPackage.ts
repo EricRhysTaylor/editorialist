@@ -37,7 +37,7 @@ export interface ExternalReviewPackage extends ExternalReviewInput {
 
 const DECISIONS = ["pending", "accepted", "rejected", "deferred", "rewritten"] as const;
 export type ExternalReviewDecision = (typeof DECISIONS)[number];
-export type ExternalReviewEventType = "decision" | "archive" | "move";
+export type ExternalReviewEventType = "decision" | "archive" | "move" | "folder";
 
 /**
  * One append-only fact about a package. `replaces` names the events its writer
@@ -136,6 +136,7 @@ async function buildEvent(input: unknown): Promise<{ event: ExternalReviewEvent;
 	if (!Array.isArray(replaces) || !replaces.every((item): item is string => typeof item === "string" && EVENT_ID.test(item) && item !== id)) return invalid("The review event's history is not valid.");
 	const known = type === "decision" ? ITEM_KEY.test(subject) && (DECISIONS as readonly string[]).includes(value)
 		: type === "move" ? /^\d{1,6}$/.test(subject) && isScenePath(value)
+			: type === "folder" ? subject === "" && isVaultPath(value)
 			: type === "archive" && subject === "" && (value === "archived" || value === "active");
 	if (!known) return invalid("The review event is not a known decision, move or archive change.");
 	const event: ExternalReviewEvent = { id, batchId, review, at, type: type as ExternalReviewEventType, subject, value, replaces };

@@ -219,6 +219,20 @@ describe("ExternalReviewStore scene matching", () => {
 		expect(store.blocksFor("Other/One.md", "scn-1")).toEqual([]);
 	});
 
+	it("moves the book and previously renamed scenes together across reloads", async () => {
+		const { vault, store } = await setup();
+		await store.create(withoutId());
+		await store.recordRename(SCENE, "Book/Two.md");
+		await store.recordRename("Book", "Renamed/Book", true);
+		const next = await reload(vault.app);
+		expect(next.list()[0]?.bookFolder).toBe("Renamed/Book");
+		expect(next.blocksFor("Renamed/Book/Two.md")).toHaveLength(1);
+		expect(next.blocksFor("Book/Two.md")).toHaveLength(0);
+		await next.recordRename("Renamed/Book/Two.md", "Renamed/Book/Three.md");
+		await next.recordRename("Renamed", "Library", true);
+		expect((await reload(vault.app)).blocksFor("Library/Book/Three.md")).toHaveLength(1);
+	});
+
 	it("follows recorded renames of a scene without an id", async () => {
 		const { vault, store } = await setup();
 		await store.create(withoutId());

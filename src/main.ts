@@ -585,6 +585,7 @@ export default class EditorialistPlugin extends Plugin {
 				const reload = async () => {
 					await packages.load();
 					await this.registry.registerReviewFiles(packages.list().map(item => item.batchId));
+					if (packages.list().some(pass => pass.scenePaths.includes(null))) new Notice("Conflicting scene moves. Check the Reviews folder and sync before continuing.");
 					if (packages.issues.length) new Notice("Some review files could not be opened. Check the Reviews folder and sync.");
 					await this.registry.syncSceneInventory();
 					this.resyncSessionForActiveNote();
@@ -600,7 +601,7 @@ export default class EditorialistPlugin extends Plugin {
 						moving = true;
 						try {
 							const folder = this.getActiveBookScopeInfo().sourceFolder ?? "";
-							const plan = await migration.preview(folder, this.registry.getSweepRegistryEntries());
+							const plan = await migration.preview(folder, this.registry.migrationEntries());
 							if (!plan.sceneCount) {
 								new Notice("No imported review batches to move in this book.");
 								return;
@@ -665,8 +666,8 @@ export default class EditorialistPlugin extends Plugin {
 				this.registerEvent(this.app.vault.on("rename", (file, from) => {
 					schedule(from);
 					schedule(file.path);
-					if (file instanceof TFile && file.extension === "md") {
-						void packages.recordRename(from, file.path).then(count => {
+					if (file instanceof TFolder || (file instanceof TFile && file.extension === "md")) {
+						void packages.recordRename(from, file.path, file instanceof TFolder).then(count => {
 							if (count) schedule(EXTERNAL_REVIEWS_FOLDER);
 						}).catch(() => new Notice("Could not update the review link after moving a scene. Check the Reviews folder."));
 					}
@@ -1633,7 +1634,6 @@ export default class EditorialistPlugin extends Plugin {
 				const file = this.app.vault.getAbstractFileByPath(path);
 				if (!(file instanceof TFile)) return [];
 				const text = this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
-				if (!text.includes("BatchId:")) return [];
 				return this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null)).suggestions;
 			},
 			openDirective: (path, line) => this.openEditorialismItem(path, String(line)),

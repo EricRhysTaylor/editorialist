@@ -510,6 +510,12 @@ export class ReviewRegistryService {
 		if (dirty) await this.persistData();
 	}
 
+	// The visible list hides missing packages during sync. A restored scene may
+	// still contain a full original block, which the migration verifies itself.
+	migrationEntries(): ReviewSweepRegistryEntry[] {
+		return Object.values(this.sweepRegistry);
+	}
+
 	getSweepRegistryEntries(): ReviewSweepRegistryEntry[] {
 		return this.sweepManager.getEntries(this.sweepRegistry);
 	}
