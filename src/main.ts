@@ -48,7 +48,7 @@ import {
 	isSuggestionOpen as isSuggestionOpenShared,
 } from "./core/OperationSupport";
 import { isTerminalStatus } from "./core/status/ReviewStatusModel";
-import { countPassScenes, isBatchReadyToClean, isSweepComplete as isSweepCompleteShared,
+import { countPassScenes, isBatchFinished, isBatchReadyToClean, isSweepComplete as isSweepCompleteShared,
 	buildCompletedSweepNextSteps,
 } from "./core/review/SweepCompletion";
 import {
@@ -84,10 +84,11 @@ import {
 } from "./core/VaultScope";
 import { buildSceneTokens, sceneNumberFromName, type SceneRelevanceContext } from "./core/SceneRelevance";
 import { SuggestionParser } from "./core/SuggestionParser";
-import type {
-	CompletedSweepState,
-	ReviewImportNoteGroup,
-	ReviewSweepRegistryEntry,
+import {
+	isExternalReviewPass,
+	type CompletedSweepState,
+	type ReviewImportNoteGroup,
+	type ReviewSweepRegistryEntry,
 } from "./models/ReviewImport";
 import type { ReviewContributor, ReviewSession, ReviewSuggestion, ReviewTargetRef } from "./models/ReviewSuggestion";
 import type {
@@ -290,6 +291,12 @@ function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor 
 	}
 	return null;
 }
+
+import { ExternalReviewStore } from "./services/ExternalReviewStore";
+import { EXTERNAL_REVIEWS_FOLDER } from "./core/review/ExternalReviewPackage";
+
+declare const __EXTERNAL_WORD_PILOT__: boolean;
+const externalWordPilot = typeof __EXTERNAL_WORD_PILOT__ !== "undefined" && __EXTERNAL_WORD_PILOT__;
 
 export default class EditorialistPlugin extends Plugin {
 	private readonly store = new ReviewStore();
@@ -566,6 +573,71 @@ export default class EditorialistPlugin extends Plugin {
 			async () => { await this.registry.refreshActiveBookScope(); return this.registry.getActiveBookScopeInfo(); },
 			() => this.getCutFolderOverride(),
 		);
+		if (externalWordPilot) {
+			const packages = new ExternalReviewStore(this.app);
+			this.importEngine.externalReviews = packages;
+			this.registry.isArchivedReview = id => packages.status(id) === "archived";
+			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
+			this.app.workspace.onLayoutReady(() => {
+				let timer: number | undefined;
+				const reload = async () => {
+					await packages.load();
+					if (packages.issues.length) new Notice("Some review files could not be opened. Check the Reviews folder and sync.");
+					await this.registry.syncSceneInventory();
+					this.resyncSessionForActiveNote();
+					this.refreshReviewPanel();
+				};
+				const schedule = (path: string) => {
+					if (!path.startsWith(EXTERNAL_REVIEWS_FOLDER + "/") && path !== EXTERNAL_REVIEWS_FOLDER) return;
+					window.clearTimeout(timer);
+					timer = window.setTimeout(() => void reload().catch(() => new Notice("Review files unavailable. Check sync.")), 500);
+				};
+				this.register(() => window.clearTimeout(timer));
+				this.addCommand({
+					id: "manage-separate-reviews",
+					name: "Archive or restore a separate Word review",
+					callback: async () => {
+						try {
+							await packages.load();
+							const folder = this.getActiveBookScopeInfo().sourceFolder ?? "";
+							const passes = packages.list().filter(pass => pass.bookFolder === folder && isExternalReviewPass(pass.batchId));
+							if (!passes.length) {
+								new Notice("No separate Word reviews for this book.");
+								return;
+							}
+							const id = await openEditorialistChoiceModal(this.app, {
+								title: "Separate Word reviews",
+								description: "Archive to hide a review or restore to show it again. Both keep the review files and leave your scenes unchanged.",
+								choices: passes.map(pass => ({
+									value: pass.batchId,
+									label: (pass.archived ? "Restore " : "Archive ") + new Date(pass.importedAt).toLocaleString(),
+									detail: this.registry.getSweepRegistryEntry(pass.batchId)?.wordSource?.editor ?? pass.batchId,
+								})),
+							});
+							const pass = passes.find(item => item.batchId === id);
+							if (!pass || (this.getActiveBookScopeInfo().sourceFolder ?? "") !== folder) return;
+							await packages.setArchived(pass.batchId, !pass.archived);
+							await reload();
+						} catch {
+							new Notice("Check the Reviews folder and sync before trying again.");
+						}
+					},
+				});
+				this.registerEvent(this.app.vault.on("create", file => schedule(file.path)));
+				this.registerEvent(this.app.vault.on("modify", file => schedule(file.path)));
+				this.registerEvent(this.app.vault.on("delete", file => schedule(file.path)));
+				this.registerEvent(this.app.vault.on("rename", (file, from) => {
+					schedule(from);
+					schedule(file.path);
+					if (file instanceof TFile && file.extension === "md") {
+						void packages.recordRename(from, file.path).then(count => {
+							if (count) schedule(EXTERNAL_REVIEWS_FOLDER);
+						}).catch(() => new Notice("Could not update the review link after moving a scene. Check the Reviews folder."));
+					}
+				}));
+				void reload().catch(() => new Notice("Review files unavailable. Check sync."));
+			});
+		}
 		this.pendingEdits.initialize();
 		this.registerEditorExtension(createReviewDecorationsExtension());
 		// Register the brand icons before any view can render so a restored review
@@ -830,6 +902,7 @@ export default class EditorialistPlugin extends Plugin {
 			isBatchImported: (batch) => this.registry.findDuplicateSweep(batch) !== null,
 			isEditorialismSaved: async (rawText) => this.isEditorialismSavedFromText(rawText),
 			onReadClipboardText: async () => this.batchProcessor.readClipboardText(),
+			externalWordPilot,
 			onImportBatch: (batch, startReview, afterImport) => this.batchProcessor.importReviewBatch(batch, startReview, afterImport),
 			onLinkWordThreads: async (batchId, conversion) => {
 				const threads = studioThreads(this.app);
@@ -1688,6 +1761,7 @@ export default class EditorialistPlugin extends Plugin {
 		notePath: string,
 		batchId: string,
 	): Promise<{ from: number; to: number } | null> {
+		if (isExternalReviewPass(batchId)) return null;
 		// Gate 3: only bump when the user has actually closed all suggestions
 		// for this scene. Abandoning mid-review must not advance the counter.
 		const session = this.getReviewSession();
@@ -2772,6 +2846,7 @@ export default class EditorialistPlugin extends Plugin {
 		// rules, so it stays testable and cannot drift from isBatchReadyToClean.
 		const nextSteps: CompletedSweepPanelState["nextSteps"] = batchFinished
 			? buildCompletedSweepNextSteps({
+				separateReview: isExternalReviewPass(entry?.batchId),
 				isCleaned,
 				hasImportedNotes: (entry?.importedNotePaths.length ?? 0) > 0,
 				respondTo: this.getBatchResponder(completedSweep.batchId)?.displayName,
@@ -2822,7 +2897,7 @@ export default class EditorialistPlugin extends Plugin {
 		const entry = this.getSweepRegistryEntry(completedSweep.batchId);
 		const unitLabel = this.getSweepUnitLabel(completedSweep.notePaths.length, completedSweep.notePaths[0]);
 		const isCleaned = entry?.status === "cleaned";
-		const batchFinished = !entry || isCleaned || isBatchReadyToClean(entry, this.getBatchDecisionStats(entry.batchId));
+		const batchFinished = !entry || isCleaned || isBatchFinished(entry, this.getBatchDecisionStats(entry.batchId));
 		const pending = this.getReviewStateOverview()?.pending ?? [];
 		const otherPendingNotePaths = pending
 			.map((item) => item.notePath)

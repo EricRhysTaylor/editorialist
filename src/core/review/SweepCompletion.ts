@@ -1,3 +1,4 @@
+import { isExternalReviewPass } from "../../models/ReviewImport";
 // The ONLY place that decides whether a review sweep is complete.
 //
 // Completion rule (centralized here, must not be duplicated elsewhere):
@@ -103,7 +104,14 @@ export function isSweepCompleteFromTally(tally: ReviewStatusTally): boolean {
 // so on their own they can still look complete after a suggestion reopens. Then
 // the batch's own decisions must cover its suggestion count.
 export function isBatchReadyToClean(
-	entry: { status: string; totalSuggestions: number },
+	entry: { batchId?: string; status: string; totalSuggestions: number },
+	stats: { accepted: number; rejected: number; rewritten: number; deferred: number },
+): boolean {
+	return !isExternalReviewPass(entry.batchId) && isBatchFinished(entry, stats);
+}
+
+export function isBatchFinished(
+	entry: { batchId?: string; status: string; totalSuggestions: number },
 	stats: { accepted: number; rejected: number; rewritten: number; deferred: number },
 ): boolean {
 	if (entry.status !== "completed") {
@@ -189,6 +197,7 @@ export interface CompletedSweepNextStep {
 // cleaned: the response is built from the review blocks, so writing it leads
 // and cleaning follows it.
 export function buildCompletedSweepNextSteps(input: {
+	separateReview?: boolean;
 	isCleaned: boolean;
 	hasImportedNotes: boolean;
 	// The person to send a response to, when the pass came from one.
@@ -204,7 +213,7 @@ export function buildCompletedSweepNextSteps(input: {
 	if (input.respondTo && input.hasImportedNotes) {
 		steps.push({ action: "respond", label: `Write your response to ${input.respondTo}` });
 	}
-	if (input.hasImportedNotes) {
+	if (input.hasImportedNotes && !input.separateReview) {
 		steps.push({ action: "clean", label: "Clean review blocks" });
 	}
 	steps.push({ action: "start", label: "Review changes" });

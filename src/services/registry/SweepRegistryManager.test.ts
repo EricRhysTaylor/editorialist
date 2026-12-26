@@ -300,3 +300,22 @@ it("moves a Word comment link even when its note is no longer in the sweep order
 	expect(makeManager().renameNotePath(reg, "old.md", "new.md")).toBe(true);
 	expect(reg.b1.wordMemoLinks?.[0]).toEqual({ path: "new.md", ids: ["7"], fingerprints: ["1:55"] });
 });
+
+it("retires a separate review only after an explicit archive event", () => {
+	const batchId = "external-batch-abc-01234567";
+	const saved = { [batchId]: entry({ batchId }) };
+	let archived = false;
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, getSceneReviewIndex: () => ({}), isArchivedReview: () => archived,
+	});
+	const scan = () => manager.buildFromSceneInventory(saved, new Map(), {}, 999)[batchId];
+	expect(scan()).toEqual(saved[batchId]);
+	expect(makeManager().getEntries(saved)).toEqual([]);
+	expect(manager.getEntries(saved)).toHaveLength(1);
+	const partial = manager.buildFromSceneInventory({
+		[batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"], importedNotePaths: ["s1.md", "s2.md"] }),
+	}, new Map([[batchId, new Set(["s2.md"])]]), { "s2.md": sceneRecord({ notePath: "s2.md", batchIds: [batchId] }) }, 999);
+	expect(partial[batchId]).toMatchObject({ status: "in_progress", importedNotePaths: ["s2.md"] });
+	archived = true;
+	expect(scan()).toMatchObject({ status: "cleaned", importedNotePaths: [], sceneOrder: ["s1.md"] });
+});

@@ -11,11 +11,12 @@ import { wordMemoLinks } from "../../core/word/WordMemoLinks";
 // batch-scoped even when several rounds share a scene.
 
 import type { SceneReviewRecord } from "../../models/ContributorProfile";
-import type {
-	ReviewImportBatch,
-	ReviewImportNoteGroup,
-	ReviewSweepRegistryEntry,
-	ReviewSweepStatus,
+import {
+	isExternalReviewPass,
+	type ReviewImportBatch,
+	type ReviewImportNoteGroup,
+	type ReviewSweepRegistryEntry,
+	type ReviewSweepStatus,
 } from "../../models/ReviewImport";
 import type { ActiveBookScopeInfo } from "../../core/VaultScope";
 import { getSceneBatchTally, getSweepStatus, isSweepCompleteFromTally, tallyReviewStatuses, type ReviewStatusTally } from "../../core/review/SweepCompletion";
@@ -27,6 +28,7 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
 export interface SweepRegistryManagerDeps {
 	getSceneReviewIndex: () => Record<string, SceneReviewRecord>;
 	getActiveBookScope: () => ActiveBookScopeInfo;
+	isArchivedReview?: (id: string) => boolean | undefined;
 	getSceneIdForNotePath?: (path: string) => string | undefined;
 	now?: () => number;
 }
@@ -59,7 +61,7 @@ export class SweepRegistryManager {
 	}
 
 	getEntries(registry: SweepRegistry): ReviewSweepRegistryEntry[] {
-		return Object.values(registry).sort((left, right) => right.updatedAt - left.updatedAt);
+		return Object.values(registry).filter(entry => this.getEntry(registry, entry.batchId)).sort((left, right) => right.updatedAt - left.updatedAt);
 	}
 
 	getEntry(registry: SweepRegistry, batchId?: string): ReviewSweepRegistryEntry | null {
@@ -67,6 +69,9 @@ export class SweepRegistryManager {
 			return null;
 		}
 
+		// Builds without package support keep synced records intact but never
+		// offer them as work or as duplicate inline imports.
+		if (isExternalReviewPass(batchId) && this.deps.isArchivedReview?.(batchId) === undefined) return null;
 		return registry[batchId] ?? null;
 	}
 
@@ -82,7 +87,7 @@ export class SweepRegistryManager {
 	// An open sweep wins when several match, so the resumable one is offered
 	// rather than an older finished pass over the same content.
 	findDuplicate(registry: SweepRegistry, batch: ReviewImportBatch): ReviewSweepRegistryEntry | null {
-		const matches = Object.values(registry).filter((entry) => entry.contentHash === batch.contentHash);
+		const matches = this.getEntries(registry).filter((entry) => entry.contentHash === batch.contentHash);
 		if (matches.length === 0) {
 			return null;
 		}
@@ -237,6 +242,15 @@ export class SweepRegistryManager {
 		const nextRegistry: SweepRegistry = {};
 		for (const entry of Object.values(registry)) {
 			const currentPaths = [...(batchPresence.get(entry.batchId) ?? new Set<string>())].sort();
+			// A package can arrive after the manuscript on a second device.
+			// Keep absent packages until an explicit archive. For a partial
+			// scan, update the remaining scenes without marking the pass done.
+			const separate = isExternalReviewPass(entry.batchId);
+			const archived = separate ? this.deps.isArchivedReview?.(entry.batchId) : false;
+			if (separate && (archived === undefined || (!archived && currentPaths.length === 0))) {
+				nextRegistry[entry.batchId] = entry;
+				continue;
+			}
 			const resolveCurrentPath = (previousPath: string | undefined): string | undefined => {
 				if (!previousPath) {
 					return undefined;
@@ -306,6 +320,9 @@ export class SweepRegistryManager {
 				}
 			}
 
+			if (separate && currentPaths.length > 0 && currentPaths.length < nextSceneOrder.length) {
+				nextStatus = "in_progress";
+			}
 			const candidate: ReviewSweepRegistryEntry = {
 				...entry,
 				activeBookLabel: entry.activeBookLabel ?? activeBookScope.label ?? undefined,

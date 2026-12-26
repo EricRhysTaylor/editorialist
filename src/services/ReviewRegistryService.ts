@@ -17,11 +17,12 @@ import {
 	type ActiveBookScopeInfo,
 	getFrontmatterStringValues,
 } from "../core/VaultScope";
-import type {
-	ReviewImportBatch,
-	ReviewImportNoteGroup,
-	ReviewSweepRegistryEntry,
-	ReviewSweepStatus,
+import {
+	isExternalReviewPass,
+	type ReviewImportBatch,
+	type ReviewImportNoteGroup,
+	type ReviewSweepRegistryEntry,
+	type ReviewSweepStatus,
 } from "../models/ReviewImport";
 import type { AuthorQueryStatus, ReviewSession, ReviewSuggestion } from "../models/ReviewSuggestion";
 import type {
@@ -115,6 +116,7 @@ function rawEntryOf({ operation, executionMode, contributor: { raw }, why, sourc
 }
 
 export class ReviewRegistryService {
+	isArchivedReview?: (id: string) => boolean;
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
 	private reread: Promise<void> | null = null;
@@ -171,6 +173,7 @@ export class ReviewRegistryService {
 		};
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
+			isArchivedReview: id => this.isArchivedReview?.(id),
 			getSceneIdForNotePath: path => this.getSceneIdForNotePath(path),
 			getSceneReviewIndex: () => this.sceneReviewIndex,
 			getActiveBookScope: () => this.activeBookScope,
@@ -179,6 +182,7 @@ export class ReviewRegistryService {
 			noteIdentitiesOf: (notePath) => this.getNoteIdentityKeys(notePath),
 		});
 		this.inventoryBuilder = new SceneInventoryBuilder({
+			externalBlocks: path => this.reviewEngine.externalBlocks?.(path) ?? [],
 			getMarkdownFiles: () => this.getScopedMarkdownFiles(),
 			resolveNoteText: async (file) =>
 				this.openNoteTextResolver(file.path) ?? (await this.app.vault.cachedRead(file)),
@@ -1441,6 +1445,9 @@ export class ReviewRegistryService {
 	// A scan of the active book cannot tell whether another book still
 	// contains the pass. Check the tracked notes before discarding its source.
 	private async hasLiveWordPass(entry?: ReviewSweepRegistryEntry): Promise<boolean> {
+		// Separate passes never have scene blocks. Their source survives
+		// resets, including on devices that cannot display the pilot.
+		if (entry && isExternalReviewPass(entry.batchId)) return true;
 		if (!entry || (!entry.wordMemoLinks?.length && !entry.wordSource)) return false;
 		const paths = new Set([...entry.importedNotePaths, ...entry.sceneOrder,
 			...(entry.wordMemoLinks ?? []).map(link => link.path)]);
@@ -1459,6 +1466,7 @@ export class ReviewRegistryService {
 			delete this.sweepRegistry[batchId];
 			return;
 		}
+		if (isExternalReviewPass(batchId) && this.isArchivedReview?.(batchId) !== false) return;
 		const { contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
 			activeBookSourceFolder, wordMemoLinks, wordSource, totalSuggestions } = entry;
 		this.sweepRegistry[batchId] = {

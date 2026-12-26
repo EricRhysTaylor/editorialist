@@ -1,0 +1,350 @@
+import { createSuggestionApplyPlan } from "../core/OperationSupport";
+import { createMockApp } from "../../tests/mocks/vault";
+import { ImportEngine } from "../core/ImportEngine";
+import { ReviewEngine } from "../core/ReviewEngine";
+import { MatchEngine } from "../core/MatchEngine";
+import { SuggestionParser } from "../core/SuggestionParser";
+import { ContributorDirectory } from "../state/ContributorDirectory";
+import { getEndableRoundBatches } from "../orchestrators/EndReviewRound";
+import { buildCompletedSweepNextSteps, isBatchFinished, isBatchReadyToClean } from "../core/review/SweepCompletion";
+import { TFile, TFolder, type App } from "obsidian";
+import { describe, expect, it } from "vitest";
+import { createReviewBlock } from "../core/ReviewBlockFormat";
+import type { ExternalReviewInput } from "../core/review/ExternalReviewPackage";
+import { ExternalReviewStore } from "./ExternalReviewStore";
+
+const ROOT = "Editorialist/Reviews";
+const SCENE = "Book/One.md";
+
+function makeVault() {
+	const nodes = new Map<string, TFile | TFolder>();
+	const texts = new Map<string, string>();
+	const ids = new Map<string, string>();
+	const writes: string[] = [];
+	const unreadable = new Set<string>();
+	const workspace = { layoutReady: true };
+	const parentOf = (path: string) => nodes.get(path.slice(0, path.lastIndexOf("/")));
+	const add = (path: string, node: TFile | TFolder): void => {
+		node.path = path;
+		nodes.set(path, node);
+		const parent = parentOf(path);
+		if (parent instanceof TFolder) parent.children.push(node);
+	};
+	const put = (path: string, text: string): void => {
+		const segments = path.split("/").slice(0, -1);
+		segments.forEach((_, index) => {
+			const folder = segments.slice(0, index + 1).join("/");
+			if (!nodes.has(folder)) add(folder, new TFolder());
+		});
+		if (!nodes.has(path)) add(path, new TFile());
+		texts.set(path, text);
+	};
+	const remove = (path: string): void => {
+		const node = nodes.get(path), parent = parentOf(path);
+		if (parent instanceof TFolder && node) parent.children.splice(parent.children.indexOf(node), 1);
+		for (const key of [...nodes.keys()]) {
+			if (key !== path && !key.startsWith(`${path}/`)) continue;
+			nodes.delete(key);
+			texts.delete(key);
+		}
+	};
+	const app = {
+		workspace,
+		vault: {
+			getAbstractFileByPath: (path: string) => nodes.get(path) ?? null,
+			getMarkdownFiles: () => [...nodes.values()].filter((node) => node instanceof TFile && node.path.endsWith(".md")),
+			createFolder: async (path: string) => { writes.push(path); add(path, new TFolder()); },
+			create: async (path: string, text: string) => {
+				if (nodes.has(path)) throw new Error("File already exists.");
+				writes.push(path);
+				put(path, text);
+			},
+			read: async (file: TFile) => {
+				if (unreadable.has(file.path)) throw new Error("offline");
+				return texts.get(file.path) ?? "";
+			},
+		},
+		fileManager: { trashFile: async (file: TFile) => { writes.push(file.path); remove(file.path); } },
+		metadataCache: { getFileCache: (file: TFile) => ids.has(file.path) ? { frontmatter: { id: ids.get(file.path) } } : null },
+	} as unknown as App;
+	const scene = (path: string, id?: string): void => {
+		put(path, "Manuscript prose.");
+		if (id) ids.set(path, id);
+	};
+	return { app, texts, ids, writes, unreadable, workspace, put, remove, scene };
+}
+
+const block = (batchId: string, note = "Tighten this."): string =>
+	createReviewBlock(`BatchId: ${batchId}\nImportedBy: Editorialist\nReviewer: Editor\n\n=== MEMO ===\nIssues: ${note}`);
+
+const input = (batchId = "batch-a", sceneId: string | undefined = "scn-1", importedAt = 10): ExternalReviewInput => ({
+	batchId, importedAt, bookFolder: "Book", scenes: [{ path: SCENE, ...(sceneId ? { sceneId } : {}), block: block(batchId) }],
+});
+const withoutId = (batchId = "batch-a"): ExternalReviewInput => ({ ...input(batchId), scenes: [{ path: SCENE, block: block(batchId) }] });
+
+const reviewFile = (batchId = "batch-a"): string => `${ROOT}/${batchId}/review.json`;
+
+async function setup() {
+	const vault = makeVault();
+	vault.scene(SCENE, "scn-1");
+	const store = new ExternalReviewStore(vault.app);
+	await store.load();
+	return { vault, store };
+}
+
+const reload = async (app: App): Promise<ExternalReviewStore> => {
+	const store = new ExternalReviewStore(app);
+	await store.load();
+	return store;
+};
+
+describe("ExternalReviewStore packages", () => {
+	it("keeps blocks outside the scene and reads them back oldest first after a restart", async () => {
+		const { vault, store } = await setup();
+		await store.create(input("batch-b", "scn-1", 20));
+		await store.create(input("batch-a", "scn-1", 10));
+		const expected = [block("batch-a"), block("batch-b")];
+		expect(store.blocksFor(SCENE, "scn-1")).toEqual(expected);
+		expect((await reload(vault.app)).blocksFor(SCENE, "SCN-1")).toEqual(expected);
+		expect(vault.texts.get(SCENE)).toBe("Manuscript prose.");
+		expect(vault.writes.every((path) => path === "Editorialist" || path === ROOT || path.startsWith(`${ROOT}/`))).toBe(true);
+	});
+
+	it("recognises a replay and refuses different content under the same batch id", async () => {
+		const { vault, store } = await setup();
+		expect((await store.create(input())).created).toBe(true);
+		const saved = vault.texts.get(reviewFile());
+		const [first, second] = await Promise.all([store.create(input()), store.create(input())]);
+		expect([first.created, second.created]).toEqual([false, false]);
+		await expect(store.create(input("batch-a", "scn-1", 11))).rejects.toMatchObject({ code: "collision" });
+		await expect(store.create(input("Batch-A"))).rejects.toMatchObject({ code: "collision" });
+		expect(vault.texts.get(reviewFile())).toBe(saved);
+	});
+
+	it.each([
+		["a traversing batch id", { ...input(), batchId: "../escape" }],
+		["a reserved batch id", { ...input(), batchId: "con" }],
+		["a scene path that climbs out", { ...input(), scenes: [{ path: "Book/../Other.md", block: block("batch-a") }] }],
+		["a scene in another book", { ...input(), scenes: [{ path: "Book Two/One.md", block: block("batch-a") }] }],
+		["a block stamped for another batch", { ...input(), scenes: [{ path: SCENE, block: block("batch-z") }] }],
+		["prose around the block", { ...input(), scenes: [{ path: SCENE, block: `Prose.\n${block("batch-a")}` }] }],
+		["two scenes with one id", { ...input(), scenes: [{ path: SCENE, sceneId: "x", block: block("batch-a") }, { path: "Book/Two.md", sceneId: "X", block: block("batch-a") }] }],
+		["no scenes", { ...input(), scenes: [] }],
+	])("rejects %s without writing", async (_name, bad) => {
+		const { vault, store } = await setup();
+		await expect(store.create(bad)).rejects.toMatchObject({ code: "invalid" });
+		expect(vault.writes).toEqual([]);
+	});
+
+	it("reports damaged, newer, unreadable and missing packages and still loads the rest", async () => {
+		const { vault, store } = await setup();
+		for (const id of ["batch-ok", "batch-edited", "batch-newer", "batch-offline", "batch-gone"]) await store.create(input(id));
+		await store.recordDecision({ batchId: "batch-gone", itemKey: "0.1", decision: "accepted" });
+		const edit = (id: string, from: string, to: string): void => vault.put(reviewFile(id), (vault.texts.get(reviewFile(id)) ?? "").replace(from, to));
+		edit("batch-edited", "Tighten", "Loosen");
+		edit("batch-newer", "\"version\": 1", "\"version\": 2");
+		vault.unreadable.add(reviewFile("batch-offline"));
+		vault.remove(reviewFile("batch-gone"));
+		const next = await reload(vault.app);
+		expect(["batch-ok", "batch-edited", "batch-newer", "batch-offline", "batch-gone", "batch-never"].map((id) => next.status(id)))
+			.toEqual(["ready", "corrupt", "unsupported", "unavailable", "missing", "missing"]);
+		expect(next.blocksFor(SCENE, "scn-1")).toEqual([block("batch-ok")]);
+		await expect(next.create(input("batch-edited"))).rejects.toMatchObject({ code: "collision" });
+		// Importing the same package again recovers it along with its history.
+		await next.create(input("batch-gone"));
+		expect(next.decisionsFor("batch-gone")[0]?.decision).toBe("accepted");
+	});
+
+	it("does not mistake a vault that is still loading for an empty one", async () => {
+		const vault = makeVault();
+		vault.workspace.layoutReady = false;
+		const store = new ExternalReviewStore(vault.app);
+		await expect(store.load()).rejects.toMatchObject({ code: "unavailable" });
+		expect(store.loaded).toBe(false);
+		expect(store.status("batch-a")).toBe("unavailable");
+	});
+});
+
+describe("ExternalReviewStore rollback", () => {
+	it("removes an unchanged package it created", async () => {
+		const { vault, store } = await setup();
+		const receipt = await store.create(input());
+		expect(await store.rollback(receipt)).toBe("removed");
+		expect(vault.app.vault.getAbstractFileByPath(`${ROOT}/batch-a`)).toBeNull();
+		expect(store.blocksFor(SCENE, "scn-1")).toEqual([]);
+		expect(await store.rollback(receipt)).toBe("not-created");
+	});
+
+	it("keeps a replayed, changed or decided package", async () => {
+		const { vault, store } = await setup();
+		const changed = await store.create(input());
+		expect(await store.rollback(await store.create(input()))).toBe("not-created");
+		expect(await store.rollback({ ...changed })).toBe("not-created");
+		const decided = await store.create(input("batch-b"));
+		await store.recordDecision({ batchId: "batch-b", itemKey: "0.1", decision: "accepted" });
+		vault.put(reviewFile(), "edited elsewhere");
+		expect(await store.rollback(changed)).toBe("kept-changed");
+		expect(await store.rollback(decided)).toBe("kept-changed");
+		expect(vault.texts.get(reviewFile())).toBe("edited elsewhere");
+		expect(vault.texts.has(reviewFile("batch-b"))).toBe(true);
+	});
+});
+
+describe("ExternalReviewStore scene matching", () => {
+	it("follows a unique scene id after an unrecorded rename", async () => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		vault.remove(SCENE);
+		vault.scene("Book/Renamed.md", "scn-1");
+		expect(store.blocksFor("Book/Renamed.md", "scn-1")).toHaveLength(1);
+		vault.scene("Book/Copy.md", "scn-1");
+		expect(store.blocksFor("Book/Renamed.md", "scn-1")).toEqual([]);
+	});
+
+	it("keeps blocks on the original when a copy shares its id, even before the id is read", async () => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		vault.scene("Book/Copy.md", "scn-1");
+		expect(store.blocksFor(SCENE, "scn-1")).toHaveLength(1);
+		expect(store.blocksFor("Book/Copy.md", "scn-1")).toEqual([]);
+		vault.ids.delete(SCENE);
+		expect(store.blocksFor("Book/Copy.md", "scn-1")).toEqual([]);
+	});
+
+	it("does not attach blocks to a different scene now at the old path", async () => {
+		const { store } = await setup();
+		await store.create(input());
+		expect(store.blocksFor(SCENE, "scn-2")).toEqual([]);
+		expect(store.blocksFor(SCENE)).toEqual([]);
+		expect(store.blocksFor("Other/One.md", "scn-1")).toEqual([]);
+	});
+
+	it("follows recorded renames of a scene without an id", async () => {
+		const { vault, store } = await setup();
+		await store.create(withoutId());
+		expect(await store.recordRename(SCENE, "Book/Two.md")).toBe(1);
+		expect(await store.recordRename("Book/Two.md", "Book/Three.md")).toBe(1);
+		const next = await reload(vault.app);
+		expect(next.blocksFor("Book/Three.md")).toHaveLength(1);
+		expect(next.blocksFor(SCENE)).toEqual([]);
+		expect(next.blocksFor("Book/Two.md")).toEqual([]);
+	});
+});
+
+describe("ExternalReviewStore events", () => {
+	it("records decisions once and refuses prose", async () => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		const first = await store.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "accepted" });
+		expect(await store.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "accepted" })).toEqual(first);
+		await store.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "rejected" });
+		expect((await reload(vault.app)).decisionsFor("batch-a")).toMatchObject([{ itemKey: "0.1", decision: "rejected" }]);
+		await expect(store.recordDecision({ batchId: "batch-a", itemKey: "She closed the door", decision: "accepted" })).rejects.toMatchObject({ code: "invalid" });
+		await expect(store.recordDecision({ batchId: "batch-none", itemKey: "0.1", decision: "accepted" })).rejects.toMatchObject({ code: "missing" });
+	});
+
+	it("keeps both sides when two devices disagree until the author chooses", async () => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		const other = await reload(vault.app);
+		await store.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "accepted" });
+		await other.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "rejected" });
+		await store.load();
+		const [item] = store.decisionsFor("batch-a");
+		expect(item?.decision).toBeNull();
+		expect(item?.events.map((event) => event.value).sort()).toEqual(["accepted", "rejected"]);
+		await expect(store.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "accepted" })).rejects.toMatchObject({ code: "conflict" });
+		await store.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "accepted", resolveConflict: true });
+		expect(store.decisionsFor("batch-a")[0]?.decision).toBe("accepted");
+	});
+
+	it("archives and brings back a pass without changing its package", async () => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		const saved = vault.texts.get(reviewFile());
+		await store.setArchived("batch-a", true);
+		const next = await reload(vault.app);
+		expect(next.status("batch-a")).toBe("archived");
+		expect(next.blocksFor(SCENE, "scn-1")).toEqual([]);
+		await next.setArchived("batch-a", false);
+		expect(next.blocksFor(SCENE, "scn-1")).toHaveLength(1);
+		expect(vault.texts.get(reviewFile())).toBe(saved);
+	});
+});
+
+describe("ExternalReviewStore restore", () => {
+	it("restores packages and decisions into an empty vault, once", async () => {
+		const { store } = await setup();
+		await store.create(input());
+		await store.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "deferred" });
+		const snapshot: unknown = JSON.parse(JSON.stringify(await store.snapshot()));
+		const target = makeVault();
+		const restored = new ExternalReviewStore(target.app);
+		expect(await restored.restore(snapshot)).toEqual({ restored: ["batch-a"], unchanged: [], conflicts: [] });
+		expect(restored.blocksFor(SCENE, "scn-1")).toHaveLength(1);
+		expect(restored.decisionsFor("batch-a")[0]?.decision).toBe("deferred");
+		expect(await restored.restore(snapshot)).toEqual({ restored: [], unchanged: ["batch-a"], conflicts: [] });
+	});
+
+	it("never overwrites a different package and writes nothing from a damaged snapshot", async () => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		const snapshot = await store.snapshot();
+		const target = makeVault();
+		const other = new ExternalReviewStore(target.app);
+		await expect(other.restore({ ...snapshot, reviews: [...snapshot.reviews, { review: "{}", events: [] }] })).rejects.toMatchObject({ code: "corrupt" });
+		expect(target.writes).toEqual([]);
+		vault.put(reviewFile(), "damaged");
+		expect((await store.restore(snapshot)).conflicts).toEqual(["batch-a"]);
+		expect(vault.texts.get(reviewFile())).toBe("damaged");
+	});
+});
+
+it("imports a pass without appending to scenes or exposing package offsets in the editor", async () => {
+	const { vault, store } = await setup();
+	const app = createMockApp([{ path: SCENE, body: "Manuscript prose.", frontmatter: { Class: "Scene", id: "scn-1" } }]);
+	const file = app.vault.getAbstractFileByPath(SCENE)!;
+	const before = await app.vault.read(file);
+	const parser = new SuggestionParser(new ContributorDirectory());
+	const matcher = new MatchEngine();
+	const engine = new ImportEngine(app as unknown as App, parser, matcher);
+	engine.externalReviews = store;
+	const batch = await engine.inspectBatch(createReviewBlock([
+		"Reviewer: Morgan", "ReviewerType: copy-editor", "", "=== MEMO ===", "SceneId: scn-1",
+		"WordCommentId: 55", "Body: Check the opening.", "", "=== EDIT ===", "SceneId: scn-1",
+		"Original: Manuscript prose.", "Revised: A better opening.",
+	].join("\n")));
+	batch.batchId = "external-" + batch.batchId;
+	const noId = createMockApp([{ path: SCENE, body: "Manuscript prose.", frontmatter: { Class: "Scene" } }]);
+	const other = new ImportEngine(noId as unknown as App, parser, matcher);
+	other.externalReviews = store;
+	await expect(other.importBatch(batch)).rejects.toThrow(/unique ID/);
+	expect(vault.writes).toHaveLength(0);
+	expect(await engine.importBatch(batch)).toHaveLength(1);
+	const reopened = new ExternalReviewStore(vault.app);
+	await reopened.load();
+	const review = new ReviewEngine(parser, matcher);
+	review.externalBlocks = path => reopened.blocksFor(path, "scn-1");
+	const session = review.buildSession(SCENE, before);
+	expect(session.hasReviewBlock).toBe(true);
+	expect(session.memos[0]?.source.wordCommentId).toBe("55");
+	expect(session.suggestions).toHaveLength(1);
+	expect(createSuggestionApplyPlan(before, session.suggestions[0]!)).toMatchObject({
+		from: before.indexOf("Manuscript prose."), to: before.length, text: "A better opening.",
+	});
+	expect(session.suggestions[0]?.source.startOffset).toBeUndefined();
+	expect(session.suggestions[0]?.source.endOffset).toBeUndefined();
+	expect(session.suggestions[0]?.source.batchId).toBe(batch.batchId);
+	expect(isBatchReadyToClean({ batchId: batch.batchId, status: "completed", totalSuggestions: 1 },
+		{ accepted: 1, rejected: 0, rewritten: 0, deferred: 0 })).toBe(false);
+	expect(isBatchFinished({ batchId: batch.batchId, status: "completed", totalSuggestions: 1 },
+		{ accepted: 1, rejected: 0, rewritten: 0, deferred: 0 })).toBe(true);
+	expect(buildCompletedSweepNextSteps({ separateReview: true, isCleaned: false, hasImportedNotes: true, respondTo: "Morgan" })
+		.map(step => step.action)).toEqual(["respond", "start", "import"]);
+	expect(getEndableRoundBatches([{ batchId: batch.batchId, contentHash: "x", importedAt: 1, updatedAt: 1,
+		importedNotePaths: [SCENE], sceneOrder: [SCENE], status: "completed", totalSuggestions: 1 }], "Book", batch.batchId)).toEqual([]);
+	await reopened.setArchived(batch.batchId, true);
+	expect(review.buildSession(SCENE, before).hasReviewBlock).toBe(false);
+	expect(await app.vault.read(file)).toBe(before);
+	expect(vault.writes).not.toContain(SCENE);
+});

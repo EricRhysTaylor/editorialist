@@ -180,3 +180,9 @@ export interface ReviewSweepRegistryEntry {
 	// someone else. Applied whenever the pass's notes are read.
 	contributorId?: string;
 }
+
+// Reserve only the generated pilot ID format. Legacy imports may have
+// arbitrary names starting with "external-".
+export function isExternalReviewPass(batchId?: string): boolean {
+	return !!batchId && /^external-batch-[0-9a-z]+-[0-9a-f]{8}$/.test(batchId);
+}
