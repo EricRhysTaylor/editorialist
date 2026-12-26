@@ -156,6 +156,17 @@ describe("ExternalReviewStore packages", () => {
 		expect(next.decisionsFor("batch-gone")[0]?.decision).toBe("accepted");
 	});
 
+	it.each(["events", "events/damaged.json", "review (conflict).json"])("never projects a partial pass with %s", async extra => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		vault.put(`${ROOT}/batch-a/${extra}`, "broken");
+		await store.load();
+		expect(store.status("batch-a")).not.toBe("ready");
+		expect(store.blocksFor(SCENE, "scn-1")).toEqual([]);
+		expect(store.issues.some(issue => issue.batchId === "batch-a")).toBe(true);
+		await expect(store.setArchived("batch-a", true)).rejects.toThrow();
+	});
+
 	it("does not mistake a vault that is still loading for an empty one", async () => {
 		const vault = makeVault();
 		vault.workspace.layoutReady = false;

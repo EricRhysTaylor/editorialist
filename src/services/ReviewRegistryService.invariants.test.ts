@@ -1443,6 +1443,19 @@ describe("reviews kept beside the scenes", () => {
 		expect(result?.acceptedCount ?? 0).toBe(0);
 	});
 
+	it.each([true, false])("restores separate review identity after loading an old backup, archived %s", async archived => {
+		const { service } = setup();
+		service.isArchivedReview = () => false;
+		await service.syncSceneInventory();
+		const saved = structuredClone(service.buildPluginData([]));
+		delete saved.sweepRegistry[id]!.separateReview;
+		service.isArchivedReview = () => archived;
+		service.load(saved);
+		expect(service.isSeparateReviewPass(id)).toBe(true);
+		await service.syncSceneInventory();
+		expect(service.getSweepRegistryEntry(id)?.separateReview).toBe(true);
+	});
+
 	it("marks a recovered pass as separate, and a start before the files load loses nothing", async () => {
 		const first = setup().service;
 		first.isArchivedReview = () => false;

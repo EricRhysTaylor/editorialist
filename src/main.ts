@@ -309,6 +309,7 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	private readonly store = new ReviewStore();
+	private reviewFilesRead: Promise<void> = Promise.resolve();
 
 	private readonly reviewerDirectory = new ContributorDirectory();
 	private readonly parser = new SuggestionParser(this.reviewerDirectory);
@@ -587,8 +588,6 @@ export default class EditorialistPlugin extends Plugin {
 			async () => { await this.registry.refreshActiveBookScope(); return this.registry.getActiveBookScopeInfo(); },
 			() => this.getCutFolderOverride(),
 		);
-		// Settles once the separate review files have been read, or could not be.
-		let reviewFilesRead: Promise<void> = Promise.resolve();
 		{
 			const packages = new ExternalReviewStore(this.app, () => this.getCutFolderOverride());
 			this.importEngine.externalReviews = packages;
@@ -596,7 +595,7 @@ export default class EditorialistPlugin extends Plugin {
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			this.app.workspace.onLayoutReady(() => {
 				let timer: number | undefined;
-				const reload = async () => {
+				const reload = async (startup = false) => {
 					await packages.load();
 					await this.registry.registerReviewFiles(packages.list().map(item => item.batchId));
 					if (packages.list().some(pass => pass.scenePaths.includes(null))) new Notice("Conflicting scene moves. Check the Reviews folder and sync before continuing.");
@@ -605,6 +604,7 @@ export default class EditorialistPlugin extends Plugin {
 					this.store.clearUnavailableSweeps(id => this.registry.isSeparateReviewPass(id) && packages.status(id) !== "ready");
 					this.resyncSessionForActiveNote();
 					this.refreshReviewPanel();
+					if (!startup) await this.refreshPlanViews();
 				};
 				const migration = new ReviewMigration(this.app, packages, () => this.getCutFolderOverride());
 				const currentReviewScope = async () => {
@@ -683,6 +683,10 @@ export default class EditorialistPlugin extends Plugin {
 						});
 						const pass = passes.find(item => item.batchId === id);
 						if (!pass || !await stillCurrent(key)) return;
+						if (!pass.archived) {
+							await this.recordEditDecisions();
+							if (!await stillCurrent(key)) return;
+						}
 						await packages.setArchived(pass.batchId, !pass.archived);
 						await reload();
 					} catch {
@@ -696,7 +700,7 @@ export default class EditorialistPlugin extends Plugin {
 					schedule(from);
 					schedule(file.path);
 				}));
-				reviewFilesRead = reload().catch(() => { new Notice("Review files unavailable. Check sync."); });
+				this.reviewFilesRead = reload(true).catch(() => { new Notice("Review files unavailable. Check sync."); });
 			});
 		}
 		this.pendingEdits.initialize();
@@ -803,7 +807,7 @@ export default class EditorialistPlugin extends Plugin {
 		// file the button points at. Deferred to layout-ready because `create`
 		// fires once per file while the vault index is warming up.
 		this.app.workspace.onLayoutReady(() => {
-			this.showTodayOnNewDay();
+			void this.reviewFilesRead.then(() => this.showTodayOnNewDay());
 			// A word goal's day starts from the folder's first total that day, so
 			// it is taken whether or not the planner is open.
 			const recordWordGoals = (): void => {
@@ -816,7 +820,7 @@ export default class EditorialistPlugin extends Plugin {
 			// Folder/note membership cannot be validated before the vault index
 			// is ready. Resolve the persisted target again at the actual boundary,
 			// after the review files, so a scene's separate passes are seen too.
-			void reviewFilesRead.then(() => this.registry.syncOperationalMetadata()).then(() => {
+			void this.reviewFilesRead.then(() => this.registry.syncOperationalMetadata()).then(() => {
 				this.refreshReviewPanel();
 				this.refreshEditorialismPanel();
 			}).catch((error: unknown) => console.error("Editorialist: manuscript target refresh failed", error));
@@ -1431,6 +1435,16 @@ export default class EditorialistPlugin extends Plugin {
 				}
 			}
 		} catch { warnings.push("Some Editorialism files could not be loaded. Refresh before relying on the backlog."); held.push({ kind: "directive" }); }
+		await this.reviewFilesRead;
+		const packages = this.importEngine.externalReviews;
+		if (packages && (!packages.loaded || packages.issues.length || this.registry.migrationEntries().some(({ batchId }) => {
+			if (!this.registry.isSeparateReviewPass(batchId)) return false;
+			const status = packages.status(batchId);
+			return status !== "ready" && status !== "archived";
+		}))) {
+			held.push({ kind: "batch" }, { kind: "response" });
+			warnings.push("Some reviews are unavailable. Their progress stays open until the files finish syncing.");
+		}
 		const activeBatches = this.getSweepRegistryEntries().filter((batch) => batch.status !== "cleaned" && batch.status !== "ended_early");
 		const paths = new Set(activeBatches.flatMap((batch) => batch.importedNotePaths).filter((path) => eligible.has(path)));
 		// Who sent each batch, to give a person's pass a response task.
@@ -1498,6 +1512,7 @@ export default class EditorialistPlugin extends Plugin {
 		// Available work. A pass that was closed, or is gone from the registry,
 		// can no longer take a response: its open response is set aside,
 		// neither done nor remaining.
+		const holdResponses = work.held.some(source => source.kind === "response");
 		const registered = new Set<string>();
 		for (const batch of this.getSweepRegistryEntries()) {
 			const key = sourceKey({ kind: "response", path: RESPONSES_FOLDER, locator: batch.batchId });
@@ -1507,9 +1522,9 @@ export default class EditorialistPlugin extends Plugin {
 			else if (batch.status === "cleaned" || batch.status === "ended_early") inputs.push({ key, kind: "response", state: "inactive" });
 		}
 		for (const item of plan.progress?.open ?? []) {
-			if (item.kind === "response" && !present.has(item.key) && !registered.has(item.key)) inputs.push({ key: item.key, kind: "response", state: "inactive" });
+			if (!holdResponses && item.kind === "response" && !present.has(item.key) && !registered.has(item.key)) inputs.push({ key: item.key, kind: "response", state: "inactive" });
 		}
-		const progress = advancePlanProgress(plan.progress, inputs, localDate(new Date()), (item) => item.kind === "response" ? registered.has(item.key) : work.held.some((source) => {
+		const progress = advancePlanProgress(plan.progress, inputs, localDate(new Date()), (item) => item.kind === "response" ? holdResponses || registered.has(item.key) : work.held.some((source) => {
 			if (source.kind !== item.kind) return false;
 			if (!("path" in source) || source.path === undefined) return true;
 			const [, path] = JSON.parse(item.key) as [string, string];

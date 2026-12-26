@@ -330,6 +330,10 @@ export class ReviewRegistryService {
 		this.reviewerSignalIndex = normalizeReviewerSignalIndex(savedData?.reviewerSignalIndex);
 		this.sceneReviewIndex = normalizeSceneReviewIndex(savedData?.sceneReviewIndex);
 		this.sweepRegistry = normalizeSweepRegistry(savedData?.sweepRegistry);
+		// An older backup can predate the move of these passes into separate files.
+		for (const [id, entry] of Object.entries(this.sweepRegistry)) {
+			if (this.isArchivedReview?.(id) !== undefined) entry.separateReview = true;
+		}
 		this.batchAttributionVersion = normalizeBatchAttributionVersion(savedData?.batchAttributionVersion);
 		this.settings = normalizeEditorialistSettings(savedData?.settings);
 		this.revisionPlans = this.savedRevisionPlans = normalizeRevisionPlans(savedData?.revisionPlans);
@@ -524,7 +528,7 @@ export class ReviewRegistryService {
 	// The public list filters out passes still syncing. Author-file safeguards
 	// must still recognize their original IDs after migration.
 	isSeparateReviewPass(id: string): boolean {
-		return isExternalReviewPass(id, this.sweepRegistry[id]);
+		return this.isArchivedReview?.(id) !== undefined || isExternalReviewPass(id, this.sweepRegistry[id]);
 	}
 
 	getSweepRegistryEntry(batchId?: string): ReviewSweepRegistryEntry | null {
@@ -1472,7 +1476,7 @@ export class ReviewRegistryService {
 	private async hasLiveWordPass(entry?: ReviewSweepRegistryEntry): Promise<boolean> {
 		// Separate passes never have scene blocks. Their source survives
 		// resets, including on devices that cannot display the pilot.
-		if (entry && isExternalReviewPass(entry.batchId, entry)) return true;
+		if (entry && this.isSeparateReviewPass(entry.batchId)) return true;
 		if (!entry || (!entry.wordMemoLinks?.length && !entry.wordSource)) return false;
 		const paths = new Set([...entry.importedNotePaths, ...entry.sceneOrder,
 			...(entry.wordMemoLinks ?? []).map(link => link.path)]);
@@ -1491,7 +1495,7 @@ export class ReviewRegistryService {
 			delete this.sweepRegistry[batchId];
 			return;
 		}
-		const archived = isExternalReviewPass(batchId, entry) ? this.isArchivedReview?.(batchId) : false;
+		const archived = this.isSeparateReviewPass(batchId) ? this.isArchivedReview?.(batchId) : false;
 		if (archived === undefined) return;
 		const { contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
 			activeBookSourceFolder, wordMemoLinks, wordSource, totalSuggestions } = entry;
