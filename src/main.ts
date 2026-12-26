@@ -305,7 +305,7 @@ export default class EditorialistPlugin extends Plugin {
 
 	canCleanScene(path: string): boolean {
 		const record = this.getSceneReviewRecords().find(item => item.notePath === path);
-		return record?.batchIds.some(id => !isExternalReviewPass(id, this.getSweepRegistryEntry(id))) ?? false;
+		return record?.batchIds.some(id => !this.registry.isSeparateReviewPass(id)) ?? false;
 	}
 
 	private readonly store = new ReviewStore();
@@ -1804,7 +1804,7 @@ export default class EditorialistPlugin extends Plugin {
 		notePath: string,
 		batchId: string,
 	): Promise<{ from: number; to: number } | null> {
-		if (isExternalReviewPass(batchId, this.getSweepRegistryEntry(batchId))) return null;
+		if (this.registry.isSeparateReviewPass(batchId)) return null;
 		// Gate 3: only bump when the user has actually closed all suggestions
 		// for this scene. Abandoning mid-review must not advance the counter.
 		const session = this.getReviewSession();

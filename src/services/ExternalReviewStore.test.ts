@@ -222,6 +222,10 @@ describe("ExternalReviewStore scene matching", () => {
 		await store.create(input());
 		vault.scene(cut, "scn-1");
 		if (cutClass) vault.classes.set(cut, cutClass);
+		expect(await store.recordRename(SCENE, cut)).toBe(0);
+		expect(store.list()[0]?.scenePaths).toEqual([SCENE]);
+		vault.classes.set(SCENE, "Cut");
+		expect(store.blocksFor(SCENE, "scn-1")).toEqual([]);
 		vault.remove(SCENE);
 		expect(store.blocksFor(cut, "scn-1")).toEqual([]);
 		vault.scene("Book/Renamed.md", "scn-1");
@@ -231,6 +235,7 @@ describe("ExternalReviewStore scene matching", () => {
 
 	it.each([
 		["a hidden folder", ".trash/Book"],
+		["a cut archive", "Book/Cut"],
 		["the Reviews folder", `${ROOT}/Book`],
 	])("records nothing when a folder moves into %s", async (_name, to) => {
 		const { vault, store } = await setup();

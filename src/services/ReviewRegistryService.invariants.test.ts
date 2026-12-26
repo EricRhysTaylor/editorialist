@@ -1433,6 +1433,9 @@ describe("reviews kept beside the scenes", () => {
 		service.load(saved);
 		await service.syncOperationalMetadata();
 		expect(service.buildPluginData([]).sceneReviewIndex["A.md"]).toMatchObject({ batchIds: [id], pendingCount: 1, status: "in_progress" });
+		expect(service.getSweepRegistryEntry(id)).toBeNull();
+		expect(service.isSeparateReviewPass(id)).toBe(true);
+		expect(service.isSeparateReviewPass("unmigrated")).toBe(false);
 		expect(service.buildPluginData([]).sweepRegistry[id]).toMatchObject({ separateReview: true, status: "in_progress", importedNotePaths: ["A.md"] });
 		expect(persistCalls()).toBe(0);
 	});

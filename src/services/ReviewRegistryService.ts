@@ -183,7 +183,7 @@ export class ReviewRegistryService {
 		});
 		this.inventoryBuilder = new SceneInventoryBuilder({
 			externalBlocks: path => this.reviewEngine.externalBlocks?.(path) ?? [],
-			isUnavailablePass: id => isExternalReviewPass(id, this.sweepRegistry[id]) && this.isArchivedReview?.(id) === undefined,
+			isUnavailablePass: id => this.isSeparateReviewPass(id) && this.isArchivedReview?.(id) === undefined,
 			getMarkdownFiles: () => this.getScopedMarkdownFiles(),
 			resolveNoteText: async (file) =>
 				this.openNoteTextResolver(file.path) ?? (await this.app.vault.cachedRead(file)),
@@ -519,6 +519,12 @@ export class ReviewRegistryService {
 
 	getSweepRegistryEntries(): ReviewSweepRegistryEntry[] {
 		return this.sweepManager.getEntries(this.sweepRegistry);
+	}
+
+	// The public list filters out passes still syncing. Author-file safeguards
+	// must still recognize their original IDs after migration.
+	isSeparateReviewPass(id: string): boolean {
+		return isExternalReviewPass(id, this.sweepRegistry[id]);
 	}
 
 	getSweepRegistryEntry(batchId?: string): ReviewSweepRegistryEntry | null {

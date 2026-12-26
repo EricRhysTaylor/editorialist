@@ -167,6 +167,7 @@ export class ExternalReviewStore {
 	 */
 	blocksFor(path: string, sceneId?: string): string[] {
 		const notePath = normalizePath(path);
+		if (this.isCutDestination(notePath)) return [];
 		const blocks: string[] = [];
 		for (const { review, archived, paths, bookFolder } of this.sorted()) {
 			if (archived || (bookFolder && !isPathInFolderScope(notePath, bookFolder))) continue;
@@ -237,6 +238,8 @@ export class ExternalReviewStore {
 			const from = normalizePath(oldPath), to = normalizePath(newPath);
 			const canHoldScenes = folder ? isVaultPath(to) && !isPathInFolderScope(to, EXTERNAL_REVIEWS_FOLDER) : isScenePath(to);
 			if (from === to || !canHoldScenes) return 0;
+			// Folder checks need only the path. Never infer a folder's class from a child.
+			if (folder ? isCutArchivePath(to + "/scene.md", this.cutFolder()) : this.isCutDestination(to)) return 0;
 			let moved = 0;
 			const failures: Error[] = [];
 			const recordMove = async (batchId: string, type: "folder" | "move", subject: string, value: string, scenes: number): Promise<void> => {
@@ -256,6 +259,7 @@ export class ExternalReviewStore {
 				for (const [index, path] of [...record.paths].entries()) {
 					if (!path || (folder ? !path.startsWith(from + "/") : path !== from)) continue;
 					const destination = to + path.slice(from.length);
+					if (this.isCutDestination(destination)) continue;
 					// Store a scene move in original book coordinates. One folder event
 					// can then rebase the whole pass, including any earlier moves.
 					const saved = root && destination.startsWith(root + "/")
@@ -425,8 +429,6 @@ export class ExternalReviewStore {
 		if (samePath) return true;
 		// A cut file keeps its scene's id but is never the scene: it neither
 		// takes a moved scene's blocks nor competes for them.
-		const target = this.app.vault.getAbstractFileByPath(notePath);
-		if (target instanceof TFile && this.isCutFile(target)) return false;
 		// An unrecorded move is safe only if no other note claims this ID.
 		const claimedElsewhere = this.app.vault.getMarkdownFiles()
 			.some((file) => (!bookFolder || isPathInFolderScope(file.path, bookFolder)) && normalizePath(file.path) !== notePath
@@ -435,6 +437,12 @@ export class ExternalReviewStore {
 		// The original note still being there, its id not read yet, makes this a copy.
 		const original = this.app.vault.getAbstractFileByPath(recordedPath);
 		return !(original instanceof TFile) || idKey(getSceneIdForFile(this.app, original)) !== "";
+	}
+
+	private isCutDestination(path: string): boolean {
+		if (isCutArchivePath(path, this.cutFolder())) return true;
+		const target = this.app.vault.getAbstractFileByPath(path);
+		return target instanceof TFile && isCutClassFile(this.app, target);
 	}
 
 	private isCutFile(file: TFile): boolean {
