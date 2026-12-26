@@ -269,6 +269,8 @@ describe("ExternalReviewStore scene matching", () => {
 		await store.recordRename("Lib/A", "Lib/X", true);
 		await other.recordRename("Lib/A", "Lib/Y", true);
 		const next = await reload(vault.app);
+		expect(next.status("batch-a")).toBe("conflict");
+		expect(next.status("batch-b")).toBe("ready");
 		await expect(next.recordRename("Lib", "Library", true)).rejects.toMatchObject({ code: "conflict" });
 		expect(next.list().find((pass) => pass.batchId === "batch-b")?.bookFolder).toBe("Library/B");
 		expect((await reload(vault.app)).blocksFor("Library/B/One.md")).toHaveLength(1);
@@ -294,6 +296,21 @@ describe("ExternalReviewStore scene matching", () => {
 		await next.recordRename("Renamed/Book/Two.md", "Renamed/Book/Three.md");
 		await next.recordRename("Renamed", "Library", true);
 		expect((await reload(vault.app)).blocksFor("Library/Book/Three.md")).toHaveLength(1);
+	});
+
+	it("holds a disputed scene move unless explicitly archived", async () => {
+		const { vault, store } = await setup();
+		await store.create(withoutId());
+		const other = await reload(vault.app);
+		await store.recordRename(SCENE, "Book/Two.md");
+		await other.recordRename(SCENE, "Book/Three.md");
+		const next = await reload(vault.app);
+		expect(next.status("batch-a")).toBe("conflict");
+		expect(next.list()[0]?.scenePaths).toEqual([null]);
+		await next.setArchived("batch-a", true);
+		expect(next.status("batch-a")).toBe("archived");
+		await next.setArchived("batch-a", false);
+		expect(next.status("batch-a")).toBe("conflict");
 	});
 
 	it("follows recorded renames of a scene without an id", async () => {

@@ -160,6 +160,19 @@ describe("planning an imported pass", () => {
 });
 
 describe("Review startup", () => {
+	it("holds batch and response progress when a move conflict arrives before its registry entry", async () => {
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		const externalReviews = { loaded: true, issues: [], list: () => [{ archived: false, scenePaths: ["Book/1.md", null] }] };
+		Object.assign(plugin, {
+			importEngine: { externalReviews }, reviewFilesRead: Promise.resolve(),
+			registry: { migrationEntries: () => [] }, manuscriptPathSet: () => new Set(["Book/1.md"]),
+			getRevisionPlan: () => ({}), listEditorialismsForActiveBook: () => [],
+			getSweepRegistryEntries: () => [], getEditorialDeliveries: () => [],
+		});
+		const work = await plugin["collectBookWork"]({ label: "Book", sourceFolder: "Book", structured: false }, null);
+		expect(work.held).toEqual(expect.arrayContaining([{ kind: "batch" }, { kind: "response" }]));
+	});
+
 	it("waits for separate reviews before reconciling the edit ledger", async () => {
 		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
 		let finish!: () => void;

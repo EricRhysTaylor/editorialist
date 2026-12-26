@@ -1449,7 +1449,9 @@ export default class EditorialistPlugin extends Plugin {
 		} catch { warnings.push("Some Editorialism files could not be loaded. Refresh before relying on the backlog."); held.push({ kind: "directive" }); }
 		await this.reviewFilesRead;
 		const packages = this.importEngine.externalReviews;
-		if (packages && (!packages.loaded || packages.issues.length || this.registry.migrationEntries().some(({ batchId }) => {
+		// A synced pass can arrive before the matching registry entry.
+		const moveConflict = packages?.list().some(pass => !pass.archived && pass.scenePaths.includes(null));
+		if (packages && (!packages.loaded || packages.issues.length || moveConflict || this.registry.migrationEntries().some(({ batchId }) => {
 			if (!this.registry.isSeparateReviewPass(batchId)) return false;
 			const status = packages.status(batchId);
 			return status !== "ready" && status !== "archived";
