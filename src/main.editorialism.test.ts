@@ -158,3 +158,24 @@ describe("planning an imported pass", () => {
 		expect(workspace.revealLeaf).toHaveBeenCalledWith(docked);
 	});
 });
+
+describe("Review startup", () => {
+	it("waits for separate reviews before reconciling the edit ledger", async () => {
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		let finish!: () => void;
+		const reviewFilesRead = new Promise<void>(resolve => { finish = resolve; });
+		const collectEditMatrix = vi.fn(async () => ({ scenes: [], startedAt: 0, rounds: [] }));
+		Object.assign(plugin, {
+			reviewFilesRead,
+			getActiveBookScopeInfo: () => ({ sourceFolder: "Book" }),
+			listEditorialismsForActiveBook: async () => [],
+			registry: { collectEditMatrix },
+		});
+		const collecting = plugin.collectEditMatrix();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		expect(collectEditMatrix).not.toHaveBeenCalled();
+		finish();
+		await collecting;
+		expect(collectEditMatrix).toHaveBeenCalledOnce();
+	});
+});

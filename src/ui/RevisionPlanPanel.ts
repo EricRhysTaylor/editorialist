@@ -242,6 +242,9 @@ export class RevisionPlanPanel extends ItemView {
 		this.registerEvent(this.app.vault.on("rename", sourceChanged));
 		this.registerEvent(this.app.workspace.on("active-leaf-change", () => { if (this.book !== this.scopeKey()) markStale(); }));
 		this.registerEvent(this.app.workspace.on("editor-change", (_editor, info) => { if (info.file) sourceChanged(info.file); }));
+		// Obsidian can await onOpen before layout-ready. The plugin refreshes
+		// restored panels once the review files have finished loading.
+		if (this.app.workspace.layoutReady === false) return;
 		await this.refresh();
 	}
 	/** Rebuild only for manuscript work, agendas or references used by this plan. */
