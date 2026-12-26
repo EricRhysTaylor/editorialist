@@ -331,6 +331,19 @@ describe("ExternalReviewStore scene matching", () => {
 		expect(next.status("batch-a")).toBe("conflict");
 	});
 
+	it("does not attach a move out of a renamed book to a replacement at the old location", async () => {
+		const { vault, store } = await setup();
+		await store.create(withoutId());
+		await store.recordRename("Book", "Book v2", true);
+		await store.recordRename("Book v2/One.md", "Book/One.md");
+		const next = await reload(vault.app);
+		expect(next.list()[0]?.scenePaths).toEqual(["Book/One.md"]);
+		expect(next.blocksFor("Book v2/One.md")).toEqual([]);
+		expect(next.blocksFor("Book/One.md")).toEqual([]);
+		await next.recordRename("Book/One.md", "Book v2/Returned.md");
+		expect((await reload(vault.app)).blocksFor("Book v2/Returned.md")).toHaveLength(1);
+	});
+
 	it("follows recorded renames of a scene without an id", async () => {
 		const { vault, store } = await setup();
 		await store.create(withoutId());
