@@ -1,0 +1,482 @@
+import { normalizePath, TFile, TFolder, type App } from "obsidian";
+import {
+	buildReview,
+	currentEvents,
+	eventBelongsTo,
+	EXTERNAL_REVIEWS_FOLDER,
+	ExternalReviewError,
+	hasConflict,
+	isSafeBatchId,
+	isScenePath,
+	parseEvent,
+	parseReview,
+	serializeEvent,
+	serializeReview,
+	type ExternalReviewDecision,
+	type ExternalReviewErrorCode,
+	type ExternalReviewEvent,
+	type ExternalReviewEventType,
+	type ExternalReviewInput,
+	type ExternalReviewPackage,
+	type ExternalReviewScene,
+} from "../core/review/ExternalReviewPackage";
+import { ensureVaultFolderPath } from "../core/VaultFolders";
+import { getSceneIdForFile } from "../core/VaultScope";
+
+const REVIEW_FILE = "review.json";
+const EVENTS_FOLDER = "events";
+
+export interface ExternalReviewIssue {
+	path: string;
+	batchId?: string;
+	code: ExternalReviewErrorCode | "unexpected";
+	message: string;
+}
+
+/** Handed back by create(). Only the object create() returned can be rolled back. */
+export interface ExternalReviewReceipt {
+	readonly batchId: string;
+	readonly checksum: string;
+	/** False when the identical package was already there (a replayed import). */
+	readonly created: boolean;
+}
+
+export type ExternalReviewRollback = "removed" | "missing" | "kept-changed" | "not-created";
+export type ExternalReviewStatus = "ready" | "archived" | ExternalReviewIssue["code"];
+
+export interface ExternalReviewItemDecision {
+	itemKey: string;
+	/** Null while devices disagree; `events` then holds each side. */
+	decision: ExternalReviewDecision | null;
+	events: ExternalReviewEvent[];
+}
+
+export interface ExternalReviewSnapshot {
+	version: 1;
+	reviews: Array<{ review: string; events: string[] }>;
+}
+
+export interface ExternalReviewRestoreResult {
+	restored: string[];
+	unchanged: string[];
+	/** Batches whose files on disk differ from the snapshot. Never overwritten. */
+	conflicts: string[];
+}
+
+interface StoredReview {
+	review: ExternalReviewPackage;
+	events: ExternalReviewEvent[];
+	archived: boolean;
+	/** Current path per scene; null while devices disagree about a move. */
+	paths: Array<string | null>;
+}
+
+const batchFolder = (batchId: string): string => `${EXTERNAL_REVIEWS_FOLDER}/${batchId}`;
+const reviewPath = (batchId: string): string => `${batchFolder(batchId)}/${REVIEW_FILE}`;
+const eventPath = (batchId: string, id: string): string => `${batchFolder(batchId)}/${EVENTS_FOLDER}/${id}.json`;
+const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+const idKey = (sceneId: string | undefined): string => sceneId?.trim().toLowerCase() ?? "";
+
+/**
+ * Reviews kept beside the manuscript instead of inside it. Each pass is an
+ * immutable `review.json`; decisions, moves and archiving are separate
+ * create-only files under `events/`. Nothing here writes to a scene.
+ *
+ * Call load() after the workspace layout is ready, and again when files under
+ * Editorialist/Reviews change from outside (sync, a restored vault).
+ */
+export class ExternalReviewStore {
+	private records = new Map<string, StoredReview>();
+	private problems: ExternalReviewIssue[] = [];
+	private isLoaded = false;
+	private tail: Promise<unknown> = Promise.resolve();
+	private readonly createdTexts = new WeakMap<ExternalReviewReceipt, string>();
+
+	constructor(private readonly app: App) {}
+
+	get loaded(): boolean {
+		return this.isLoaded;
+	}
+
+	/** Files load() could not use. Their contents are left untouched. */
+	get issues(): readonly ExternalReviewIssue[] {
+		return this.problems;
+	}
+
+	/** Rebuilds the cache from the vault. One damaged package never hides the rest. */
+	load(): Promise<void> {
+		return this.run(() => this.loadNow());
+	}
+
+	/** Writes a new package, or recognises the identical one. Never overwrites. */
+	async create(input: ExternalReviewInput): Promise<ExternalReviewReceipt> {
+		const review = await buildReview(input);
+		return this.run(async () => {
+			await this.ensureLoaded();
+			const text = serializeReview(review);
+			const created = await this.putReview(review, text);
+			await this.refresh(review.batchId);
+			if (!this.records.has(review.batchId)) throw new ExternalReviewError("unavailable", "The review was saved but could not be read back.");
+			const receipt: ExternalReviewReceipt = Object.freeze({ batchId: review.batchId, checksum: review.checksum, created });
+			if (created) this.createdTexts.set(receipt, text);
+			return receipt;
+		});
+	}
+
+	/**
+	 * Undoes a create() whose import failed. The file goes to the author's
+	 * chosen trash, and only when it is byte for byte what create() wrote and
+	 * nothing else, a decision included, has been added beside it.
+	 */
+	rollback(receipt: ExternalReviewReceipt): Promise<ExternalReviewRollback> {
+		return this.run(async () => {
+			const text = this.createdTexts.get(receipt);
+			if (text === undefined) return "not-created";
+			const { batchId } = receipt;
+			const file = this.app.vault.getAbstractFileByPath(reviewPath(batchId));
+			if (!(file instanceof TFile)) {
+				this.createdTexts.delete(receipt);
+				await this.refresh(batchId);
+				return "missing";
+			}
+			const current = await this.app.vault.read(file);
+			// Checked after the read, so nothing can be added between the two.
+			if (current !== text || this.childPaths(batchFolder(batchId)).some((path) => path !== file.path)) return "kept-changed";
+			await this.app.fileManager.trashFile(file);
+			this.createdTexts.delete(receipt);
+			this.forget(batchId);
+			const folder = this.app.vault.getAbstractFileByPath(batchFolder(batchId));
+			if (folder instanceof TFolder && folder.children.length === 0) {
+				try {
+					await this.app.fileManager.trashFile(folder);
+				} catch (error) {
+					// The review is gone; an empty folder left behind is harmless.
+					console.warn("Editorialist could not remove an empty review folder.", error);
+				}
+			}
+			return "removed";
+		});
+	}
+
+	/**
+	 * The fenced blocks for one scene, oldest import first, from the cache.
+	 * Returns nothing when it cannot tell which note a block belongs to.
+	 * `sceneId` is the note's own frontmatter id (getSceneIdForFile).
+	 */
+	blocksFor(path: string, sceneId?: string): string[] {
+		const notePath = normalizePath(path);
+		const blocks: string[] = [];
+		for (const { review, archived, paths } of this.sorted()) {
+			if (archived) continue;
+			review.scenes.forEach((scene, index) => {
+				if (this.belongsTo(scene, paths[index] ?? null, notePath, idKey(sceneId))) blocks.push(scene.block);
+			});
+		}
+		return blocks;
+	}
+
+	/** Tells a missing package from an archived, damaged or unreadable one. */
+	status(batchId: string): ExternalReviewStatus {
+		const record = this.records.get(batchId);
+		if (record) return record.archived ? "archived" : "ready";
+		if (!this.isLoaded) return "unavailable";
+		return this.problems.find((issue) => issue.batchId === batchId)?.code ?? "missing";
+	}
+
+	list(): Array<{ batchId: string; importedAt: number; bookFolder: string; archived: boolean; scenePaths: Array<string | null> }> {
+		return this.sorted().map(({ review, archived, paths }) => ({
+			batchId: review.batchId, importedAt: review.importedAt, bookFolder: review.bookFolder, archived, scenePaths: [...paths],
+		}));
+	}
+
+	/**
+	 * Records a decision without any prose. `itemKey` must be unique and stable
+	 * within the package; SuggestionParser ids are neither, because they count
+	 * blocks per note. Repeating the current decision writes nothing. Items the
+	 * devices disagree about need `resolveConflict`.
+	 */
+	recordDecision(input: { batchId: string; itemKey: string; decision: ExternalReviewDecision; at?: number; resolveConflict?: boolean }): Promise<ExternalReviewEvent> {
+		return this.run(async () => {
+			await this.ensureLoaded();
+			return this.append(input.batchId, "decision", input.itemKey, input.decision, input.at, input.resolveConflict);
+		});
+	}
+
+	decisionsFor(batchId: string): ExternalReviewItemDecision[] {
+		const events = this.records.get(batchId)?.events ?? [];
+		const keys = new Set(events.filter((event) => event.type === "decision").map((event) => event.subject));
+		return [...keys].sort().map((itemKey) => {
+			const current = currentEvents(events, "decision", itemKey);
+			const decision = hasConflict(current) ? null : (current[0]?.value ?? null) as ExternalReviewDecision | null;
+			return { itemKey, decision, events: current };
+		});
+	}
+
+	/** Hides a finished pass from blocksFor, or brings it back. Keeps every file. */
+	setArchived(batchId: string, archived: boolean): Promise<void> {
+		return this.run(async () => {
+			await this.ensureLoaded();
+			const events = this.records.get(batchId)?.events;
+			if (events && !archived && currentEvents(events, "archive", "").length === 0) return;
+			await this.append(batchId, "archive", "", archived ? "archived" : "active", undefined, true);
+		});
+	}
+
+	/** Call from the vault's rename event. Returns how many scenes moved. */
+	recordRename(oldPath: string, newPath: string): Promise<number> {
+		return this.run(async () => {
+			await this.ensureLoaded();
+			const from = normalizePath(oldPath), to = normalizePath(newPath);
+			if (from === to || !isScenePath(to)) return 0;
+			let moved = 0;
+			for (const record of this.sorted()) {
+				for (const [index, path] of [...record.paths].entries()) {
+					if (path === null || normalizePath(path) !== from) continue;
+					await this.append(record.review.batchId, "move", String(index), to);
+					moved += 1;
+				}
+			}
+			return moved;
+		});
+	}
+
+	/** Every loaded package and its history, for a backup. Check `issues` first. */
+	snapshot(): Promise<ExternalReviewSnapshot> {
+		return this.run(async () => {
+			await this.ensureLoaded();
+			return {
+				version: 1,
+				reviews: await Promise.all(this.sorted().map(async ({ review, events }) => ({
+					review: serializeReview(review), events: await Promise.all(events.map((event) => serializeEvent(event))),
+				}))),
+			};
+		});
+	}
+
+	/**
+	 * Puts back missing packages and events. The whole snapshot is checked
+	 * before anything is written, and a file already there is never replaced.
+	 */
+	restore(snapshot: unknown): Promise<ExternalReviewRestoreResult> {
+		return this.run(async () => {
+			const incoming = await this.parseSnapshot(snapshot);
+			await this.loadNow();
+			const result: ExternalReviewRestoreResult = { restored: [], unchanged: [], conflicts: [] };
+			for (const { review, events } of incoming) {
+				try {
+					let changed = await this.putReview(review, serializeReview(review));
+					for (const event of events) changed = await this.putEvent(event) || changed;
+					(changed ? result.restored : result.unchanged).push(review.batchId);
+				} catch (error) {
+					if (!(error instanceof ExternalReviewError) || error.code !== "collision") throw error;
+					result.conflicts.push(review.batchId);
+				} finally {
+					await this.refresh(review.batchId);
+				}
+			}
+			return result;
+		});
+	}
+
+	// Writes and reloads take turns, so none of them sees another half done.
+	private run<T>(task: () => Promise<T>): Promise<T> {
+		const result = this.tail.then(task);
+		this.tail = result.catch(() => undefined);
+		return result;
+	}
+
+	private async ensureLoaded(): Promise<void> {
+		if (!this.isLoaded) await this.loadNow();
+	}
+
+	private async loadNow(): Promise<void> {
+		// Before the layout is ready the vault index is incomplete, and every
+		// package would look missing.
+		if (this.app.workspace.layoutReady === false) throw new ExternalReviewError("unavailable", "The vault is still loading.");
+		const records = new Map<string, StoredReview>(), problems: ExternalReviewIssue[] = [];
+		const root = this.app.vault.getAbstractFileByPath(EXTERNAL_REVIEWS_FOLDER);
+		if (root && !(root instanceof TFolder)) {
+			problems.push({ path: EXTERNAL_REVIEWS_FOLDER, code: "unavailable", message: "A file is in the place of the reviews folder." });
+		}
+		for (const path of this.childPaths(EXTERNAL_REVIEWS_FOLDER)) {
+			const record = await this.readRecord(path, problems);
+			if (record) records.set(record.review.batchId, record);
+		}
+		this.records = records;
+		this.problems = problems;
+		this.isLoaded = true;
+	}
+
+	private async refresh(batchId: string): Promise<void> {
+		const problems: ExternalReviewIssue[] = [];
+		const record = await this.readRecord(batchFolder(batchId), problems);
+		this.forget(batchId);
+		this.problems.push(...problems);
+		if (record) this.records.set(batchId, record);
+	}
+
+	private forget(batchId: string): void {
+		this.records.delete(batchId);
+		this.problems = this.problems.filter((issue) => issue.batchId !== batchId);
+	}
+
+	private async readRecord(folderPath: string, problems: ExternalReviewIssue[]): Promise<StoredReview | null> {
+		const batchId = nameOf(folderPath);
+		const folder = this.app.vault.getAbstractFileByPath(folderPath);
+		if (!folder) return null;
+		if (!(folder instanceof TFolder) || !isSafeBatchId(batchId)) {
+			problems.push({ path: folderPath, code: "unexpected", message: "This is not a review folder." });
+			return null;
+		}
+		const report = (path: string, error: unknown): void => void problems.push({
+			path, batchId,
+			code: error instanceof ExternalReviewError ? error.code : "unavailable",
+			message: error instanceof Error ? error.message : "The file could not be read.",
+		});
+
+		const children = this.childPaths(folderPath);
+		if (children.length === 0) return null;
+		let review: ExternalReviewPackage;
+		try {
+			review = await parseReview(await this.readText(reviewPath(batchId)));
+			if (review.batchId !== batchId) throw new ExternalReviewError("corrupt", "The review belongs to a different folder.");
+		} catch (error) {
+			report(reviewPath(batchId), error);
+			return null;
+		}
+		const eventsFolder = `${folderPath}/${EVENTS_FOLDER}`;
+		for (const path of children) {
+			// A sync service's conflict copy, for example. Reported, never merged.
+			if (path !== reviewPath(batchId) && path !== eventsFolder) problems.push({ path, batchId, code: "unexpected", message: "This file is not part of the review." });
+		}
+		const events: ExternalReviewEvent[] = [];
+		for (const path of this.childPaths(eventsFolder)) {
+			try {
+				const event = await parseEvent(await this.readText(path));
+				if (eventPath(batchId, event.id) !== path || !eventBelongsTo(event, review)) throw new ExternalReviewError("corrupt", "The event does not belong to this review.");
+				events.push(event);
+			} catch (error) {
+				report(path, error);
+			}
+		}
+		return this.project(review, events);
+	}
+
+	private project(review: ExternalReviewPackage, unsorted: ExternalReviewEvent[]): StoredReview {
+		const events = [...unsorted].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+		const archive = currentEvents(events, "archive", "");
+		return {
+			review,
+			events,
+			// When devices disagree the pass stays visible, so no work is hidden.
+			archived: archive.length > 0 && archive.every((event) => event.value === "archived"),
+			paths: review.scenes.map((scene, index) => {
+				const moves = currentEvents(events, "move", String(index));
+				return hasConflict(moves) ? null : moves[0]?.value ?? scene.path;
+			}),
+		};
+	}
+
+	private belongsTo(scene: ExternalReviewScene, recordedPath: string | null, notePath: string, noteId: string): boolean {
+		const samePath = recordedPath !== null && normalizePath(recordedPath) === notePath;
+		const sceneId = idKey(scene.sceneId);
+		if (!sceneId) return samePath;
+		if (noteId && noteId !== sceneId) return false;
+		if (samePath && noteId) return true;
+		// Either the note moved while nobody was recording, or its id is not known
+		// yet. Both are safe only while no other note claims the same id.
+		const claimedElsewhere = this.app.vault.getMarkdownFiles()
+			.some((file) => normalizePath(file.path) !== notePath && idKey(getSceneIdForFile(this.app, file)) === sceneId);
+		if (claimedElsewhere) return false;
+		if (samePath) return true;
+		if (!noteId) return false;
+		// The original note still being there, its id not read yet, makes this a copy.
+		const original = recordedPath === null ? null : this.app.vault.getAbstractFileByPath(recordedPath);
+		return !(original instanceof TFile) || idKey(getSceneIdForFile(this.app, original)) !== "";
+	}
+
+	private async append(batchId: string, type: ExternalReviewEventType, subject: string, value: string, at = Date.now(), resolveConflict = false): Promise<ExternalReviewEvent> {
+		const record = this.records.get(batchId);
+		if (!record || !(this.app.vault.getAbstractFileByPath(reviewPath(batchId)) instanceof TFile)) {
+			throw new ExternalReviewError("missing", "This review is not available.");
+		}
+		const current = currentEvents(record.events, type, subject);
+		const conflict = hasConflict(current);
+		if (conflict && !resolveConflict) throw new ExternalReviewError("conflict", "This item has two different decisions. Choose one first.");
+		if (!conflict && current[0]?.value === value) return current[0];
+		const event: ExternalReviewEvent = {
+			id: crypto.randomUUID(), batchId, review: record.review.checksum, at, type, subject, value, replaces: current.map((item) => item.id),
+		};
+		await this.putEvent(event);
+		this.records.set(batchId, this.project(record.review, [...record.events, event]));
+		return event;
+	}
+
+	/** True when written, false when the identical package was already there. */
+	private async putReview(review: ExternalReviewPackage, text: string): Promise<boolean> {
+		const { batchId } = review;
+		// macOS and Windows treat these as one folder.
+		const twin = this.childPaths(EXTERNAL_REVIEWS_FOLDER).map(nameOf).some((name) => name !== batchId && name.toLowerCase() === batchId.toLowerCase());
+		if (twin) throw new ExternalReviewError("collision", "Another review already uses this batch id.");
+		return this.putFile(reviewPath(batchId), text, async (existing) => (await parseReview(existing)).checksum === review.checksum);
+	}
+
+	private async putEvent(event: ExternalReviewEvent): Promise<boolean> {
+		const text = await serializeEvent(event);
+		return this.putFile(eventPath(event.batchId, event.id), text, async (existing) => await serializeEvent(await parseEvent(existing)) === text);
+	}
+
+	private async putFile(path: string, text: string, isSame: (existing: string) => Promise<boolean>): Promise<boolean> {
+		if (this.app.vault.getAbstractFileByPath(path)) {
+			const existing = await this.readText(path);
+			if (await isSame(existing).catch(() => false)) return false;
+			throw new ExternalReviewError("collision", "A different file is already saved for this review.");
+		}
+		const blocked = await ensureVaultFolderPath(this.app, path.slice(0, path.lastIndexOf("/")), { stopAtFile: true });
+		if (blocked) throw new ExternalReviewError("unavailable", `A file is in the place of the folder ${blocked}.`);
+		try {
+			// create() refuses an existing file, including one not indexed yet.
+			await this.app.vault.create(path, text);
+		} catch (cause) {
+			throw new ExternalReviewError("unavailable", "The review could not be saved.", { cause });
+		}
+		if (await this.readText(path) !== text) throw new ExternalReviewError("unavailable", "The review was not saved completely.");
+		return true;
+	}
+
+	private async readText(path: string): Promise<string> {
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) throw new ExternalReviewError("missing", "The review file is missing.");
+		try {
+			return await this.app.vault.read(file);
+		} catch (cause) {
+			throw new ExternalReviewError("unavailable", "The review file could not be read.", { cause });
+		}
+	}
+
+	private async parseSnapshot(snapshot: unknown): Promise<Array<{ review: ExternalReviewPackage; events: ExternalReviewEvent[] }>> {
+		const raw = snapshot as Partial<ExternalReviewSnapshot> | null;
+		if (!raw || typeof raw !== "object" || raw.version !== 1 || !Array.isArray(raw.reviews)) throw new ExternalReviewError("unsupported", "This is not a review backup this version can read.");
+		const seen = new Set<string>();
+		const parsed: Array<{ review: ExternalReviewPackage; events: ExternalReviewEvent[] }> = [];
+		for (const entry of raw.reviews as unknown[]) {
+			const { review: text, events: texts } = (entry ?? {}) as { review?: unknown; events?: unknown };
+			if (typeof text !== "string" || !Array.isArray(texts) || !texts.every((item): item is string => typeof item === "string")) throw new ExternalReviewError("corrupt", "The review backup is damaged.");
+			const review = await parseReview(text);
+			const events = await Promise.all(texts.map((item) => parseEvent(item)));
+			if (seen.has(review.batchId.toLowerCase()) || !events.every((event) => eventBelongsTo(event, review))) throw new ExternalReviewError("corrupt", "The review backup is damaged.");
+			seen.add(review.batchId.toLowerCase());
+			parsed.push({ review, events });
+		}
+		return parsed;
+	}
+
+	private childPaths(folderPath: string): string[] {
+		const folder = this.app.vault.getAbstractFileByPath(folderPath);
+		return folder instanceof TFolder ? folder.children.map((child) => child.path).sort() : [];
+	}
+
+	private sorted(): StoredReview[] {
+		return [...this.records.values()].sort((a, b) => a.review.importedAt - b.review.importedAt || (a.review.batchId < b.review.batchId ? -1 : 1));
+	}
+}

@@ -232,6 +232,12 @@ export class SweepRegistryManager {
 		const nextRegistry: SweepRegistry = {};
 		for (const entry of Object.values(registry)) {
 			const currentPaths = [...(batchPresence.get(entry.batchId) ?? new Set<string>())].sort();
+			// A package can arrive after the manuscript on a second device.
+			// Missing or partial coverage must never retire a pass.
+			if (entry.batchId.startsWith("external-") && currentPaths.length < entry.importedNotePaths.length) {
+				nextRegistry[entry.batchId] = entry;
+				continue;
+			}
 			const resolveCurrentPath = (previousPath: string | undefined): string | undefined => {
 				if (!previousPath) {
 					return undefined;

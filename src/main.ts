@@ -291,6 +291,12 @@ function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor 
 	return null;
 }
 
+import { ExternalReviewStore } from "./services/ExternalReviewStore";
+import { EXTERNAL_REVIEWS_FOLDER } from "./core/review/ExternalReviewPackage";
+
+declare const __EXTERNAL_WORD_PILOT__: boolean;
+const externalWordPilot = typeof __EXTERNAL_WORD_PILOT__ !== "undefined" && __EXTERNAL_WORD_PILOT__;
+
 export default class EditorialistPlugin extends Plugin {
 	private readonly store = new ReviewStore();
 
@@ -566,6 +572,32 @@ export default class EditorialistPlugin extends Plugin {
 			async () => { await this.registry.refreshActiveBookScope(); return this.registry.getActiveBookScopeInfo(); },
 			() => this.getCutFolderOverride(),
 		);
+		if (externalWordPilot) {
+			const packages = new ExternalReviewStore(this.app);
+			this.importEngine.externalReviews = packages;
+			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
+			this.app.workspace.onLayoutReady(() => {
+				let timer: number | undefined;
+				const reload = async () => {
+					await packages.load();
+					if (packages.issues.length) new Notice("Some review files could not be opened. Check the Reviews folder and sync.");
+					await this.registry.syncSceneInventory();
+					this.resyncSessionForActiveNote();
+					this.refreshReviewPanel();
+				};
+				const schedule = (path: string) => {
+					if (!path.startsWith(EXTERNAL_REVIEWS_FOLDER + "/") && path !== EXTERNAL_REVIEWS_FOLDER) return;
+					window.clearTimeout(timer);
+					timer = window.setTimeout(() => void reload().catch(() => new Notice("Review files unavailable. Check sync.")), 500);
+				};
+				this.register(() => window.clearTimeout(timer));
+				this.registerEvent(this.app.vault.on("create", file => schedule(file.path)));
+				this.registerEvent(this.app.vault.on("modify", file => schedule(file.path)));
+				this.registerEvent(this.app.vault.on("delete", file => schedule(file.path)));
+				this.registerEvent(this.app.vault.on("rename", (file, from) => { schedule(from); schedule(file.path); }));
+				void reload().catch(() => new Notice("Review files unavailable. Check sync."));
+			});
+		}
 		this.pendingEdits.initialize();
 		this.registerEditorExtension(createReviewDecorationsExtension());
 		// Register the brand icons before any view can render so a restored review
@@ -830,6 +862,7 @@ export default class EditorialistPlugin extends Plugin {
 			isBatchImported: (batch) => this.registry.findDuplicateSweep(batch) !== null,
 			isEditorialismSaved: async (rawText) => this.isEditorialismSavedFromText(rawText),
 			onReadClipboardText: async () => this.batchProcessor.readClipboardText(),
+			externalWordPilot,
 			onImportBatch: (batch, startReview, afterImport) => this.batchProcessor.importReviewBatch(batch, startReview, afterImport),
 			onLinkWordThreads: async (batchId, conversion) => {
 				const threads = studioThreads(this.app);
@@ -1688,6 +1721,7 @@ export default class EditorialistPlugin extends Plugin {
 		notePath: string,
 		batchId: string,
 	): Promise<{ from: number; to: number } | null> {
+		if (batchId.startsWith("external-")) return null;
 		// Gate 3: only bump when the user has actually closed all suggestions
 		// for this scene. Abandoning mid-review must not advance the counter.
 		const session = this.getReviewSession();

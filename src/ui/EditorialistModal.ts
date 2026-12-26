@@ -76,6 +76,7 @@ export interface EditorialistModalOptions {
 	// The clipboard as text, whatever it holds: an editorialism on its own is
 	// not a review batch, so onLoadClipboardBatch does not return it.
 	onReadClipboardText: () => Promise<string | null>;
+	externalWordPilot?: boolean;
 	onImportBatch: (batch: ReviewImportBatch, startReview: boolean, afterImport?: () => Promise<void>) => Promise<boolean>;
 	// Keep the editor's Word file a batch was imported from, for the reply.
 	onLinkWordThreads?: (batchId: string, conversion: WordConversion) => Promise<void>;
@@ -247,6 +248,9 @@ export class EditorialistModal extends Modal {
 			return this.keepImportedWord(this.pendingWordRetention.batchId, this.pendingWordRetention.word);
 		}
 		const word = this.activeWordImport();
+		if (word && this.options.externalWordPilot && !batch.batchId.startsWith("external-")) {
+			batch = { ...batch, batchId: `external-${batch.batchId}` };
+		}
 		const imported = await this.options.onImportBatch(batch, true, word ? async () => {
 			await this.keepImportedWord(batch.batchId, word);
 			if (word.conversion.placements?.some(item => item.studioReply)) {

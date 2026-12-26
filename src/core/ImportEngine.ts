@@ -81,6 +81,31 @@ const FILE_CACHE_POLL_MS = 10;
 export class IncompleteRollbackError extends Error {}
 
 export class ImportEngine {
+	externalReviews?: import("../services/ExternalReviewStore").ExternalReviewStore;
+
+	private async importExternal(batch: ReviewImportBatch): Promise<ReviewImportNoteGroup[]> {
+		if (!this.externalReviews) throw new Error("Review storage is unavailable.");
+		const scope = await this.resolveBookScope();
+		const groups = batch.groups.filter(group => group.isReady);
+		if (!groups.length) return [];
+		const scenes = groups.map(group => {
+			const file = this.app.vault.getAbstractFileByPath(group.filePath);
+			if (!(file instanceof TFile)) throw new Error("A scene is missing. Preview the review again.");
+			return { path: file.path, sceneId: getSceneIdForFile(this.app, file), block: this.serializeGroup(batch.batchId, batch.createdAt, group) };
+		});
+		await this.validateImportTarget(batch);
+		const receipt = await this.externalReviews.create({
+			batchId: batch.batchId, importedAt: batch.createdAt, bookFolder: scope.sourceFolder ?? "", scenes,
+		});
+		try {
+			await this.validateImportTarget(batch);
+		} catch (error) {
+			await this.externalReviews.rollback(receipt);
+			throw error;
+		}
+		return groups;
+	}
+
 	constructor(
 		private readonly app: App,
 		private readonly parser: SuggestionParser,
@@ -156,6 +181,7 @@ export class ImportEngine {
 	 */
 	async importBatch(batch: ReviewImportBatch): Promise<ReviewImportNoteGroup[]> {
 		await this.validateImportTarget(batch);
+		if (batch.batchId.startsWith("external-")) return this.importExternal(batch);
 		const importedGroups: ReviewImportNoteGroup[] = [];
 		const transaction = new ReviewMutationScope();
 		try {

@@ -103,10 +103,10 @@ export function isSweepCompleteFromTally(tally: ReviewStatusTally): boolean {
 // so on their own they can still look complete after a suggestion reopens. Then
 // the batch's own decisions must cover its suggestion count.
 export function isBatchReadyToClean(
-	entry: { status: string; totalSuggestions: number },
+	entry: { batchId?: string; status: string; totalSuggestions: number },
 	stats: { accepted: number; rejected: number; rewritten: number; deferred: number },
 ): boolean {
-	if (entry.status !== "completed") {
+	if (entry.batchId?.startsWith("external-") || entry.status !== "completed") {
 		return false;
 	}
 	if (entry.totalSuggestions <= 0 || stats.deferred > 0) {

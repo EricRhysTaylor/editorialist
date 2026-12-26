@@ -19,6 +19,7 @@ import type {
 } from "../../models/ContributorProfile";
 
 export interface SceneInventoryBuilderDeps {
+	externalBlocks?(path: string): string[];
 	getMarkdownFiles(): TFile[];
 	resolveNoteText(file: TFile): Promise<string>;
 	buildEngineSession(notePath: string, noteText: string): ReviewSession;
@@ -118,7 +119,7 @@ export class SceneInventoryBuilder {
 		for (const file of [...scoped, ...outside]) {
 			scannedPaths.add(file.path);
 			const noteText = await this.deps.resolveNoteText(file);
-			const importedBlocks = findImportedReviewBlocks(noteText);
+			const importedBlocks = [noteText, ...(this.deps.externalBlocks?.(file.path) ?? [])].flatMap(text => findImportedReviewBlocks(text));
 			if (importedBlocks.length === 0) {
 				continue;
 			}
@@ -204,7 +205,7 @@ export class SceneInventoryBuilder {
 		session: ReviewSession,
 	): Promise<SceneReviewRecord | null> {
 		const noteText = await this.deps.resolveNoteText(file);
-		const importedBlocks = findImportedReviewBlocks(noteText);
+		const importedBlocks = [noteText, ...(this.deps.externalBlocks?.(file.path) ?? [])].flatMap(text => findImportedReviewBlocks(text));
 		if (importedBlocks.length === 0) {
 			return null;
 		}

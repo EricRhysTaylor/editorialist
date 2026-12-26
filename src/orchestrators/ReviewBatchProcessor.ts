@@ -582,6 +582,7 @@ export class ReviewBatchProcessor {
 		batchId: string,
 		options?: { notify?: boolean },
 	): Promise<CleanupOutcome> {
+		if (batchId.startsWith("external-")) return { removedCount: 0, skippedUnfencedCount: 0, skipped: true };
 		const notify = options?.notify ?? true;
 		const entry = this.host.getSweepRegistryEntry(batchId);
 		if (!entry) {

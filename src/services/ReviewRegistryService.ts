@@ -177,6 +177,7 @@ export class ReviewRegistryService {
 			noteIdentitiesOf: (notePath) => this.getNoteIdentityKeys(notePath),
 		});
 		this.inventoryBuilder = new SceneInventoryBuilder({
+			externalBlocks: path => this.reviewEngine.externalBlocks?.(path) ?? [],
 			getMarkdownFiles: () => this.getScopedMarkdownFiles(),
 			resolveNoteText: async (file) =>
 				this.openNoteTextResolver(file.path) ?? (await this.app.vault.cachedRead(file)),
