@@ -101,7 +101,8 @@ export class ImportEngine {
 
 	async inspectBatch(rawText: string, options?: InspectBatchOptions): Promise<ReviewImportBatch> {
 		const normalizedBatchText = normalizeImportedReviewText(rawText) ?? rawText.trim();
-		const contentHash = this.createContentHash(normalizedBatchText);
+		// Recognize passes imported before Word supplied comment IDs.
+		const contentHash = this.createContentHash(normalizedBatchText.replace(/^(=== MEMO ===\r?\n)WordCommentId: [A-Za-z0-9_-]+\r?\n/gm, "$1"));
 		const createdAt = Date.now();
 		const parsedDocument = this.parseBatch(rawText);
 		const results: ReviewImportSuggestionResult[] = [];
@@ -1109,7 +1110,9 @@ export class ImportEngine {
 				lines.push(`Issues: ${memo.issues}`);
 			}
 			if (memo.body && !memo.strengths && !memo.issues) {
-				lines.push(memo.body);
+				// Literal Word prose may start with a recognized field label.
+				lines.push(memo.source.wordCommentId && /^[\w -]+:/u.test(memo.body)
+					? `Body: ${memo.body}` : memo.body);
 			} else if (memo.body) {
 				lines.push(`Notes: ${memo.body}`);
 			}
