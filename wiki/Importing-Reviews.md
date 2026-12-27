@@ -10,7 +10,7 @@ Check the file summary for omitted fenced blocks. If you meant to include a lett
 
 ## Where your reviews live
 
-Each new Word or pasted review gets its own file in `Editorialist/Reviews` in your vault. Keep this folder with the book when you sync or back up. It can contain private comments and passages. Applying an edit still changes your manuscript. Importing, archiving and restoring a review leave the scene text alone. Use **Editorialist: Archive or restore a separate review** in the command palette to hide or reopen a pass.
+Update Editorialist on every device before your first import or move. Every new Word or pasted review goes into `Editorialist/Reviews`, even if you leave earlier reviews in your scenes. Earlier versions cannot read these files. They can contain private comments and manuscript passages and may sync to other devices. Applying an edit still changes your manuscript. Importing, archiving and restoring a review leave the scene text alone. Use **Editorialist: Archive or restore a separate review** in the command palette to hide or reopen a pass.
 
 ### Move earlier imports once per book
 
@@ -18,7 +18,7 @@ Each new Word or pasted review gets its own file in `Editorialist/Reviews` in yo
 2. Choose your book and run **Editorialist: Move review batches out of scenes**. Check the book name and the number of scenes before continuing.
 3. Editorialist saves full scene copies under `Editorialist/Review migration backups` in the vault. These private copies may sync. It checks the separate reviews before removing the original blocks. Keep the backups until you have checked your scenes and reviews. Older versions cannot read separate reviews.
 
-The backups contain the complete original notes, including private comments. They stay until you remove them. After checking every affected scene and review on your devices and keeping a separate vault backup, you can remove the corresponding copies from **Review migration backups**. Keep **Reviews** itself. It holds your working feedback.
+The backups are JSON files containing the complete original notes, including private comments. There is no automatic restore command for these files. **Save a backup** covers plugin data only. Keep a full vault backup for your review files and scene copies. They stay until you remove them. After checking every affected scene and review on your devices and keeping a separate vault backup, you can remove the corresponding copies from **Review migration backups**. Keep **Reviews** itself. It holds your working feedback.
 
 If a scene or block cannot be identified safely, leave the original in place. Check sync and the scene named in the notice. Run the command again after resolving the issue. An interrupted move can use the copies already saved. The command skips completed moves. A manually pasted, unregistered block stays in its note.
 

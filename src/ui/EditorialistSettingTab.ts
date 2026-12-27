@@ -16,6 +16,8 @@ import type { ReviewSweepRegistryEntry } from "../models/ReviewImport";
 import type { EditorialistEffortSettings, SceneReviewRecord } from "../models/ContributorProfile";
 import type EditorialistPlugin from "../main";
 import { openEditorialistChoiceModal } from "./EditorialistChoiceModal";
+import { EXTERNAL_REVIEWS_FOLDER } from "../core/review/ExternalReviewPackage";
+import { REVIEW_MIGRATION_BACKUPS_FOLDER } from "../services/ReviewMigration";
 import { BACKUPS_FOLDER, EDITORIALISM_FOLDER_NAME, RESPONSES_FOLDER, WORD_FILES_FOLDER } from "../services/EditorialismService";
 import { describeUnremovedBlocksSuffix } from "../orchestrators/ReviewBatchProcessor";
 import { EDITORIALIST_ICON_ID } from "./EditorialistLogoIcon";
@@ -310,7 +312,9 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			[EDITORIALISM_FOLDER_NAME, "Editorialisms with detailed feedback from readers, editors or AI"],
 			[WORD_FILES_FOLDER, "A copy of each Word file an editor sent you"],
 			[RESPONSES_FOLDER, "Your responses to editors, as letters or in their Word file"],
-			[BACKUPS_FOLDER, "Backups you save from the Contributors tab"],
+			[BACKUPS_FOLDER, "Plugin data you save from the Contributors tab"],
+			[EXTERNAL_REVIEWS_FOLDER, "Private comments and passages from reviews. This folder may sync."],
+			[REVIEW_MIGRATION_BACKUPS_FOLDER, "Full scene copies from moving older reviews. These private JSON files may sync."],
 		]) {
 			const item = list.createEl("li");
 			item.createEl("code", { text: folder });
@@ -1265,7 +1269,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		const body = this.createSection(
 			parent,
 			"Backup",
-			"Save everything Editorialist remembers, and bring it back later. Your notes are never in a backup and never change.",
+			"Save or restore plugin data. Back up your vault separately for your scenes, Editorialist/Reviews and Editorialist/Review migration backups.",
 			"database-backup",
 		);
 		body.parentElement?.addClass("editorialist-settings__section--utility");
@@ -1300,7 +1304,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			if (!file) return;
 			if (!(await this.confirmDestructiveAction({
 				title: `Restore ${file.basename}?`,
-				description: "Everything Editorialist remembers goes back to how it was in this backup. Anything since, such as decisions, replies and plan changes, is replaced. Your notes do not change. Save a backup first if you may want today's state back.",
+				description: "This replaces your saved plugin data, including decisions, replies and plans. Your scene notes, review files and migration copies stay as they are. Save a backup first if you may want today's state back.",
 				confirmLabel: "Restore",
 			}))) return;
 			if (await this.plugin.backups.restore(file)) void this.displayAsync(false);

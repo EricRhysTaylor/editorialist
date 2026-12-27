@@ -291,7 +291,7 @@ function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor 
 	return null;
 }
 
-import { ReviewMigration, ReviewMigrationError } from "./services/ReviewMigration";
+import { migrationNotice, ReviewMigration, ReviewMigrationError } from "./services/ReviewMigration";
 import { ExternalReviewStore } from "./services/ExternalReviewStore";
 import { EXTERNAL_REVIEWS_FOLDER } from "./core/review/ExternalReviewPackage";
 
@@ -679,7 +679,7 @@ export default class EditorialistPlugin extends Plugin {
 						if (!await stillCurrent(key)) return;
 						const result = await migration.run(plan);
 						await reload();
-						new Notice(`Moved ${passCount(result.batchCount)} from ${sceneCount(result.sceneCount)}. Backup saved in Editorialist/Review migration backups.`);
+						new Notice(migrationNotice(result));
 					} catch (error) {
 						await reload().catch(() => new Notice("Review files unavailable. Check sync before trying again."));
 						new Notice(error instanceof ReviewMigrationError ? error.problems.slice(0, 3).join("\n") : "Check the Reviews folder and the migration backups before trying again.");
