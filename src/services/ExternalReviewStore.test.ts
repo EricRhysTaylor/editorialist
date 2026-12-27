@@ -277,6 +277,7 @@ describe("ExternalReviewStore scene matching", () => {
 		expect(next.status("batch-a")).toBe("conflict");
 		expect(next.canArchiveInScope("batch-a", { sourceFolder: "Lib" })).toBe(false);
 		for (const folder of ["Lib/X", "Lib/Y"]) {
+			await expect(next.recordRename(folder + "/One.md", folder + "/Renamed.md")).rejects.toMatchObject({ code: "conflict" });
 			await expect(next.recordRename(folder, "Library/Other", true)).rejects.toMatchObject({ code: "conflict" });
 			expect(next.canArchiveInScope("batch-a", { sourceFolder: folder })).toBe(true);
 			expect(next.canArchiveInScope("batch-a", { sourceFolder: folder, target: createManuscriptTarget("radial") })).toBe(true);
@@ -575,4 +576,21 @@ it("does not attach a review twice when the original ID is now secondary", async
 	vault.scene("Book/Copy.md", "scn-1");
 	expect(store.blocksFor(SCENE, "new-primary")).toHaveLength(1);
 	expect(store.blocksFor("Book/Copy.md", "scn-1")).toHaveLength(0);
+});
+
+it("reports a rename or subfolder move on either candidate without inventing a winner", async () => {
+	const { store, vault } = await setup();
+	await store.create(withoutId());
+	const other = await reload(vault.app);
+	await store.recordRename(SCENE, "Book/A/Two.md");
+	await other.recordRename(SCENE, "Book/B/Three.md");
+	const next = await reload(vault.app);
+	const before = vault.writes.length;
+	for (const path of ["Book/A/Two.md", "Book/B/Three.md"]) {
+		await expect(next.recordRename(path, "Book/Four.md")).rejects.toMatchObject({ code: "conflict" });
+		await expect(next.recordRename(path.slice(0, path.lastIndexOf("/")), "Book/C", true)).rejects.toMatchObject({ code: "conflict" });
+	}
+	expect(await next.recordRename(SCENE, "Book/New.md")).toBe(0);
+	expect(await next.recordRename("Book/C", "Book/D", true)).toBe(0);
+	expect(vault.writes).toHaveLength(before);
 });
