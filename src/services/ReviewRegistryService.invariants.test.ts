@@ -1445,6 +1445,12 @@ describe("reviews kept beside the scenes", () => {
 		after.formerSceneIds = (path, sceneId) => path === "A.md" && sceneId !== "scn-1" ? ["scn-1"] : [];
 		after.load(before.buildPluginData([]));
 		expect(after.applyPersistedReviewState(session("A.md", [item])).suggestions[0]?.status).toBe("rejected");
+		// A decision made now survives the id changing a second time.
+		await after.persistReviewDecision("A.md", item, "deferred");
+		const later = makeService({ app: makeApp([{ path: "A.md", text: "Only prose.", frontmatter: { id: "scn-3" } }]), engine }).service;
+		later.formerSceneIds = after.formerSceneIds;
+		later.load(after.buildPluginData([]));
+		expect(later.applyPersistedReviewState(session("A.md", [item])).suggestions[0]?.status).toBe("deferred");
 	});
 
 	it("finds the current pass: the guided one, then the scene's own, then the separate one", () => {

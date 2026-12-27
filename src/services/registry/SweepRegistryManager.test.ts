@@ -336,3 +336,16 @@ it.each([
 		new Map([[batchId, new Set(["s2.md"])]]), { "s2.md": left }, 999);
 	expect(next[batchId]).toMatchObject({ status, sceneOrder: ["s1.md", "s2.md"], importedNotePaths: ["s2.md"], totalSuggestions: 3 });
 });
+
+it("does not finish a guided pass while a scene can't show its feedback", () => {
+	const batchId = "external-batch-abc-01234567";
+	let live = 2;
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, isArchivedReview: () => false, liveSceneCount: () => live,
+		getSceneReviewIndex: () => ({ "s2.md": sceneRecord({ notePath: "s2.md", batchIds: [batchId], acceptedCount: 1 }) }),
+	});
+	const registry = { [batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"] }) };
+	expect(manager.isComplete(registry, batchId)).toBe(false);
+	live = 1;
+	expect(manager.isComplete(registry, batchId)).toBe(true);
+});

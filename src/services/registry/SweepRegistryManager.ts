@@ -122,6 +122,10 @@ export class SweepRegistryManager {
 			return false;
 		}
 
+		// A scene that exists but can't show its feedback has no record to check.
+		const shown = Object.values(this.deps.getSceneReviewIndex()).filter((record) => record.batchIds.includes(batchId)).length;
+		if (isExternalReviewPass(batchId, entry) && shown < (this.deps.liveSceneCount?.(batchId) ?? 0)) return false;
+
 		const sweepPaths = entry.sceneOrder.length > 0 ? entry.sceneOrder : entry.importedNotePaths;
 		return this.pathsComplete(sweepPaths, batchId);
 	}

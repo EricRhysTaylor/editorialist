@@ -1660,9 +1660,9 @@ export class ReviewRegistryService {
 
 	private getNoteIdentityKeys(notePath: string): string[] {
 		const sceneId = this.getSceneIdForNotePath(notePath);
-		// Decisions made before the note's id was changed or removed stay its own.
+		// Decisions stay filed under the id a review saved, however often the note's id changes.
 		const former = (this.formerSceneIds?.(notePath, sceneId) ?? []).map((id) => `scene:${id}`);
-		return [...(sceneId ? [`scene:${sceneId}`] : []), notePath, ...former];
+		return [...former, ...(sceneId ? [`scene:${sceneId}`] : []), notePath];
 	}
 
 	// Every note the registry has ever tracked: the scene inventory covers notes

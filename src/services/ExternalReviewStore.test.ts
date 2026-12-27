@@ -308,6 +308,17 @@ describe("ExternalReviewStore scene matching", () => {
 		expect(store.formerSceneIds(SCENE, now)).toEqual([]);
 	});
 
+	it("does not give a cut scene's feedback to a new note written in its place", async () => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		vault.scene("Book/Cut/One.md", "scn-1");
+		vault.ids.set(SCENE, "scn-9");
+		expect(store.blocksFor(SCENE, "scn-9")).toEqual([]);
+		expect(store.formerSceneIds(SCENE, "scn-9")).toEqual([]);
+		// Its feedback is hidden, so the pass must not finish without the author.
+		expect(store.liveSceneCount("batch-a")).toBe(1);
+	});
+
 	it("does not give one scene's feedback to another scene of the same review", async () => {
 		const { vault, store } = await setup();
 		vault.scene("Book/Two.md", "scn-2");
