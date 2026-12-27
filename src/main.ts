@@ -2554,7 +2554,7 @@ export default class EditorialistPlugin extends Plugin {
 
 	private confirmClearingNotes(notePaths: readonly string[]): Promise<boolean> {
 		const batchIds = this.registry.getSweepRegistryEntries()
-			.filter((entry) => entry.importedNotePaths.some((path) => notePaths.includes(path)))
+			.filter((entry) => !this.registry.isSeparateReviewPass(entry.batchId) && entry.importedNotePaths.some((path) => notePaths.includes(path)))
 			.map((entry) => entry.batchId);
 		return this.confirmClearingAnsweredPass(batchIds, notePaths);
 	}
@@ -2646,7 +2646,7 @@ export default class EditorialistPlugin extends Plugin {
 			candidates,
 			(record) => [
 				record.notePath,
-				...record.batchIds.map((id) => `${id} ${this.getSweepRegistryEntry(id)?.status === "completed"}`).sort(),
+				...record.batchIds.filter(id => !this.registry.isSeparateReviewPass(id)).map((id) => `${id} ${this.getSweepRegistryEntry(id)?.status === "completed"}`).sort(),
 			].join("\n"),
 			async (records) => (await ask(records)) && (await this.confirmClearingNotes(records.map((record) => record.notePath))),
 		);
