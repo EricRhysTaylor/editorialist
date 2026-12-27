@@ -320,8 +320,11 @@ export class ExternalReviewStore {
 				const matchingRoot = folder && this.bookRoots(record).find(candidate =>
 					candidate === from || candidate.startsWith(from + "/"));
 				if (matchingRoot) {
-					await recordMove(record.review.batchId, "folder", "", to + matchingRoot.slice(from.length), record.paths.length);
-					continue;
+					const rebased = record.paths.filter(path => path && isPathInFolderScope(path, matchingRoot)).length;
+					await recordMove(record.review.batchId, "folder", "", to + matchingRoot.slice(from.length), rebased);
+					// A sibling outside the book has an absolute path. Its move
+					// must be recorded separately when a common ancestor moves.
+					if (matchingRoot === from) continue;
 				}
 				const movedDestination = (candidate: string) => {
 					if (folder ? !candidate.startsWith(from + "/") : candidate !== from) return null;
@@ -329,6 +332,7 @@ export class ExternalReviewStore {
 					return isScenePath(destination) && !this.isCutDestination(destination) ? destination : null;
 				};
 				for (const [index, path] of [...record.paths].entries()) {
+					if (matchingRoot && path && isPathInFolderScope(path, matchingRoot)) continue;
 					if (path === null) {
 						// Never guess which device won. Report a rename of any current
 						// candidate, including a subfolder on either side of a split.
@@ -348,7 +352,7 @@ export class ExternalReviewStore {
 					// can then rebase the whole pass, including any earlier moves.
 					// A leading slash tags a vault-relative move outside the book. It
 					// cannot collide with a valid scene path, even if the old root is reused.
-					const saved = !root ? destination : destination.startsWith(root + "/")
+					const saved = matchingRoot ? "/" + destination : !root ? destination : destination.startsWith(root + "/")
 						? record.review.bookFolder + destination.slice(root.length) : "/" + destination;
 					await recordMove(record.review.batchId, "move", String(index), saved, 1);
 				}

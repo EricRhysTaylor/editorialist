@@ -406,14 +406,24 @@ export class ReviewMigration {
 			for (const scene of data.scenes) {
 				await saveOpenEditors(this.app, scene.path);
 				const text = await this.app.vault.read(this.sceneFile(scene.path));
-				if (text === scene.after) continue;
+				if (text === scene.after) {
+					// A sync or manual cleanup can produce the same prose as a
+					// finished migration. Only the exact saved reviews prove a retry.
+					const available = this.store.blocksFor(scene.path, scene.sceneId);
+					if (!scene.blocks.every(({ batchId, block }) =>
+						this.store.status(batchId) === "ready" && available.includes(block))) throw this.changedError(scene.path);
+					continue;
+				}
 				if (text !== scene.before) throw this.changedError(scene.path);
 				pending.push(scene);
 			}
 			if (pending.length === 0) return { sceneCount: 0, batchCount: 0, backupPath: null };
 
+			const batches = new Set(pending.flatMap((scene) => scene.blocks.map((item) => item.batchId)));
 			const backupPath = await this.writeBackup(data.bookFolder, pending);
-			for (const input of data.packages) receipts.push(await this.store.create(input));
+			for (const input of data.packages) {
+				if (batches.has(input.batchId)) receipts.push(await this.store.create(input));
+			}
 			await this.verifyPackages(receipts, pending);
 			// Finds an edit made meanwhile before the first scene is touched.
 			for (const scene of pending) {
@@ -428,7 +438,6 @@ export class ReviewMigration {
 					return scene.after;
 				});
 			}
-			const batches = new Set(pending.flatMap((scene) => scene.blocks.map((item) => item.batchId)));
 			return { sceneCount: pending.length, batchCount: batches.size, backupPath };
 		} catch (cause) {
 			const stuck = await this.undo([...changed], receipts);

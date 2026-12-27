@@ -594,3 +594,17 @@ it("reports a rename or subfolder move on either candidate without inventing a w
 	expect(await next.recordRename("Book/C", "Book/D", true)).toBe(0);
 	expect(vault.writes).toHaveLength(before);
 });
+
+it("follows parked scenes through a shared parent rename and back into the book", async () => {
+	const { store, vault } = await setup();
+	await store.create({ ...withoutId(), bookFolder: "Lib/Book", scenes: [
+		{ path: "Lib/Book/One.md", block: block("batch-a") },
+		{ path: "Lib/Book/Two.md", block: block("batch-a", "Two") },
+	] });
+	await store.recordRename("Lib/Book/One.md", "Lib/Parking/One.md");
+	expect(await store.recordRename("Lib", "Archive", true)).toBe(2);
+	const next = await reload(vault.app);
+	expect(next.list()[0]?.scenePaths).toEqual(["Archive/Parking/One.md", "Archive/Book/Two.md"]);
+	await next.recordRename("Archive/Parking/One.md", "Archive/Book/One.md");
+	expect((await reload(vault.app)).blocksFor("Archive/Book/One.md")).toHaveLength(1);
+});

@@ -137,6 +137,16 @@ describe("ReviewMigration", () => {
 		expect(vault.writes).toEqual([result.backupPath, packageFile("batch-a"), ONE, TWO]);
 	});
 
+	it.each([false, true])("never revives feedback removed during preview (all removed: %s)", async all => {
+		const { vault, migration } = setup();
+		const plan = await migration.preview("Book", [entry()]);
+		vault.put(ONE, PROSE);
+		if (all) vault.put(TWO, "Second scene.\n");
+		await expect(migration.run(plan)).rejects.toMatchObject({ scenesUnchanged: true });
+		expect(vault.writes).toEqual([]);
+		expect(vault.texts.has(packageFile("batch-a"))).toBe(false);
+	});
+
 	it("does nothing the second time", async () => {
 		const { vault, migration } = setup();
 		const plan = await migration.preview("Book", [entry()]);
