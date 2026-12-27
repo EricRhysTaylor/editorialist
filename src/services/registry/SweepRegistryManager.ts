@@ -29,6 +29,8 @@ export interface SweepRegistryManagerDeps {
 	getSceneReviewIndex: () => Record<string, SceneReviewRecord>;
 	getActiveBookScope: () => ActiveBookScopeInfo;
 	isArchivedReview?: (id: string) => boolean | undefined;
+	/** Scenes of a separate review that still exist. Undefined when its files can't be read. */
+	liveSceneCount?: (id: string) => number | undefined;
 	getSceneIdForNotePath?: (path: string) => string | undefined;
 	now?: () => number;
 }
@@ -321,7 +323,9 @@ export class SweepRegistryManager {
 				}
 			}
 
-			if (separate && currentPaths.length > 0 && currentPaths.length < nextSceneOrder.length) {
+			// A scene that exists but can't show its feedback keeps the pass open.
+			// One that was deleted, or cleaned before the pass got its own file, does not.
+			if (separate && currentPaths.length > 0 && currentPaths.length < (this.deps.liveSceneCount?.(entry.batchId) ?? nextSceneOrder.length)) {
 				nextStatus = "in_progress";
 			}
 			const candidate: ReviewSweepRegistryEntry = {

@@ -118,6 +118,8 @@ function rawEntryOf({ operation, executionMode, contributor: { raw }, why, sourc
 export class ReviewRegistryService {
 	hasReviewFiles?: (id: string) => boolean;
 	isArchivedReview?: (id: string) => boolean | undefined;
+	liveSceneCount?: (id: string) => number | undefined;
+	formerSceneIds?: (path: string, sceneId?: string) => string[];
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
 	private reread: Promise<void> | null = null;
@@ -175,6 +177,7 @@ export class ReviewRegistryService {
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
 			isArchivedReview: id => this.isArchivedReview?.(id),
+			liveSceneCount: id => this.liveSceneCount?.(id),
 			getSceneIdForNotePath: path => this.getSceneIdForNotePath(path),
 			getSceneReviewIndex: () => this.sceneReviewIndex,
 			getActiveBookScope: () => this.activeBookScope,
@@ -1657,11 +1660,9 @@ export class ReviewRegistryService {
 
 	private getNoteIdentityKeys(notePath: string): string[] {
 		const sceneId = this.getSceneIdForNotePath(notePath);
-		if (!sceneId) {
-			return [notePath];
-		}
-
-		return [`scene:${sceneId}`, notePath];
+		// Decisions made before the note's id was changed or removed stay its own.
+		const former = (this.formerSceneIds?.(notePath, sceneId) ?? []).map((id) => `scene:${id}`);
+		return [...(sceneId ? [`scene:${sceneId}`] : []), notePath, ...former];
 	}
 
 	// Every note the registry has ever tracked: the scene inventory covers notes

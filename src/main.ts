@@ -595,6 +595,8 @@ export default class EditorialistPlugin extends Plugin {
 			this.importEngine.externalReviews = packages;
 			this.registry.hasReviewFiles = id => packages.hasReviewFiles(id);
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
+			this.registry.liveSceneCount = id => packages.liveSceneCount(id);
+			this.registry.formerSceneIds = (path, sceneId) => packages.formerSceneIds(path, sceneId);
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			const startReviewFiles = async () => {
 				let timer: number | undefined;

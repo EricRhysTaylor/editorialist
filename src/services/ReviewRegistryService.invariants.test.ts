@@ -1436,6 +1436,17 @@ describe("reviews kept beside the scenes", () => {
 		return makeService({ app: makeApp([{ path: "A.md", text: "Only prose." }]), engine });
 	}
 
+	it.each([["changed", { id: "scn-2" }], ["removed", {}]])("keeps decisions when the scene's id is %s", async (_name, frontmatter) => {
+		const item = suggestion("r1", "pending", { source: { blockIndex: 0, entryIndex: 0, batchId: id } });
+		const engine = makeEngine({ "A.md": [item] });
+		const before = makeService({ app: makeApp([{ path: "A.md", text: "Only prose.", frontmatter: { id: "scn-1" } }]), engine }).service;
+		await before.persistReviewDecision("A.md", item, "rejected");
+		const after = makeService({ app: makeApp([{ path: "A.md", text: "Only prose.", frontmatter }]), engine }).service;
+		after.formerSceneIds = (path, sceneId) => path === "A.md" && sceneId !== "scn-1" ? ["scn-1"] : [];
+		after.load(before.buildPluginData([]));
+		expect(after.applyPersistedReviewState(session("A.md", [item])).suggestions[0]?.status).toBe("rejected");
+	});
+
 	it("finds the current pass: the guided one, then the scene's own, then the separate one", () => {
 		const { service } = setup();
 		expect(service.resolveCurrentBatchId("guided", "Only prose.", "A.md")).toBe("guided");

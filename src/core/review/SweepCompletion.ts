@@ -117,9 +117,11 @@ export function isBatchFinished(
 	if (entry.status !== "completed") {
 		return false;
 	}
-	if (entry.totalSuggestions <= 0 || stats.deferred > 0) {
-		return false;
-	}
+	if (entry.totalSuggestions <= 0) return false;
+	// A separate review's status is read from the scenes that still exist. Its
+	// total and decisions also remember deleted scenes, so they can't be compared.
+	if (isExternalReviewPass(entry.batchId, entry)) return true;
+	if (stats.deferred > 0) return false;
 	const decidedCount = stats.accepted + stats.rejected + stats.rewritten;
 	return decidedCount >= entry.totalSuggestions;
 }

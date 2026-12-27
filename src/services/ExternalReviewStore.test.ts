@@ -294,12 +294,51 @@ describe("ExternalReviewStore scene matching", () => {
 		expect((await reload(vault.app)).blocksFor("Library/B/One.md")).toHaveLength(1);
 	});
 
-	it("does not attach blocks to a different scene now at the old path", async () => {
-		const { store } = await setup();
+	it.each([["changed", "scn-2"], ["removed", undefined]])("keeps feedback on a scene whose id was %s", async (_name, now) => {
+		const { vault, store } = await setup();
 		await store.create(input());
-		expect(store.blocksFor(SCENE, "scn-2")).toEqual([]);
-		expect(store.blocksFor(SCENE)).toEqual([]);
+		if (now) vault.ids.set(SCENE, now); else vault.ids.delete(SCENE);
+		expect(store.blocksFor(SCENE, now)).toEqual([block("batch-a")]);
+		expect(store.formerSceneIds(SCENE, now)).toEqual(["scn-1"]);
+		expect(store.liveSceneCount("batch-a")).toBe(1);
 		expect(store.blocksFor("Other/One.md", "scn-1")).toEqual([]);
+		// The saved id is somewhere else now, so the note here is a different scene.
+		vault.scene("Other/Moved.md", "scn-1");
+		expect(store.blocksFor(SCENE, now)).toEqual([]);
+		expect(store.formerSceneIds(SCENE, now)).toEqual([]);
+	});
+
+	it("does not give one scene's feedback to another scene of the same review", async () => {
+		const { vault, store } = await setup();
+		vault.scene("Book/Two.md", "scn-2");
+		const pass = input();
+		await store.create({ ...pass, scenes: [...pass.scenes, { path: "Book/Two.md", sceneId: "scn-2", block: block("batch-a", "Second") }] });
+		vault.remove("Book/Two.md");
+		vault.ids.set(SCENE, "scn-2");
+		expect(store.blocksFor(SCENE, "scn-2")).toEqual([block("batch-a", "Second")]);
+		expect(store.formerSceneIds(SCENE, "scn-2")).toEqual([]);
+		expect(store.liveSceneCount("batch-a")).toBe(1);
+	});
+
+	it("counts the scenes that still exist, shown or not", async () => {
+		const { vault, store } = await setup();
+		vault.scene("Book/Two.md", "scn-2");
+		const pass = input();
+		await store.create({ ...pass, scenes: [...pass.scenes, { path: "Book/Two.md", sceneId: "scn-2", block: block("batch-a", "Second") }] });
+		expect(store.liveSceneCount("batch-a")).toBe(2);
+		expect(store.liveSceneCount("missing")).toBeUndefined();
+		// Hidden because two notes share its id, but not gone.
+		vault.remove("Book/Two.md");
+		vault.scene("Book/Copy A.md", "scn-2");
+		vault.scene("Book/Copy B.md", "scn-2");
+		expect(store.blocksFor("Book/Copy A.md", "scn-2")).toEqual([]);
+		expect(store.liveSceneCount("batch-a")).toBe(2);
+		vault.remove("Book/Copy A.md");
+		vault.remove("Book/Copy B.md");
+		// A cut file and a copy of the whole book keep the id without being the scene.
+		vault.scene("Book/Cut/Two.md", "scn-2");
+		vault.scene("Backup/Two.md", "scn-2");
+		expect(store.liveSceneCount("batch-a")).toBe(1);
 	});
 
 	it("moves the book and previously renamed scenes together across reloads", async () => {
@@ -629,4 +668,12 @@ it.each([false, true])("distinguishes rebased and parked candidates on an ancest
 		expect(current.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", path) })).toBe(true);
 		expect(current.blocksFor(path)).toEqual([]);
 	}
+});
+
+it("does not hold a separate review open for decisions in a scene that is gone", () => {
+	const pass = { batchId: "batch-a", separateReview: true, status: "completed", totalSuggestions: 3 };
+	const decided = { accepted: 1, rejected: 0, rewritten: 0, deferred: 1 };
+	expect(isBatchFinished(pass, decided)).toBe(true);
+	expect(isBatchFinished({ ...pass, status: "in_progress" }, decided)).toBe(false);
+	expect(isBatchFinished({ ...pass, separateReview: false }, decided)).toBe(false);
 });

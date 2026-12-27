@@ -185,12 +185,48 @@ export class ExternalReviewStore {
 			// a subset under an unavailable pass identity.
 			if (archived || paths.includes(null) || (bookFolder && !isPathInFolderScope(notePath, bookFolder))) continue;
 			const matches = review.scenes.filter((scene, index) =>
-				this.belongsTo(scene, paths[index] ?? null, notePath, idKey(sceneId), bookFolder));
+				this.belongsTo(review, scene, paths[index] ?? null, notePath, idKey(sceneId), bookFolder));
 			// Conflicting move events or two source scenes targeting one note
 			// cannot safely share a session or item IDs.
 			if (matches.length === 1 && matches[0]) blocks.push(matches[0].block);
 		}
 		return blocks;
+	}
+
+	/**
+	 * The ids reviews saved for this note before its own id was changed or
+	 * removed. Decisions made until then are filed under them.
+	 */
+	formerSceneIds(path: string, sceneId?: string): string[] {
+		const notePath = normalizePath(path), noteId = idKey(sceneId);
+		const ids = new Set<string>();
+		for (const { review, paths } of this.records.values()) {
+			review.scenes.forEach((scene, index) => {
+				if (scene.sceneId && idKey(scene.sceneId) !== noteId && this.keepsPlace(review, scene, paths[index] ?? null, notePath, noteId)) ids.add(scene.sceneId.trim());
+			});
+		}
+		return [...ids];
+	}
+
+	/**
+	 * How many of a pass's scenes still exist, whether or not their feedback can
+	 * be shown. Deleted and cut scenes don't count. Undefined when the pass can't
+	 * be read.
+	 */
+	liveSceneCount(batchId: string): number | undefined {
+		const record = this.records.get(batchId);
+		if (!record || record.paths.includes(null)) return undefined;
+		const { review, paths, bookFolder } = record;
+		return review.scenes.filter((scene, index) => {
+			const sceneId = idKey(scene.sceneId);
+			// Outside the book, only a recorded move counts: a copy of the book shares its ids.
+			if (sceneId && this.notesWithId(sceneId).some((file) => !bookFolder || isPathInFolderScope(file.path, bookFolder))) return true;
+			const path = normalizePath(paths[index] ?? "");
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile) || this.isCutFile(file)) return false;
+			return !sceneId || hasSceneId(this.app, file, sceneId)
+				|| this.keepsPlace(review, scene, path, path, idKey(getSceneIdForFile(this.app, file)));
+		}).length;
 	}
 
 	/** Tells a missing package from an archived, damaged or unreadable one. */
@@ -514,22 +550,38 @@ export class ExternalReviewStore {
 		};
 	}
 
-	private belongsTo(scene: ExternalReviewScene, recordedPath: string | null, notePath: string, noteId: string, bookFolder: string): boolean {
+	/** Notes carrying this id. A cut file keeps its scene's id but is never the scene. */
+	private notesWithId(sceneId: string): TFile[] {
+		return this.app.vault.getMarkdownFiles().filter((file) => hasSceneId(this.app, file, sceneId) && !this.isCutFile(file));
+	}
+
+	/**
+	 * True when a note whose id no longer matches is still the reviewed scene:
+	 * it is where the review last saw it, no other note has the saved id, and
+	 * its new id does not name another scene of the same review.
+	 */
+	private keepsPlace(review: ExternalReviewPackage, scene: ExternalReviewScene, recordedPath: string | null, notePath: string, noteId: string): boolean {
+		return recordedPath !== null && normalizePath(recordedPath) === notePath
+			&& !(noteId && review.scenes.some((other) => other !== scene && idKey(other.sceneId) === noteId))
+			&& this.notesWithId(idKey(scene.sceneId)).every((file) => normalizePath(file.path) === notePath);
+	}
+
+	private belongsTo(review: ExternalReviewPackage, scene: ExternalReviewScene, recordedPath: string | null, notePath: string, noteId: string, bookFolder: string): boolean {
 		if (recordedPath === null) return false;
 		const samePath = normalizePath(recordedPath) === notePath;
 		const sceneId = idKey(scene.sceneId);
 		if (!sceneId) return samePath;
 		if (noteId !== sceneId) {
+			// A second id field can still hold the saved id.
 			const file = this.app.vault.getAbstractFileByPath(notePath);
-			if (!samePath || !noteId || !(file instanceof TFile) || idKey(getSceneIdForFile(this.app, file)) !== noteId || !hasSceneId(this.app, file, sceneId)) return false;
+			const hasSavedId = noteId && file instanceof TFile && idKey(getSceneIdForFile(this.app, file)) === noteId && hasSceneId(this.app, file, sceneId);
+			if (!samePath || (!hasSavedId && !this.keepsPlace(review, scene, recordedPath, notePath, noteId))) return false;
 		}
 		if (samePath) return true;
-		// A cut file keeps its scene's id but is never the scene: it neither
-		// takes a moved scene's blocks nor competes for them.
-		// An unrecorded move is safe only if no other note claims this ID.
-		const claimedElsewhere = this.app.vault.getMarkdownFiles()
-			.some((file) => (!bookFolder || isPathInFolderScope(file.path, bookFolder)) && normalizePath(file.path) !== notePath
-				&& hasSceneId(this.app, file, sceneId) && !this.isCutFile(file));
+		// An unrecorded move is safe only if no other note claims this ID. A cut
+		// file neither takes a moved scene's blocks nor competes for them.
+		const claimedElsewhere = this.notesWithId(sceneId)
+			.some((file) => (!bookFolder || isPathInFolderScope(file.path, bookFolder)) && normalizePath(file.path) !== notePath);
 		if (claimedElsewhere) return false;
 		// The original note still being there, its id not read yet, makes this a copy.
 		const original = this.app.vault.getAbstractFileByPath(recordedPath);
