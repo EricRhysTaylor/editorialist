@@ -5,7 +5,7 @@ import { appendBlockToNote, createReviewBlock } from "../core/ReviewBlockFormat"
 import { computeNoteTextFingerprint } from "../core/review/SessionAxis";
 import type { ReviewSweepRegistryEntry } from "../models/ReviewImport";
 import { ExternalReviewStore } from "./ExternalReviewStore";
-import { REVIEW_MIGRATION_BACKUPS_FOLDER, ReviewMigration, ReviewMigrationError } from "./ReviewMigration";
+import { migrationNotice, REVIEW_MIGRATION_BACKUPS_FOLDER, ReviewMigration, ReviewMigrationError } from "./ReviewMigration";
 
 const ONE = "Book/One.md";
 const TWO = "Book/Two.md";
@@ -126,6 +126,7 @@ describe("ReviewMigration", () => {
 
 		const result = await migration.run(plan);
 		expect(result).toMatchObject({ sceneCount: 2, batchCount: 1 });
+		expect(migrationNotice(result)).toContain("Moved 1 pass from 2 scenes. Backup saved");
 		expect(vault.texts.get(ONE)).toBe(PROSE);
 		expect(vault.texts.get(TWO)).toBe("Second scene.\n");
 		expect(store.blocksFor(ONE, "scn-1")).toEqual([block("batch-a", "One.")]);
@@ -152,7 +153,9 @@ describe("ReviewMigration", () => {
 		const plan = await migration.preview("Book", [entry()]);
 		await migration.run(plan);
 		const writes = [...vault.writes];
-		expect(await migration.run(plan)).toEqual({ sceneCount: 0, batchCount: 0, backupPath: null });
+		const repeated = await migration.run(plan);
+		expect(repeated).toEqual({ sceneCount: 0, batchCount: 0, backupPath: null });
+		expect(migrationNotice(repeated)).toBe("These reviews were already moved. No new backup was needed.");
 		const again = await migration.preview("Book", [entry()]);
 		expect(again).toEqual({ sceneCount: 0, batchCount: 0 });
 		await migration.run(again);

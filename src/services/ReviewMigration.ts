@@ -36,6 +36,13 @@ export interface ReviewMigrationResult {
 	backupPath: string | null;
 }
 
+export function migrationNotice(result: ReviewMigrationResult): string {
+	if (!result.backupPath) return "These reviews were already moved. No new backup was needed.";
+	const passes = result.batchCount === 1 ? "1 pass" : result.batchCount + " passes";
+	const scenes = result.sceneCount === 1 ? "1 scene" : result.sceneCount + " scenes";
+	return `Moved ${passes} from ${scenes}. Backup saved in ${REVIEW_MIGRATION_BACKUPS_FOLDER}.`;
+}
+
 export class ReviewMigrationError extends Error {
 	constructor(
 		readonly problems: readonly string[],

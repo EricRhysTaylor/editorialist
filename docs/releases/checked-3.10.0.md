@@ -11,4 +11,14 @@ The checks used disposable vaults. No live manuscript was migrated.
 
 ## Author files
 
-The move is optional, book by book. The preview explains that the full original scenes go to Editorialist/Review migration backups and can sync. Reviews and their history are stored under Editorialist/Reviews. Authors must update other devices before moving. Removing the plugin cannot undo the move. Keep the backups private. Earlier versions cannot read separate reviews.
+The December 26 release decision adds separate review files, the optional one-time move per book and full original scene backups in the vault to 3.10.0. It supersedes the earlier plan to defer separate storage. Private Marker tasks remain separate.
+
+Update Editorialist on every device before your first import or move. Every new Word or pasted review goes into `Editorialist/Reviews`, even if you leave earlier reviews in your scenes. Earlier versions cannot read these files. They can contain private comments and manuscript passages and may sync to other devices.
+
+The move saves full original scenes as JSON in `Editorialist/Review migration backups`. These private files may sync. There is no automatic restore command for them. **Save a backup** saves plugin data only. Back up the entire vault separately to include both folders.
+
+Moving earlier reviews requires a preview and confirmation for each book. Removing the plugin does not reverse the move.
+
+## Publication
+
+The version is already set. Do not bump it again. Verify that the release branch includes the merged review work. Build and attest the exact release commit on GitHub. Check all three draft assets against that build. Publish the draft at that commit, verify the tag and public downloads, then merge the identical manifest update and publish the wiki. Confirm that the release commit is an ancestor of main.
