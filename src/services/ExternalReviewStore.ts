@@ -323,17 +323,33 @@ export class ExternalReviewStore {
 					await recordMove(record.review.batchId, "folder", "", to + matchingRoot.slice(from.length), record.paths.length);
 					continue;
 				}
+				const movedDestination = (candidate: string) => {
+					if (folder ? !candidate.startsWith(from + "/") : candidate !== from) return null;
+					const destination = to + candidate.slice(from.length);
+					return isScenePath(destination) && !this.isCutDestination(destination) ? destination : null;
+				};
 				for (const [index, path] of [...record.paths].entries()) {
-					if (!path || (folder ? !path.startsWith(from + "/") : path !== from)) continue;
-					const destination = to + path.slice(from.length);
-					if (this.isCutDestination(destination)) continue;
+					if (path === null) {
+						// Never guess which device won. Report a rename of any current
+						// candidate, including a subfolder on either side of a split.
+						const scene = record.review.scenes[index];
+						if (!scene) continue;
+						const moves = currentEvents(record.events, "move", String(index));
+						const candidates = moves.length ? moves.map(event => event.value) : [scene.path];
+						if (this.bookRoots(record).some(book => candidates.some(candidate =>
+							movedDestination(this.projectPath(candidate, record.review.bookFolder, book)) !== null))) {
+							failures.push(new ExternalReviewError("conflict", "The review has conflicting moves for this scene."));
+						}
+						continue;
+					}
+					const destination = movedDestination(path);
+					if (!destination) continue;
 					// Store a scene move in original book coordinates. One folder event
 					// can then rebase the whole pass, including any earlier moves.
 					// A leading slash tags a vault-relative move outside the book. It
 					// cannot collide with a valid scene path, even if the old root is reused.
 					const saved = !root ? destination : destination.startsWith(root + "/")
 						? record.review.bookFolder + destination.slice(root.length) : "/" + destination;
-					if (!isScenePath(destination)) continue;
 					await recordMove(record.review.batchId, "move", String(index), saved, 1);
 				}
 			}
