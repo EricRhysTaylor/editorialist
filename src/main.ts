@@ -729,6 +729,11 @@ export default class EditorialistPlugin extends Plugin {
 						};
 						if (!await confirmPass()) return;
 						if (!pass.archived && packages.status(pass.batchId) !== "conflict") {
+							// A book switch or synced restore may precede the scheduled
+							// scan. Gather decisions from this book before hiding the pass.
+							await this.registry.registerReviewFiles(packages.knownBatchIds());
+							await this.registry.rereadSceneInventory();
+							if (!await confirmPass()) return;
 							await this.recordEditDecisions();
 							if (!await confirmPass()) return;
 						}
