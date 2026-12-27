@@ -191,7 +191,11 @@ describe("ReviewMigration refusals", () => {
 		["an indented closing fence", (vault) => vault.put(ONE, block("batch-a").replace(/```$/, "  ```"))],
 		["a changed stamp", (vault) => vault.put(ONE, block("batch-a").replace("ImportedBy: Editorialist", "ImportedBy: Someone"))],
 		["a block quoted in another fence", (vault) => vault.put(ONE, `~~~\n${block("batch-a")}\n~~~\n`)],
-		["mixed line endings inside the block", (vault) => vault.put(ONE, block("batch-a").replace("\n", "\r\n"))],
+		["mixed line endings inside the block", (vault) => {
+			// Only the opening fence has a Windows line ending.
+			const [fence, ...body] = block("batch-a").split("\n");
+			vault.put(ONE, fence + "\r\n" + body.join("\n"));
+		}],
 		["a block quoted in a longer fence", (vault) => vault.put(ONE, `\`\`\`\`\n${block("batch-a")}\n\`\`\`\`\n`)],
 		["a missing scene that no renamed scene replaces", (vault) => vault.remove(ONE)],
 		["a copy in an unlisted note", (vault) => vault.scene("Book/Copy.md", "scn-3", block("batch-a"))],
