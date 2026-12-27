@@ -21,6 +21,7 @@ function makeVault() {
 	const nodes = new Map<string, TFile | TFolder>();
 	const texts = new Map<string, string>();
 	const ids = new Map<string, string>();
+	const secondary = new Map<string, string>();
 	const classes = new Map<string, string>();
 	const writes: string[] = [];
 	const unreadable = new Set<string>();
@@ -67,13 +68,13 @@ function makeVault() {
 			},
 		},
 		fileManager: { trashFile: async (file: TFile) => { writes.push(file.path); remove(file.path); } },
-		metadataCache: { getFileCache: (file: TFile) => ids.has(file.path) ? { frontmatter: { id: ids.get(file.path), Class: classes.get(file.path) } } : null },
+		metadataCache: { getFileCache: (file: TFile) => ids.has(file.path) ? { frontmatter: { id: ids.get(file.path), editorial_id: secondary.get(file.path), Class: classes.get(file.path) } } : null },
 	} as unknown as App;
 	const scene = (path: string, id?: string): void => {
 		put(path, "Manuscript prose.");
 		if (id) ids.set(path, id);
 	};
-	return { app, texts, ids, classes, writes, unreadable, workspace, put, remove, scene };
+	return { app, texts, ids, secondary, classes, writes, unreadable, workspace, put, remove, scene };
 }
 
 const block = (batchId: string, note = "Tighten this."): string =>
@@ -276,7 +277,9 @@ describe("ExternalReviewStore scene matching", () => {
 		expect(next.status("batch-a")).toBe("conflict");
 		expect(next.canArchiveInScope("batch-a", { sourceFolder: "Lib" })).toBe(false);
 		for (const folder of ["Lib/X", "Lib/Y"]) {
+			await expect(next.recordRename(folder, "Library/Other", true)).rejects.toMatchObject({ code: "conflict" });
 			expect(next.canArchiveInScope("batch-a", { sourceFolder: folder })).toBe(true);
+			expect(next.canArchiveInScope("batch-a", { sourceFolder: folder, target: createManuscriptTarget("radial") })).toBe(true);
 			expect(next.inScope("batch-a", { sourceFolder: folder })).toBe(true);
 			expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", folder + "/One.md") })).toBe(true);
 		}
@@ -545,8 +548,31 @@ it("keeps a pass manageable from its book after the last scene leaves", async ()
 	const next = await reload(vault.app);
 	const book = { sourceFolder: "Book", target: createManuscriptTarget("folder", "Book") };
 	expect(next.inScope("batch-a", book)).toBe(true);
+	expect(next.inScope("batch-a", { sourceFolder: "Book", target: createManuscriptTarget("radial") })).toBe(true);
 	expect(next.canArchiveInScope("batch-a", book)).toBe(true);
 	expect(next.canArchiveInScope("batch-a", { sourceFolder: "Other" })).toBe(false);
 	await next.setArchived("batch-a", true);
 	expect((await reload(vault.app)).inScope("batch-a", book)).toBe(true);
+});
+
+it("allows a single note to archive only a complete review from the same ledger", async () => {
+	const { store } = await setup();
+	const one = { ...withoutId(), bookFolder: "" };
+	const note = { sourceFolder: null, target: createManuscriptTarget("note", SCENE) };
+	await store.create(one);
+	expect(store.canArchiveInScope(one.batchId, note)).toBe(true);
+	await store.create({ ...withoutId("batch-b"), bookFolder: "", scenes: [
+		{ path: SCENE, block: block("batch-b") }, { path: "Book/Two.md", block: block("batch-b") },
+	] });
+	expect(store.canArchiveInScope("batch-b", note)).toBe(false);
+});
+
+it("does not attach a review twice when the original ID is now secondary", async () => {
+	const { vault, store } = await setup();
+	await store.create(input());
+	vault.ids.set(SCENE, "new-primary");
+	vault.secondary.set(SCENE, "scn-1");
+	vault.scene("Book/Copy.md", "scn-1");
+	expect(store.blocksFor(SCENE, "new-primary")).toHaveLength(1);
+	expect(store.blocksFor("Book/Copy.md", "scn-1")).toHaveLength(0);
 });

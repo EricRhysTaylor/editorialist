@@ -204,14 +204,18 @@ export class ExternalReviewStore {
 		return this.problems.find((issue) => issue.batchId === batchId)?.code ?? "missing";
 	}
 
+	private bookRoots(record: StoredReview): string[] {
+		const roots = currentEvents(record.events, "folder", "").map(event => event.value);
+		return roots.length ? roots : [record.review.bookFolder];
+	}
+
 	/** Archive is a whole-pass action. Use known paths only to locate the
 	 * pass in the chooser, never to attach feedback to disputed scenes. */
 	inScope(id: string, scope: Pick<ActiveBookScopeInfo, "sourceFolder" | "target" | "unavailableReason">): boolean {
 		const record = this.records.get(id);
 		if (!record) return false;
-		const roots = currentEvents(record.events, "folder", "").map(event => event.value);
+		const roots = this.bookRoots(record);
 		const originalRoot = record.review.bookFolder;
-		if (!roots.length) roots.push(originalRoot);
 		// Even a pass whose last scene moved away belongs to its original
 		// book ledger. Keep archive and restore reachable from that book.
 		if (roots.includes(scope.sourceFolder ?? "") && isWholeBook(scope)) return true;
@@ -229,13 +233,12 @@ export class ExternalReviewStore {
 	 * archive needs the complete pass and its own edit ledger. */
 	canArchiveInScope(id: string, scope: Pick<ActiveBookScopeInfo, "sourceFolder" | "target" | "unavailableReason">): boolean {
 		const record = this.records.get(id);
-		if (!record || record.archived || scope.unavailableReason || scope.target?.kind === "none" || scope.target?.kind === "note") return false;
+		if (!record || record.archived || scope.unavailableReason || scope.target?.kind === "none") return false;
 		const root = scope.sourceFolder ?? "";
 		if (record.paths.includes(null)) {
 			// The whole pass is held, so no decisions can be harvested. Allow
 			// an explicit archive from either whole book without picking a move.
-			const folders = currentEvents(record.events, "folder", "");
-			return isWholeBook(scope) && (folders.length ? folders.some(event => event.value === root) : record.bookFolder === root);
+			return isWholeBook(scope) && this.bookRoots(record).includes(root);
 		}
 		// blocksFor never projects scenes moved out of this book. Require
 		// complete coverage only for the paths still served by this ledger.
@@ -312,8 +315,12 @@ export class ExternalReviewStore {
 			};
 			for (const record of this.sorted()) {
 				const root = record.bookFolder;
-				if (folder && root && (root === from || root.startsWith(from + "/"))) {
-					await recordMove(record.review.batchId, "folder", "", to + root.slice(from.length), record.paths.length);
+				// A conflict can have several current roots. A rename of any
+				// one must report the conflict before choosing a destination.
+				const matchingRoot = folder && this.bookRoots(record).find(candidate =>
+					candidate === from || candidate.startsWith(from + "/"));
+				if (matchingRoot) {
+					await recordMove(record.review.batchId, "folder", "", to + matchingRoot.slice(from.length), record.paths.length);
 					continue;
 				}
 				for (const [index, path] of [...record.paths].entries()) {
@@ -500,7 +507,7 @@ export class ExternalReviewStore {
 		// An unrecorded move is safe only if no other note claims this ID.
 		const claimedElsewhere = this.app.vault.getMarkdownFiles()
 			.some((file) => (!bookFolder || isPathInFolderScope(file.path, bookFolder)) && normalizePath(file.path) !== notePath
-				&& idKey(getSceneIdForFile(this.app, file)) === sceneId && !this.isCutFile(file));
+				&& hasSceneId(this.app, file, sceneId) && !this.isCutFile(file));
 		if (claimedElsewhere) return false;
 		// The original note still being there, its id not read yet, makes this a copy.
 		const original = this.app.vault.getAbstractFileByPath(recordedPath);
@@ -603,9 +610,8 @@ export class ExternalReviewStore {
 	}
 }
 
-
 function isWholeBook(scope: Pick<ActiveBookScopeInfo, "sourceFolder" | "target" | "unavailableReason">): boolean {
 	const { target } = scope;
 	return !scope.unavailableReason && (!target || (!target.excludedFolders.length &&
-		(target.kind === "vault" || (target.kind === "folder" && target.includeSubfolders))));
+		(target.kind === "radial" || target.kind === "vault" || (target.kind === "folder" && target.includeSubfolders))));
 }

@@ -601,7 +601,7 @@ export default class EditorialistPlugin extends Plugin {
 				const readFiles = async () => {
 					await packages.load();
 					await this.registry.registerReviewFiles(packages.knownBatchIds());
-					if (packages.list().some(pass => pass.scenePaths.includes(null))) new Notice("Conflicting scene moves. Check the Reviews folder and sync before continuing.");
+					if (packages.list().some(pass => !pass.archived && pass.scenePaths.includes(null))) new Notice("Conflicting scene moves. Check the Reviews folder and sync before continuing.");
 					if (packages.issues.length) new Notice("Some review files could not be opened. Check the Reviews folder and sync.");
 					await this.registry.syncSceneInventory();
 					this.store.clearUnavailableSweeps(id => this.registry.isSeparateReviewPass(id) && packages.status(id) !== "ready");
@@ -704,7 +704,7 @@ export default class EditorialistPlugin extends Plugin {
 						}
 						const id = await openEditorialistChoiceModal(this.app, {
 							title: "Separate reviews",
-							description: "Archive hides a whole review. Select its full book to archive it. Restore shows it again. Both keep your scenes unchanged.",
+							description: "Archive hides a whole review. Include all its scenes to archive it. Restore shows it again. Both keep your scenes unchanged.",
 							choices: passes.map(pass => ({
 								value: pass.batchId,
 								label: (pass.archived ? "Restore " : "Archive ") + new Date(pass.importedAt).toLocaleString(),
@@ -721,8 +721,8 @@ export default class EditorialistPlugin extends Plugin {
 								return false;
 							}
 							if (!pass.archived && !packages.canArchiveInScope(pass.batchId, scope)) {
-								const book = pass.bookFolder || "Entire vault";
-								new Notice("Archive affects the whole review. Select " + book + " or the current book folder with all its scenes included.");
+								const selection = pass.bookFolder ? pass.bookFolder + " or its current book folder" : "Entire vault";
+								new Notice("Archive affects the whole review. Select " + selection + " with all scenes included.");
 								return false;
 							}
 							return true;
