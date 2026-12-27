@@ -608,3 +608,25 @@ it("follows parked scenes through a shared parent rename and back into the book"
 	await next.recordRename("Archive/Parking/One.md", "Archive/Book/One.md");
 	expect((await reload(vault.app)).blocksFor("Archive/Book/One.md")).toHaveLength(1);
 });
+
+it.each([false, true])("distinguishes rebased and parked candidates on an ancestor rename (parked: %s)", async parked => {
+	const { store, vault } = await setup();
+	await store.create({ ...withoutId(), bookFolder: "Lib/Book", scenes: [
+		{ path: "Lib/Book/One.md", block: block("batch-a") },
+	] });
+	const other = await reload(vault.app);
+	await store.recordRename("Lib/Book/One.md", "Lib/Book/A.md");
+	await other.recordRename("Lib/Book/One.md", parked ? "Lib/Parking/B.md" : "Lib/Book/B.md");
+	const next = await reload(vault.app);
+	const move = next.recordRename("Lib", "Archive", true);
+	if (parked) await expect(move).rejects.toMatchObject({ code: "conflict" });
+	else await move;
+	const current = await reload(vault.app);
+	expect(current.list()[0]?.bookFolder).toBe("Archive/Book");
+	expect(current.status("batch-a")).toBe("conflict");
+	for (const name of parked ? ["A"] : ["A", "B"]) {
+		const path = "Archive/Book/" + name + ".md";
+		expect(current.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", path) })).toBe(true);
+		expect(current.blocksFor(path)).toEqual([]);
+	}
+});

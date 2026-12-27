@@ -327,12 +327,14 @@ export class ExternalReviewStore {
 					if (matchingRoot === from) continue;
 				}
 				const movedDestination = (candidate: string) => {
+					// The folder event rebases every book-relative candidate, even
+					// when two devices disagree on the scene's last filename.
+					if (matchingRoot && isPathInFolderScope(candidate, matchingRoot)) return null;
 					if (folder ? !candidate.startsWith(from + "/") : candidate !== from) return null;
 					const destination = to + candidate.slice(from.length);
 					return isScenePath(destination) && !this.isCutDestination(destination) ? destination : null;
 				};
 				for (const [index, path] of [...record.paths].entries()) {
-					if (matchingRoot && path && isPathInFolderScope(path, matchingRoot)) continue;
 					if (path === null) {
 						// Never guess which device won. Report a rename of any current
 						// candidate, including a subfolder on either side of a split.
