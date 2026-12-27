@@ -63,6 +63,9 @@ export class TodayPanel extends ItemView {
 			const today = localDate(new Date());
 			if (today !== this.day) { this.day = today; this.app.saveLocalStorage(TODAY_SHOWN_KEY, today); void this.refresh(); }
 		}, 60_000));
+		// Obsidian can await onOpen before layout-ready. The plugin refreshes
+		// restored panels once the review files have finished loading.
+		if (this.app.workspace.layoutReady === false) return;
 		await this.refresh();
 	}
 

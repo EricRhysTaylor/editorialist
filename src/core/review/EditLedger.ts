@@ -52,13 +52,14 @@ const emptyBook = (): EditLedgerBook => ({ startedAt: 0, entries: {}, rounds: []
  * A new edit joins if it is still to do, or if its pass arrived during this
  * round; a decided edit from an earlier round stays out after a reset.
  */
-export function recordLiveEdits(book: EditLedgerBook | undefined, live: readonly LiveEdit[], now: number): { book: EditLedgerBook; changed: boolean } {
+export function recordLiveEdits(book: EditLedgerBook | undefined, live: readonly LiveEdit[], now: number, holdPass?: (batchId: string) => boolean): { book: EditLedgerBook; changed: boolean } {
 	const adopted = book ? adoptDirectivePlaces(book, live) : null;
 	const current = adopted ?? book ?? emptyBook();
 	const entries: Record<string, EditLedgerEntry> = {};
 	let changed = !book || adopted !== null;
 	const seen = new Set<string>();
 	for (const edit of live) {
+		if (edit.batchId && holdPass?.(edit.batchId)) continue;
 		seen.add(edit.key);
 		const known = current.entries[edit.key];
 		const joins = known || editState(edit.status) === "open" || (edit.importedAt ?? 0) >= current.startedAt;
@@ -83,6 +84,13 @@ export function recordLiveEdits(book: EditLedgerBook | undefined, live: readonly
 	}
 	for (const [key, entry] of Object.entries(current.entries)) {
 		if (seen.has(key)) continue;
+		// A missing block during sync says nothing about the author's decision.
+		// Use the pass prefix from liveEditKey, keeping the original metadata.
+		const separator = key.indexOf("|");
+		if (separator > 0 && holdPass?.(key.slice(0, separator))) {
+			entries[key] = entry;
+			continue;
+		}
 		entries[key] = entry.live ? { ...entry, live: false, updatedAt: now } : entry;
 		if (entry.live) changed = true;
 	}

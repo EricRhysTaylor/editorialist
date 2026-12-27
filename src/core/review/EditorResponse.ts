@@ -42,6 +42,7 @@ export interface EditorResponseCounts {
 }
 
 export interface EditorResponse {
+	unlinkedReplies?: number;
 	reviewer: string;
 	bookLabel?: string;
 	date: string;
@@ -59,9 +60,10 @@ export interface EditorResponseSceneInput {
 
 // Where the author's reply to one item is saved. A change's key begins with
 // the note path, like every saved review record, so renaming a scene carries
-// its reason. A comment's key is the batch and its text: an editor's general
-// note is imported into every scene it covers, and it gets one reply.
+// its reason. Copies of one general Word comment share its source ID. Only
+// legacy and plain-text memos need the original text-based key.
 export function editorReplyKey(notePath: string, batchId: string, item: ReviewSuggestion | SceneMemo): string {
+	if (!("operation" in item) && item.source.wordCommentId) return `word-comment::${batchId}::${item.source.wordCommentId}`;
 	return "operation" in item
 		? `${notePath}::reply::${batchId}::${[item.operation, ...getSuggestionSignatureParts(item)].join("::")}`
 		: `comment::${batchId}::${memoText(item)}`;
@@ -191,10 +193,12 @@ export function wordAnswers(input: {
 	batchId: string;
 	scenes: readonly EditorResponseSceneInput[];
 	replies: Readonly<Record<string, string>>;
-}): { expected: number; answerFor: (placement: WordPlacement) => string | null } {
+}): { expected: number; unlinked: number; answerFor: (placement: WordPlacement) => string | null } {
 	type Place = { answer: string | null; used: boolean };
 	const places = new Map<string, Place[]>();
 	const comments = new Map<string, string>();
+	const matchedLegacy = new Set<string>();
+	const addressed = new Map<string, { change: string; reply: string }>();
 	const knownScenes = new Set(input.scenes.flatMap((scene) => scene.sceneId ? [scene.sceneId] : []));
 	const placeKey = (sceneId: string | undefined, change: string): string => `${sceneId ?? ""}\u0000${change}`;
 	const add = (key: string, place: Place): void => { places.set(key, [...(places.get(key) ?? []), place]); };
@@ -219,14 +223,29 @@ export function wordAnswers(input: {
 		for (const memo of scene.memos) {
 			if (memo.kind !== "memo" || memo.source.batchId !== input.batchId) continue;
 			const reply = input.replies[editorReplyKey(scene.notePath, input.batchId, memo)]?.trim();
-			if (reply) comments.set(changeKey("memo", memoText(memo), ""), reply);
+			if (!reply) continue;
+			const change = changeKey("memo", memoText(memo), "");
+			if (memo.source.wordCommentId) addressed.set(memo.source.wordCommentId, { change, reply });
+			else comments.set(change, reply);
 		}
 	}
+	const prefix = `word-comment::${input.batchId}::`;
+	const unlinked = Object.entries(input.replies).filter(([key, reply]) =>
+		key.startsWith(prefix) && reply.trim() && !addressed.has(key.slice(prefix.length))).length;
 	return {
-		expected: expected + comments.size,
+		unlinked,
+		expected: expected + comments.size + addressed.size + unlinked,
 		answerFor: (placement) => {
 			const change = changeKey(placement.operation, placement.original, placement.revised);
-			if (placement.operation === "memo") return comments.get(change) ?? null;
+			if (placement.operation === "memo") {
+				const match = addressed.get(placement.commentIds[0] ?? "");
+				if (match) return match.change === change ? match.reply : null;
+				const legacy = comments.get(change);
+				if (!legacy) return null;
+				if (matchedLegacy.has(change)) throw new Error("Several Word comments match an old reply. Save a letter instead and check each comment.");
+				matchedLegacy.add(change);
+				return legacy;
+			}
 			const scene = placement.sceneId && knownScenes.has(placement.sceneId) ? placement.sceneId : undefined;
 			const place = places.get(placeKey(scene, change))?.find((candidate) => !candidate.used);
 			if (!place) return null;

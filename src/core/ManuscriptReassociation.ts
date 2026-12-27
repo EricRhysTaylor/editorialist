@@ -85,6 +85,7 @@ export function reassociateManuscript(data: EditorialistPluginData, change: Manu
 		if (sweep.activeBookSourceFolder) sweep.activeBookSourceFolder = move(sweep.activeBookSourceFolder);
 		sweep.importedNotePaths = sweep.importedNotePaths.map(move);
 		sweep.sceneOrder = sweep.sceneOrder.map(move);
+		for (const link of sweep.wordMemoLinks ?? []) link.path = move(link.path);
 		if (sweep.currentNotePath) sweep.currentNotePath = move(sweep.currentNotePath);
 		if (sweep.editorialRevisionUpdatedNotePaths) sweep.editorialRevisionUpdatedNotePaths = sweep.editorialRevisionUpdatedNotePaths.map(move);
 	}

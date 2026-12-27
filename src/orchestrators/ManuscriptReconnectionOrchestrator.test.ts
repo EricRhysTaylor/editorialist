@@ -12,6 +12,7 @@ function makeHost(followed = true) {
 	};
 	const host = {
 		associations: associations as unknown as ManuscriptReassociationService,
+		moveReviews: vi.fn(async () => {}),
 		clearReviewState: vi.fn(),
 		syncOperationalMetadata: vi.fn(async () => {}),
 		resyncSessionForActiveNote: vi.fn(),
@@ -37,9 +38,10 @@ describe("reconnecting a manuscript", () => {
 
 	it("applies a reviewed reconnect, then refreshes the views", async () => {
 		const { host, associations } = makeHost();
-		const preview = {} as ReassociationPreview;
+		const preview = { change: { oldFolder: "Old", newFolder: "New", oldName: "Book", newName: "Book" } } as ReassociationPreview;
 		await new ManuscriptReconnectionOrchestrator(host).apply(preview);
 		expect(associations.apply).toHaveBeenCalledWith(preview);
+		expect(host.moveReviews).toHaveBeenCalledWith("Old", "New");
 		expect(associations.apply.mock.invocationCallOrder[0]).toBeLessThan(host.clearReviewState.mock.invocationCallOrder[0]!);
 		expect(host.refreshPlanViews).toHaveBeenCalledOnce();
 	});
@@ -47,12 +49,23 @@ describe("reconnecting a manuscript", () => {
 	it("refreshes after a renamed folder only when saved work followed it", async () => {
 		const followed = makeHost(true);
 		await new ManuscriptReconnectionOrchestrator(followed.host).followFolderRename("Old", "New");
+		expect(followed.host.moveReviews).toHaveBeenCalledWith("Old", "New");
+		expect(followed.host.moveReviews.mock.invocationCallOrder[0]).toBeLessThan(followed.associations.followRename.mock.invocationCallOrder[0]!);
 		expect(followed.associations.followRename).toHaveBeenCalledWith("Old", "New");
 		expect(followed.host.clearReviewState).toHaveBeenCalledOnce();
 
 		const unrelated = makeHost(false);
 		await new ManuscriptReconnectionOrchestrator(unrelated.host).followFolderRename("Photos", "Pictures");
 		expect(unrelated.host.clearReviewState).not.toHaveBeenCalled();
+	});
+
+	it("still moves saved work and refreshes the book before reporting a conflicted pass", async () => {
+		const { host, associations } = makeHost(true);
+		const conflict = new Error("Conflicting review copies");
+		host.moveReviews.mockRejectedValueOnce(conflict);
+		await expect(new ManuscriptReconnectionOrchestrator(host).followFolderRename("Old", "New")).rejects.toBe(conflict);
+		expect(associations.followRename).toHaveBeenCalledWith("Old", "New");
+		expect(host.refreshPlanViews).toHaveBeenCalledOnce();
 	});
 
 	it("answers folders and busy from the saved associations", () => {

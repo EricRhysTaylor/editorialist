@@ -244,7 +244,7 @@ export class ReviewerStatsProjector {
 		currentIndex: Record<string, ReviewerSignalRecord>,
 		session: ReviewSession,
 		resolveNoteIdentities: (notePath: string) => string[],
-		options?: { sessionId?: string; sessionStartedAt?: number },
+		options?: { sessionId?: string; sessionStartedAt?: number; preserveBatch?: (id: string) => boolean },
 	): ReconcileSessionResult {
 		let didChange = false;
 		const nextIndex = {
@@ -313,6 +313,10 @@ export class ReviewerStatsProjector {
 				continue;
 			}
 
+			// A readable pass can share this note with one still syncing. Absence
+			// from this partial session is not evidence that its review was cleared.
+			const batchId = existingRecord.sessionId ?? key.match(/::batch:([^:]+)::/)?.[1];
+			if (batchId && options?.preserveBatch?.(batchId)) continue;
 			this.applyDelta(existingRecord, -1);
 			delete nextIndex[key];
 			didChange = true;

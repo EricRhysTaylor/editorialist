@@ -125,3 +125,14 @@ describe("Today refreshing after a leaf change", () => {
 		await vi.waitFor(() => expect(plugin.openPlanSection).toHaveBeenCalledWith(false, "overview"));
 	});
 });
+
+it("allows layout restoration to finish before the first review read", async () => {
+	const { panel, plugin } = mount();
+	panel.app.workspace.layoutReady = false;
+	await panel.onOpen();
+	expect(plugin.collectEditMatrix).not.toHaveBeenCalled();
+	panel.app.workspace.layoutReady = true;
+	await panel.refresh();
+	await vi.waitFor(() => expect(plugin.collectEditMatrix).toHaveBeenCalledOnce());
+	await panel.onClose();
+});

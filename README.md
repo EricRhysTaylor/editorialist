@@ -43,7 +43,7 @@ An editor's round from start to finish: the notes come in, the AI you choose for
 - In the review launcher, choose your editor's Word file with tracked changes, or copy the instructions for AI, send them with the prose or notes you want reviewed, then paste the formatted response back into Editorialist.
 - A **pass** is one person's or one AI's go-through of your manuscript: the set of changes to review (line edits, cuts, moves, condenses, expands, and memos), from the Word file's tracked changes and comments or from the AI's formatted response.
 - A **round** is one stretch of revision, from when you start until you archive it and start fresh. A round can hold several passes.
-- Importing a pass appends **review blocks** to the bottom of the targeted scene notes. Nothing is applied to the prose until you act on a suggestion.
+- Each imported pass has a separate review file in your vault. To move older imports, see [Moving reviews](https://github.com/EricRhysTaylor/editorialist/wiki/Importing-Reviews#move-earlier-imports-once-per-book). Nothing is applied to the prose until you act on a suggestion.
 - The Line edits view walks those suggestions scene by scene and records contributor stats, revision history, and per-scene progress as you finish. A scene's small copy edits show as one ticked list to accept together, with **Undo all**.
 - For a pass from a person, **Reply** answers their comments and **Say why you kept it** explains a change you kept. **Write your response** saves those answers into a copy of the editor's Word file, as replies to their comments, or as a separate letter.
 - When a suggestion bears on other scenes, the selected suggestion card shows them under **Across scenes**; **Open beside** opens that scene in a side pane without losing your place.
@@ -73,6 +73,8 @@ From there, Editorialist runs the workflow: it matches each suggestion to its pa
 ## Commands
 
 - `Open today` — opens Today: the scheduled session to work on now, the rest of today, what is coming up, and your goals under way, across all your books. Each session names its book, and **Start** switches to it. The Ed ribbon icon opens it too, and the panel shows it the first time Obsidian starts each day.
+- `Move review batches out of scenes` — preview the move for the selected book, back up the affected scenes and move verified imports into separate review files.
+- `Archive or restore a separate review` — hide or show an imported pass without changing your scenes.
 - `Open review launcher` — opens the launcher modal to import feedback or start pending-edits review.
 - `Open line edits` — opens the line edits panel (the passes under review in each scene) for the active note.
 - `Open editorialisms` — opens the Editorialisms panel for structural guidance documents.

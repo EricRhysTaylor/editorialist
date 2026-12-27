@@ -221,6 +221,38 @@ describe("SceneInventoryBuilder.buildFullInventory", () => {
 	});
 });
 
+describe("SceneInventoryBuilder — separate reviews that are not loaded", () => {
+	const tally = { totalSuggestions: 2, accepted: 1, pending: 1, deferred: 0, rejected: 0, rewritten: 0, unresolved: 0 };
+	const record = (batchIds: string[]): SceneReviewRecord => ({
+		notePath: "s.md", noteTitle: "s", batchIds, batchCount: batchIds.length,
+		batchTallies: { version: 1, byBatch: Object.fromEntries(batchIds.map((id) => [id, tally])) },
+		pendingCount: batchIds.length, unresolvedCount: 0, deferredCount: 0, acceptedCount: batchIds.length, rejectedCount: 0, rewrittenCount: 0,
+		status: "in_progress", lastUpdated: 1,
+	});
+	const scan = (existing: SceneReviewRecord, text: string, available: boolean) => new SceneInventoryBuilder(makeDeps({
+		getMarkdownFiles: () => [file("s.md")],
+		resolveNoteText: async () => text,
+		buildEngineSession: (path) => session(path, text ? [suggestion("rejected")] : []),
+		getSceneReviewIndex: () => ({ "s.md": existing }),
+		isUnavailablePass: (id) => !available && id === "separate",
+	}));
+
+	it("keeps the scene's record as it was until the files can be read", async () => {
+		const existing = record(["separate"]);
+		expect((await scan(existing, "", false).buildFullInventory()).nextIndex["s.md"]).toEqual(existing);
+		expect((await scan(existing, "", true).buildFullInventory()).nextIndex["s.md"]).toMatchObject({ status: "cleaned", batchIds: [] });
+	});
+
+	it("still reads the scene's own block, and drops one that is gone", async () => {
+		const mixed = { batchIds: ["b1", "separate"], batchCount: 2, rejectedCount: 1, pendingCount: 1, acceptedCount: 1, status: "in_progress", batchTallies: { byBatch: { separate: tally } } };
+		const builder = scan(record(["b1", "separate"]), reviewNote("b1"), false);
+		expect((await builder.buildFullInventory()).nextIndex["s.md"]).toMatchObject(mixed);
+		expect(await builder.buildSessionRecord(file("s.md"), session("s.md", [suggestion("rejected")]))).toMatchObject(mixed);
+		expect((await scan(record(["b1", "separate"]), "", false).buildFullInventory()).nextIndex["s.md"])
+			.toMatchObject({ batchIds: ["separate"], batchCount: 1, pendingCount: 1, acceptedCount: 1 });
+	});
+});
+
 describe("SceneInventoryBuilder.buildFullInventory — ghost records", () => {
 	const ghost: SceneReviewRecord = {
 		sceneId: "SCENE-42",

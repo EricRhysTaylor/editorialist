@@ -112,6 +112,7 @@ export function readWordComments(root: XmlElement, extended?: XmlElement | null)
 	for (const comment of descendants(root, "comment")) {
 		const id = attribute(comment, "id");
 		if (id === undefined) continue;
+		if (comments.has(id)) throw new Error("Two Word comments have the same ID. Save a fresh copy before importing.");
 		const text = descendants(comment, "p").map((paragraph) => runText(paragraph).trim()).filter(Boolean).join(" ");
 		const para = descendants(comment, "p").pop();
 		const key = para && attribute(para, "paraId")?.toUpperCase();
@@ -380,7 +381,8 @@ export function convertWordTrackedChanges(document: WordDocument, options: { aut
 		const previous = prompt && comment.parentId && comment.parentId !== parent ? document.comments.get(comment.parentId)?.text : undefined;
 		const message = prompt ? `${prompt} — Reply: ${comment.text}` : comment.text;
 		const body = quote ? `On “${truncate(quote, QUOTE_LENGTH)}”: ${message}` : message;
-		blocks.push(["=== MEMO ===", ...(scene ? [`SceneId: ${scene}`] : []), `Body: ${body}`].join("\n"));
+		if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error("Word comment ID missing or invalid. Save a fresh copy before importing.");
+		blocks.push(["=== MEMO ===", `WordCommentId: ${id}`, ...(scene ? [`SceneId: ${scene}`] : []), `Body: ${body}`].join("\n"));
 		placements.push({ operation: "memo", sceneId: scene, original: body, revised: "", commentIds: [id], changes: [],
 			...(previous ? { studioParentText: previous } : {}),
 			...(prompt && quote.length > QUOTE_LENGTH ? { studioPassage: quote } : {}),

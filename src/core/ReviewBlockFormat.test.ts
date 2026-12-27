@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	normalizeImportedReviewText,
+	removeImportedReviewBlocks,
 	classifyNoteReviewBlocks,
 	extractReviewBlocks,
 	findImportedReviewBlocks,
@@ -156,4 +158,20 @@ describe("ReviewBlockFormat — note classification", () => {
 		// The located block must be the raw one, not the stamped/registered one.
 		expect(note.slice(found!.startOffset, found!.endOffset)).not.toContain("ImportedBy: Editorialist");
 	});
+});
+
+it.each(["\n", "\r\n"])("keeps both pasted reviews with %j line endings", newline => {
+	for (const label of ["editorialist-review", ""]) {
+		const paste = ["Review", rawBlock("scn_one"), rawBlock("scn_two")].join("\n")
+			.replaceAll("editorialist-review", label).replaceAll("\n", newline);
+		const blocks = extractReviewBlocks(normalizeImportedReviewText(paste) ?? "");
+		expect(blocks).toHaveLength(2);
+		expect(blocks[1]?.bodyText).toContain("scn_two");
+	}
+});
+
+it("keeps prose between a damaged review and a later code sample", () => {
+	const note = rawBlock().replace("Template:", "BatchId: batch-test\nImportedBy: Editorialist\nTemplate:")
+		.replace(/`{3}$/, "A paragraph of the manuscript.\n```js\nexample()\n```");
+	expect(removeImportedReviewBlocks(note).text).toBe(note);
 });

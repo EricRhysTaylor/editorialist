@@ -28,8 +28,8 @@ Between sessions the panel shows:
 | **… → Editorial deliveries** | Group passes and Editorialism files by handoff, record dates, and start planning. |
 | **… → Insert author query** | Add a `%%query: …%%` question to the manuscript. |
 | **… → Open cut file** | Open the active scene’s existing cut file. |
-| **… → Clean resolved passes** | Remove resolved imported review blocks. |
-| **… → Clear feedback from scenes…** | Remove the review blocks of the current pass, or of all remaining passes in this book, from their scenes, without counting unfinished feedback as rejected. Manuscript changes and recorded decisions remain, and the round carries on. |
+| **… → Clean resolved passes** | Remove resolved blocks from earlier in-scene imports only. |
+| **… → Clear feedback from scenes…** | For earlier in-scene imports, remove the review blocks of the current pass, or of all remaining passes in this book, from their scenes, without counting unfinished feedback as rejected. Manuscript changes and recorded decisions remain, and the round carries on. |
 | **… → Settings** | Open Editorialist settings. |
 
 Use the editor toolbar, right-click menu, or command palette to back up selected prose to a cut file. The right-click **Ed —** items appear only in scene notes of the active book, and act on the note and selection you right-clicked.
@@ -59,7 +59,7 @@ With nothing in the round, Today shows an empty tray, **Your first round starts 
 
 ## Review sessions
 
-Starting a workflow card (or importing feedback) begins a **guided review**. The imported pass has already been split into review blocks at the bottom of the targeted scene notes; the panel reads those blocks and walks their suggestions scene by scene. A scene can hold multiple passes from different manuscript shares or reviewers.
+Starting a workflow card (or importing feedback) begins a **guided review**. The panel reads the separate review file and walks you through the suggestions scene by scene. It also reads earlier blocks still in your notes. A scene can hold multiple passes from different manuscript shares or reviewers.
 
 
 ### What a pass can ask you to do

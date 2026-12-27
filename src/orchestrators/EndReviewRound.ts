@@ -4,7 +4,7 @@ import { writeOpenNote } from "../core/OpenNoteText";
 import { findImportedReviewBlocks, removeImportedReviewBlocks } from "../core/ReviewBlockFormat";
 import { ReviewMutationScope } from "../core/review/ReviewMutationScope";
 import { isPathInFolderScope } from "../core/VaultScope";
-import type { ReviewSweepRegistryEntry } from "../models/ReviewImport";
+import { isExternalReviewPass, type ReviewSweepRegistryEntry } from "../models/ReviewImport";
 import type { BatchNoteContext } from "./ReviewBatchProcessor";
 
 export interface EndReviewRoundHost {
@@ -26,7 +26,7 @@ export function getEndableRoundBatches(
 	currentBatchId: string | null,
 ): ReviewSweepRegistryEntry[] {
 	return entries.filter((entry) => {
-		if (entry.status === "ended_early" || entry.status === "cleaned" || entry.importedNotePaths.length === 0) return false;
+		if (isExternalReviewPass(entry.batchId, entry) || entry.status === "ended_early" || entry.status === "cleaned" || entry.importedNotePaths.length === 0) return false;
 		return scopeFolder !== null
 			? entry.importedNotePaths.every((path) => isPathInFolderScope(path, scopeFolder))
 			: entry.batchId === currentBatchId;

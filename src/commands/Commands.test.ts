@@ -24,6 +24,8 @@ describe("localized command registration preserves the command contract", () => 
 		};
 		registerCommands(host as unknown as EditorialistPlugin); // SAFE: registration only needs the delegates above.
 		expect(commands.map(command => [command.id, command.name])).toEqual([
+			["move-reviews-out-of-scenes", "Move review batches out of scenes"],
+			["manage-separate-reviews", "Archive or restore a separate review"],
 			["open-today", "Open today"],
 			["open-author-planner", "Open author planner"],
 			["open-revision-plan", "Open editor engagement"],
@@ -42,12 +44,24 @@ describe("localized command registration preserves the command contract", () => 
 			["go-to-next-anchor", "Go to next unprocessed anchor"],
 			["mark-anchor-processed", "Mark anchor processed and go to next"]
 		]);
+		for (const command of commands.slice(0, 2)) {
+			expect(command.checkCallback?.(true)).toBe(false);
+		}
+		Object.assign(host, {
+			moveReviewsOutOfScenes: async () => { invoked.push("move"); },
+			manageSeparateReviews: async () => { invoked.push("manage"); },
+		});
 		for (const command of commands) {
+			if (command.checkCallback) {
+				expect(command.checkCallback(true)).toBe(true);
+				command.checkCallback(false);
+			}
 			command.callback?.();
 			// These callbacks deliberately re-read live context on the host; arguments are unused.
 			command.editorCallback?.({} as Editor, {} as MarkdownView);
 		}
 		expect(invoked).toEqual([
+			"move", "manage",
 			"openTodayPanel", "openAuthorPlanner", "openRevisionPlanPanel", "openEditorialProjectWorkspace",
 			"openEditorialistModal", "openReviewPanel", "openEditorialismPanel", "openPendingEditsPanel",
 			"startPendingEditsReview", "endCurrentReviewRound", "rescanReviewBlocks",

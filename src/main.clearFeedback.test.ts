@@ -5,7 +5,7 @@ import { createReviewBlock, noteContainsReviewBlock } from "./core/ReviewBlockFo
 import { ReviewEngine } from "./core/ReviewEngine";
 import { SuggestionParser } from "./core/SuggestionParser";
 import EditorialistPlugin from "./main";
-import type { ReviewSweepRegistryEntry } from "./models/ReviewImport";
+import { isExternalReviewPass, type ReviewSweepRegistryEntry } from "./models/ReviewImport";
 import { ReviewBatchProcessor, type ReviewBatchProcessorHost } from "./orchestrators/ReviewBatchProcessor";
 import { ContributorDirectory } from "./state/ContributorDirectory";
 import { openEditorialistChoiceModal, type EditorialistChoiceModalOptions } from "./ui/EditorialistChoiceModal";
@@ -49,13 +49,13 @@ const FIRST_QUESTION: Partial<Record<Command, string>> = {
 // One command, run on a book of one-scene passes; `answers` maps each dialog's title to the button chosen.
 // `meanwhile` is what the next reading finds after the first question, given the passes and the notes' texts.
 type Meanwhile = (entries: Map<string, ReviewSweepRegistryEntry>, texts: Map<string, string>) => void;
-async function run(command: Command, passes: { reviewer: string; status?: string; entry?: string; scene?: number; folder?: string }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile, activeFolder = "Book") {
+async function run(command: Command, passes: { reviewer: string; separate?: boolean; status?: string; entry?: string; scene?: number; folder?: string }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile, activeFolder = "Book") {
 	const texts = new Map<string, string>();
 	const entries = new Map<string, ReviewSweepRegistryEntry>();
-	passes.forEach(({ reviewer, status = "completed", entry = EDIT, scene, folder = "Book" }, index) => {
+	passes.forEach(({ reviewer, separate, status = "completed", entry = EDIT, scene, folder = "Book" }, index) => {
 		const batchId = `pass-${index + 1}`, path = `${folder}/${scene ?? index + 1}.md`;
 		texts.set(path, `${texts.get(path) ?? "She smiled."}\n\n${createReviewBlock(`${reviewer}\nBatchId: ${batchId}\nImportedBy: Editorialist\n\n${entry}`)}`);
-		entries.set(batchId, { batchId, status, importedNotePaths: [path], sceneOrder: [path], importedAt: 1, totalSuggestions: 1 } as unknown as ReviewSweepRegistryEntry);
+		entries.set(batchId, { batchId, separateReview: separate, status, importedNotePaths: [path], sceneOrder: [path], importedAt: 1, totalSuggestions: 1 } as unknown as ReviewSweepRegistryEntry);
 	});
 	const files = new Map([...texts.keys()].map((path) => [path, Object.assign(new TFile(), { path })]));
 	const found: Array<() => void> = [];
@@ -75,6 +75,7 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 		app,
 		reviewEngine: new ReviewEngine(new SuggestionParser(new ContributorDirectory()), new MatchEngine()),
 		registry: {
+			isSeparateReviewPass: (id: string) => isExternalReviewPass(id, entries.get(id)),
 			getSweepRegistryEntries: () => [...entries.values()], syncSceneInventory: async () => {}, rereadSceneInventory: reread, applyPersistedReviewState: (value: unknown) => value, getSceneIdForNotePath: () => null, getEditorReplies: () => ({}),
 			updateSweepRegistry: async (id: string, updates: object) => { Object.assign(entries.get(id)!, updates); },
 		},
@@ -121,7 +122,7 @@ async function run(command: Command, passes: { reviewer: string; status?: string
 	});
 	await COMMANDS[command](plugin, [...entries.keys()]);
 	return {
-		titles: dialogs.map((dialog) => dialog.title),
+		texts, titles: dialogs.map((dialog) => dialog.title),
 		warnings: dialogs.filter((dialog) => dialog.title === WARNING),
 		cleared: [...texts.values()].every((text) => !noteContainsReviewBlock(text)),
 		untouched: [...texts.values()].every((text) => noteContainsReviewBlock(text)),
@@ -269,4 +270,10 @@ describe("Clean on one scene", () => {
 	it("does not warn about an editor's pass in another scene", async () => {
 		expect((await run("Clean on one scene", [{ reviewer: MODEL }, { reviewer: EDITOR }])).warnings).toEqual([]);
 	});
+});
+
+it.each(["Clean on one scene", "Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("preserves a separate pass still in the scene during %s", async command => {
+	const result = await run(command, [{ reviewer: AUTHOR, scene: 1 }, { reviewer: AUTHOR, scene: 1, separate: true }]);
+	expect(result.texts.get("Book/1.md")).toContain("BatchId: pass-2");
+	expect(result.texts.get("Book/1.md")).not.toContain("BatchId: pass-1");
 });

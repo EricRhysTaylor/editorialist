@@ -13,6 +13,8 @@ export const en = {
 	"engagement.returnHelp": "Link the delivery for your editor’s returned Word file. Changing the return date here also updates that delivery.",
 	"delivery.overview": "Record when your editor returns the Word file with tracked changes and when your response is due. Link the imported line edits here.",
 	"editorialism.overview": "Each Editorialism is a standalone file with detailed feedback from a person or AI.",
+	"commands.moveReviews": "Move review batches out of scenes",
+	"commands.manageReviews": "Archive or restore a separate review",
 	"commands.openToday": "Open today",
 	"commands.openAuthorPlanner": "Open author planner",
 	"commands.openEditorEngagement": "Open editor engagement",
