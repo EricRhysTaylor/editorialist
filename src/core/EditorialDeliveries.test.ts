@@ -8,7 +8,7 @@ describe("Editorial deliveries", () => {
 		expect(migratePluginData({ version: 1, editorialDeliveries: store }).editorialDeliveries).toEqual(store);
 	});
 	it("does not invent received dates from modified timestamps", () => {
-		const result = normalizeEditorialDeliveries({ deliveries: [{ ...delivery, received: undefined, due: "2026-02-30", updatedAt: Date.now() }] });
+		const result = normalizeEditorialDeliveries({ deliveries: [{ ...delivery, received: undefined, due: "2026-02-30", updatedAt: Date.UTC(2026, 8, 20, 12) }] });
 		expect(result.deliveries[0]).toMatchObject({ received: null, due: null });
 	});
 	it("prevents linking either format to two deliveries", () => {
