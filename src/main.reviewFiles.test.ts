@@ -123,4 +123,21 @@ describe("moving reviews out of scenes", () => {
 		await plugin.moveReviewsOutOfScenes?.();
 		expect(vi.mocked(openEditorialistChoiceModal).mock.lastCall?.[1].title).toBe("Move reviews out of scenes?");
 	});
+
+	it.each([[false, 1], [true, 0]])("reads changed review files again after a move, unless the plugin was turned off (off: %s)", async (off, reloads) => {
+		const { plugin, unload, reviewFileChanged } = await loadPlugin();
+		let finishPreview = (): void => {};
+		vi.spyOn(ReviewMigration.prototype, "preview").mockImplementation(() => new Promise((resolve) => {
+			finishPreview = () => resolve({ sceneCount: 0, batchCount: 0 } as never);
+		}));
+		const load = vi.spyOn(ExternalReviewStore.prototype, "load").mockResolvedValue();
+		const move = plugin.moveReviewsOutOfScenes?.();
+		await vi.advanceTimersByTimeAsync(0);
+		reviewFileChanged();
+		if (off) unload();
+		finishPreview();
+		await move;
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(load).toHaveBeenCalledTimes(reloads);
+	});
 });

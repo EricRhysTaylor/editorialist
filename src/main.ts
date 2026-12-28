@@ -632,6 +632,8 @@ export default class EditorialistPlugin extends Plugin {
 				let busy = false, dirty = false;
 				let pending = Promise.resolve();
 				const schedule = (path: string) => {
+					// A move or archive can finish after the plugin was turned off.
+					if (this.reviewLifetime.signal.aborted) return;
 					if (!path.startsWith(EXTERNAL_REVIEWS_FOLDER + "/") && path !== EXTERNAL_REVIEWS_FOLDER) return;
 					dirty = true;
 					if (busy) return;
