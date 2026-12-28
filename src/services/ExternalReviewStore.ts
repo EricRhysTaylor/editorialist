@@ -91,8 +91,6 @@ export class ExternalReviewStore {
 	private records = new Map<string, StoredReview>();
 	private problems: ExternalReviewIssue[] = [];
 	private isLoaded = false;
-	/** Renames made while a review could not be read, oldest first, by batch. */
-	private readonly missedRenames = new Map<string, Array<{ from: string; to: string; folder: boolean }>>();
 	private tail: Promise<unknown> = Promise.resolve();
 	private readonly createdTexts = new WeakMap<ExternalReviewReceipt, string>();
 
@@ -296,7 +294,6 @@ export class ExternalReviewStore {
 	 * Call from the vault's rename event. Returns how many scenes moved. A move
 	 * to a place that can't hold scenes records nothing. A pass that can't take
 	 * the move does not stop the others: they are recorded first, then this throws.
-	 * A pass that can't be read now gets the move once it can.
 	 */
 	recordRename(oldPath: string, newPath: string, folder = false): Promise<number> {
 		return this.run(async () => {
@@ -306,93 +303,66 @@ export class ExternalReviewStore {
 			if (from === to || !canHoldScenes) return 0;
 			// Folder checks need only the path. Never infer a folder's class from a child.
 			if (folder ? isCutArchivePath(to + "/scene.md", this.cutFolder()) : this.isCutDestination(to)) return 0;
-			for (const batchId of new Set([...this.knownBatchIds(), ...this.missedRenames.keys()])) {
-				if (!this.records.has(batchId)) this.missedRenames.set(batchId, [...this.missedRenames.get(batchId) ?? [], { from, to, folder }]);
-			}
-			return this.moveScenes(this.sorted(), from, to, folder);
-		});
-	}
-
-	private async moveScenes(records: StoredReview[], from: string, to: string, folder: boolean): Promise<number> {
-		let moved = 0;
-		const failures: Error[] = [];
-		const recordMove = async (batchId: string, type: "folder" | "move", subject: string, value: string, scenes: number): Promise<void> => {
-			try {
-				await this.append(batchId, type, subject, value);
-				moved += scenes;
-			} catch (error) {
-				failures.push(error instanceof Error ? error : new Error(String(error)));
-			}
-		};
-		for (const record of records) {
-			const root = record.bookFolder;
-			// A conflict can have several current roots. A rename of any
-			// one must report the conflict before choosing a destination.
-			const matchingRoot = folder && this.bookRoots(record).find(candidate =>
-				candidate === from || candidate.startsWith(from + "/"));
-			if (matchingRoot) {
-				const rebased = record.paths.filter(path => path && isPathInFolderScope(path, matchingRoot)).length;
-				await recordMove(record.review.batchId, "folder", "", to + matchingRoot.slice(from.length), rebased);
-				// A sibling outside the book has an absolute path. Its move
-				// must be recorded separately when a common ancestor moves.
-				if (matchingRoot === from) continue;
-			}
-			const movedDestination = (candidate: string) => {
-				// The folder event rebases every book-relative candidate, even
-				// when two devices disagree on the scene's last filename.
-				if (matchingRoot && isPathInFolderScope(candidate, matchingRoot)) return null;
-				if (folder ? !candidate.startsWith(from + "/") : candidate !== from) return null;
-				const destination = to + candidate.slice(from.length);
-				return isScenePath(destination) && !this.isCutDestination(destination) ? destination : null;
-			};
-			for (const [index, path] of [...record.paths].entries()) {
-				if (path === null) {
-					// Never guess which device won. Report a rename of any current
-					// candidate, including a subfolder on either side of a split.
-					const scene = record.review.scenes[index];
-					if (!scene) continue;
-					const moves = currentEvents(record.events, "move", String(index));
-					const candidates = moves.length ? moves.map(event => event.value) : [scene.path];
-					if (this.bookRoots(record).some(book => candidates.some(candidate =>
-						movedDestination(this.projectPath(candidate, record.review.bookFolder, book)) !== null))) {
-						failures.push(new ExternalReviewError("conflict", "The review has conflicting moves for this scene."));
-					}
-					continue;
-				}
-				const destination = movedDestination(path);
-				if (!destination) continue;
-				// Store a scene move in original book coordinates. One folder event
-				// can then rebase the whole pass, including any earlier moves.
-				// A leading slash tags a vault-relative move outside the book. It
-				// cannot collide with a valid scene path, even if the old root is reused.
-				const saved = matchingRoot ? "/" + destination : !root ? destination : destination.startsWith(root + "/")
-					? record.review.bookFolder + destination.slice(root.length) : "/" + destination;
-				await recordMove(record.review.batchId, "move", String(index), saved, 1);
-			}
-		}
-		const [failure] = failures;
-		if (failure) throw failure;
-		return moved;
-	}
-
-	/** Records the renames made while a review could not be read, now that it can. */
-	private async recordMissedRenames(): Promise<void> {
-		for (const [batchId, renames] of [...this.missedRenames]) {
-			while (renames[0]) {
-				const record = this.records.get(batchId);
-				if (!record) break;
-				const { from, to, folder } = renames[0];
+			let moved = 0;
+			const failures: Error[] = [];
+			const recordMove = async (batchId: string, type: "folder" | "move", subject: string, value: string, scenes: number): Promise<void> => {
 				try {
-					await this.moveScenes([record], from, to, folder);
+					await this.append(batchId, type, subject, value);
+					moved += scenes;
 				} catch (error) {
-					console.warn("Editorialist: a rename could not be added to its review", error);
-					// Devices that disagree about the scene need the author, not a retry.
-					if (!(error instanceof ExternalReviewError) || error.code !== "conflict") break;
+					failures.push(error instanceof Error ? error : new Error(String(error)));
 				}
-				renames.shift();
+			};
+			for (const record of this.sorted()) {
+				const root = record.bookFolder;
+				// A conflict can have several current roots. A rename of any
+				// one must report the conflict before choosing a destination.
+				const matchingRoot = folder && this.bookRoots(record).find(candidate =>
+					candidate === from || candidate.startsWith(from + "/"));
+				if (matchingRoot) {
+					const rebased = record.paths.filter(path => path && isPathInFolderScope(path, matchingRoot)).length;
+					await recordMove(record.review.batchId, "folder", "", to + matchingRoot.slice(from.length), rebased);
+					// A sibling outside the book has an absolute path. Its move
+					// must be recorded separately when a common ancestor moves.
+					if (matchingRoot === from) continue;
+				}
+				const movedDestination = (candidate: string) => {
+					// The folder event rebases every book-relative candidate, even
+					// when two devices disagree on the scene's last filename.
+					if (matchingRoot && isPathInFolderScope(candidate, matchingRoot)) return null;
+					if (folder ? !candidate.startsWith(from + "/") : candidate !== from) return null;
+					const destination = to + candidate.slice(from.length);
+					return isScenePath(destination) && !this.isCutDestination(destination) ? destination : null;
+				};
+				for (const [index, path] of [...record.paths].entries()) {
+					if (path === null) {
+						// Never guess which device won. Report a rename of any current
+						// candidate, including a subfolder on either side of a split.
+						const scene = record.review.scenes[index];
+						if (!scene) continue;
+						const moves = currentEvents(record.events, "move", String(index));
+						const candidates = moves.length ? moves.map(event => event.value) : [scene.path];
+						if (this.bookRoots(record).some(book => candidates.some(candidate =>
+							movedDestination(this.projectPath(candidate, record.review.bookFolder, book)) !== null))) {
+							failures.push(new ExternalReviewError("conflict", "The review has conflicting moves for this scene."));
+						}
+						continue;
+					}
+					const destination = movedDestination(path);
+					if (!destination) continue;
+					// Store a scene move in original book coordinates. One folder event
+					// can then rebase the whole pass, including any earlier moves.
+					// A leading slash tags a vault-relative move outside the book. It
+					// cannot collide with a valid scene path, even if the old root is reused.
+					const saved = matchingRoot ? "/" + destination : !root ? destination : destination.startsWith(root + "/")
+						? record.review.bookFolder + destination.slice(root.length) : "/" + destination;
+					await recordMove(record.review.batchId, "move", String(index), saved, 1);
+				}
 			}
-			if (!renames.length) this.missedRenames.delete(batchId);
-		}
+			const [failure] = failures;
+			if (failure) throw failure;
+			return moved;
+		});
 	}
 
 	/** Every loaded package and its history, for a backup. Check `issues` first. */
@@ -460,7 +430,6 @@ export class ExternalReviewStore {
 		this.records = records;
 		this.problems = problems;
 		this.isLoaded = true;
-		await this.recordMissedRenames();
 	}
 
 	private async refresh(batchId: string): Promise<void> {
@@ -469,7 +438,6 @@ export class ExternalReviewStore {
 		this.forget(batchId);
 		this.problems.push(...problems);
 		if (record) this.records.set(batchId, record);
-		await this.recordMissedRenames();
 	}
 
 	private forget(batchId: string): void {
