@@ -112,7 +112,10 @@ export class ImportEngine {
 		try {
 			await this.validateImportTarget(batch);
 		} catch (error) {
-			const outcome = await this.externalReviews.rollback(receipt).catch(() => "kept-changed" as const);
+			const outcome = await this.externalReviews.rollback(receipt).catch((failure: unknown) => {
+				console.error("Editorialist: the review file of a stopped import could not be removed", failure);
+				return "kept-changed" as const;
+			});
 			if (outcome === "kept-changed" || outcome === "not-created") {
 				throw new IncompleteRollbackError("The book changed. A review file remains in Editorialist/Reviews. Check it before importing again.");
 			}

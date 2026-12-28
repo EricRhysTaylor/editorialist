@@ -575,7 +575,7 @@ export default class EditorialistPlugin extends Plugin {
 	async onload(): Promise<void> {
 		this.registerEvent(this.app.workspace.on("quit", tasks => tasks.add(() => this.closeReviewFiles())));
 		this.registerDomEvent(window, "pagehide", () => { void this.closeReviewFiles(); });
-		void removeAbandonedReviewAttachments(window).catch(() => undefined);
+		void removeAbandonedReviewAttachments(window).catch((error: unknown) => console.warn("Editorialist: old review attachments could not be removed", error));
 		// First, before any panel draws: hover help starts in a window when a
 		// label is written there, and only once this has been called.
 		startHoverHelp();
@@ -739,7 +739,8 @@ export default class EditorialistPlugin extends Plugin {
 						}
 						await packages.setArchived(pass.batchId, !pass.archived);
 						await reload();
-					} catch {
+					} catch (error) {
+						console.error("Editorialist: could not archive or restore a separate review", error);
 						new Notice("Check the Reviews folder and sync before trying again.");
 					}
 				});
