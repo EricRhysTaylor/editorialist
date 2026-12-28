@@ -663,11 +663,11 @@ export default class EditorialistPlugin extends Plugin {
 						const folder = scope.sourceFolder, key = manuscriptScopeKey(scope);
 						const plan = await migration.preview(scope, this.registry.migrationEntries());
 						if (!plan.sceneCount) {
-							new Notice("No imported review batches to move in this book.");
+							new Notice("No imported reviews to move in this book.");
 							return;
 						}
 						const choice = await openEditorialistChoiceModal(this.app, {
-							title: "Move review batches out of scenes?",
+							title: "Move reviews out of scenes?",
 							description: `${folder} · ${passCount(plan.batchCount)} in ${sceneCount(plan.sceneCount)}. A full copy of each scene will stay in Editorialist/Review migration backups in this vault and may sync to other devices. Only verified review blocks move to Editorialist/Reviews. Update Editorialist on all devices first.`,
 							choices: [{value: "cancel", label: "Cancel"}, {value: "move", label: "Back up and move reviews"}],
 						});

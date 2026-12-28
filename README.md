@@ -73,7 +73,7 @@ From there, Editorialist runs the workflow: it matches each suggestion to its pa
 ## Commands
 
 - `Open today` — opens Today: the scheduled session to work on now, the rest of today, what is coming up, and your goals under way, across all your books. Each session names its book, and **Start** switches to it. The Ed ribbon icon opens it too, and the panel shows it the first time Obsidian starts each day.
-- `Move review batches out of scenes` — preview the move for the selected book, back up the affected scenes and move verified imports into separate review files.
+- `Move reviews out of scenes` — preview the move for the selected book, back up the affected scenes and move verified imports into separate review files.
 - `Archive or restore a separate review` — hide or show an imported pass without changing your scenes.
 - `Open review launcher` — opens the launcher modal to import feedback or start pending-edits review.
 - `Open line edits` — opens the line edits panel (the passes under review in each scene) for the active note.

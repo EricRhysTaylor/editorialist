@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EditorialistPlugin from "./main";
 import { ExternalReviewStore } from "./services/ExternalReviewStore";
+import { ReviewMigration } from "./services/ReviewMigration";
+import { openEditorialistChoiceModal } from "./ui/EditorialistChoiceModal";
 import { removeAbandonedReviewAttachments } from "./ui/primitives/ReviewAttachment";
 
 const notices = vi.hoisted((): string[] => []);
@@ -108,5 +110,17 @@ describe("errors in the separate review files", () => {
 		await plugin.manageSeparateReviews?.();
 		expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("archive or restore"), failure);
 		expect(notices).toEqual(["Check the Reviews folder and sync before trying again."]);
+	});
+});
+
+describe("moving reviews out of scenes", () => {
+	it("asks and answers about reviews", async () => {
+		const { plugin } = await loadPlugin();
+		const preview = vi.spyOn(ReviewMigration.prototype, "preview").mockResolvedValue({ sceneCount: 0, batchCount: 0 } as never);
+		await plugin.moveReviewsOutOfScenes?.();
+		expect(notices).toEqual(["No imported reviews to move in this book."]);
+		preview.mockResolvedValue({ sceneCount: 1, batchCount: 1 } as never);
+		await plugin.moveReviewsOutOfScenes?.();
+		expect(vi.mocked(openEditorialistChoiceModal).mock.lastCall?.[1].title).toBe("Move reviews out of scenes?");
 	});
 });
