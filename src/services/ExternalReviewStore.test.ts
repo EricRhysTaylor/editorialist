@@ -389,6 +389,73 @@ describe("ExternalReviewStore scene matching", () => {
 		expect(next.blocksFor(SCENE)).toEqual([]);
 		expect(next.blocksFor("Book/Two.md")).toEqual([]);
 	});
+
+	it.each([
+		["the scene twice", false, [[SCENE, "Book/Two.md"], ["Book/Two.md", "Book/Three.md"]], "Book/Three.md"],
+		["the book folder", true, [["Book", "Novel"]], "Novel/One.md"],
+	] as const)("keeps feedback on a scene without an id after renaming %s while its review can't be read", async (_name, folder, renames, now) => {
+		const { vault, store } = await setup();
+		await store.create(withoutId());
+		vault.unreadable.add(reviewFile());
+		await store.load();
+		expect(store.status("batch-a")).toBe("unavailable");
+		for (const [from, to] of renames) expect(await store.recordRename(from, to, folder)).toBe(0);
+		vault.unreadable.clear();
+		await store.load();
+		expect(store.blocksFor(now)).toEqual([block("batch-a")]);
+		expect(store.blocksFor(SCENE)).toEqual([]);
+		// Saved once, so it holds after a restart and later loads write nothing.
+		const writes = vault.writes.length;
+		await store.load();
+		expect(vault.writes).toHaveLength(writes);
+		expect((await reload(vault.app)).blocksFor(now)).toEqual([block("batch-a")]);
+	});
+
+	it("does not repeat a rename another device already recorded while the review couldn't be read", async () => {
+		const { vault, store } = await setup();
+		await store.create(withoutId());
+		const other = await reload(vault.app);
+		vault.unreadable.add(reviewFile());
+		await store.load();
+		await store.recordRename(SCENE, "Book/Two.md");
+		vault.unreadable.clear();
+		await other.recordRename(SCENE, "Book/Two.md");
+		await other.recordRename("Book/Two.md", "Book/Three.md");
+		const writes = vault.writes.length;
+		await store.load();
+		expect(store.blocksFor("Book/Three.md")).toHaveLength(1);
+		expect(vault.writes).toHaveLength(writes);
+	});
+
+	it("tries a missed rename again after it could not be saved, but not when devices disagree about the scene", async () => {
+		const { vault, store } = await setup();
+		const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await store.create(withoutId("batch-a"));
+			await store.create(withoutId("batch-b"));
+			const [left, right] = [await reload(vault.app), await reload(vault.app)];
+			vault.unreadable.add(reviewFile("batch-a")).add(reviewFile("batch-b"));
+			await store.load();
+			await store.recordRename(SCENE, "Book/Two.md");
+			vault.unreadable.clear();
+			for (const [device, path] of [[left, "/Book/Left.md"], [right, "/Book/Right.md"]] as const) {
+				await (device as unknown as { append(...event: string[]): Promise<unknown> }).append("batch-b", "move", "0", path);
+			}
+			const create = vault.app.vault.create;
+			vault.app.vault.create = async () => { throw new Error("disk full"); };
+			await store.load();
+			expect(store.blocksFor("Book/Two.md")).toEqual([]);
+			vault.app.vault.create = create;
+			await store.load();
+			expect(store.blocksFor("Book/Two.md")).toEqual([block("batch-a")]);
+			expect(store.status("batch-b")).toBe("conflict");
+			const warned = consoleWarn.mock.calls.length;
+			await store.load();
+			expect(consoleWarn).toHaveBeenCalledTimes(warned);
+		} finally {
+			consoleWarn.mockRestore();
+		}
+	});
 });
 
 describe("ExternalReviewStore events", () => {
