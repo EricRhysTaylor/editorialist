@@ -1507,6 +1507,11 @@ describe("reviews kept beside the scenes", () => {
 		isMissing = false;
 		await expect(service.resetAllRevisionHistory([id])).rejects.toThrow(/sync/);
 		expect(service.buildPluginData([])).toEqual(before);
+		// Its files arrived whole. It is reset like the reviews that never were missing.
+		service.isArchivedReview = () => false;
+		await service.resetAllRevisionHistory([id]);
+		expect(service.buildPluginData([]).sweepRegistry[id]).toMatchObject({ separateReview: true });
+		service.isArchivedReview = () => undefined;
 		isMissing = true;
 		await service.resetAllRevisionHistory([id]);
 		expect(service.buildPluginData([]).sweepRegistry).toEqual({});

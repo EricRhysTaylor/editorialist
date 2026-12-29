@@ -1527,6 +1527,8 @@ export class ReviewRegistryService {
 		}
 		// Check after the asynchronous Word lookups, before mutating any index.
 		if (this.unavailableReviewIds().some(id => !missing.includes(id) || !this.isReviewFolderMissing?.(id))) throw new Error("Some reviews are unavailable. Check sync before resetting history.");
+		// A review that arrived while the question was open keeps its entry, like any other.
+		const gone = new Set(missing.filter(id => this.isReviewFolderMissing?.(id)));
 		const removedDecisions = Object.keys(this.reviewDecisionIndex).length;
 		const removedSignals = Object.keys(this.reviewerSignalIndex).length;
 		const removedSweeps = Object.keys(this.sweepRegistry).length;
@@ -1534,7 +1536,7 @@ export class ReviewRegistryService {
 		this.reviewDecisionIndex = {};
 		this.reviewerSignalIndex = {};
 		this.sceneReviewIndex = {};
-		for (const id of Object.keys(this.sweepRegistry)) this.resetSweepHistory(id, live.has(id) && !missing.includes(id));
+		for (const id of Object.keys(this.sweepRegistry)) this.resetSweepHistory(id, live.has(id) && !gone.has(id));
 		this.rawAcceptances.clear();
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
