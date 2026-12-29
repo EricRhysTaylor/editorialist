@@ -34,8 +34,9 @@ export interface SceneInventoryBuilderDeps {
 	getBookHint(notePath: string): string | undefined;
 	getSceneReviewIndex(): Record<string, SceneReviewRecord>;
 	getFile(notePath: string): TFile | null;
-	/** A cut scene whose feedback is all kept beside the scenes, so it has none now. */
-	isCutReviewScene?(file: TFile, record: SceneReviewRecord): boolean;
+	/** A cut scene has no feedback in any review kept beside the scenes. */
+	isCutScene?(file: TFile): boolean;
+	isSeparatePass?(batchId: string): boolean;
 	/** A note the author left out of the manuscript, or a cut one. It is never opened outside the target. */
 	isLeftOut?(file: TFile): boolean;
 	preserveMissingRecord?(notePath: string): boolean;
@@ -139,6 +140,34 @@ export class SceneInventoryBuilder {
 		};
 	}
 
+	// The record of a cut scene keeps only the passes written in its note. Null
+	// when the note is not cut, or when old counts can't be told apart by pass.
+	private withoutSeparatePasses(record: SceneReviewRecord): SceneReviewRecord | null {
+		const file = this.deps.getFile(record.notePath);
+		if (!file || !this.deps.isCutScene?.(file)) return null;
+		const batchIds = record.batchIds.filter((id) => !this.deps.isSeparatePass?.(id) || this.deps.isUnavailablePass?.(id));
+		const byBatch: Record<string, ReviewStatusTally> = {};
+		const total: ReviewStatusTally = { totalSuggestions: 0, accepted: 0, rejected: 0, rewritten: 0, pending: 0, deferred: 0, unresolved: 0 };
+		for (const id of batchIds) {
+			const tally = getSceneBatchTally(record, id);
+			if (!tally) return null;
+			byBatch[id] = tally;
+			for (const key of Object.keys(total) as (keyof ReviewStatusTally)[]) total[key] += tally[key];
+		}
+		const counts = { pendingCount: total.pending, unresolvedCount: total.unresolved, deferredCount: total.deferred };
+		return {
+			...record,
+			batchIds,
+			batchCount: batchIds.length,
+			batchTallies: { version: 1, byBatch },
+			...counts,
+			acceptedCount: total.accepted,
+			rejectedCount: total.rejected,
+			rewrittenCount: total.rewritten,
+			status: getSweepStatus(counts),
+		};
+	}
+
 	// Full vault rebuild. Returns the computed index + batch presence + the
 	// single `now` the caller must thread into SweepRegistryManager so the
 	// retire-stale records and the sweep build agree on the same clock.
@@ -165,7 +194,7 @@ export class SceneInventoryBuilder {
 			.filter((record) => record.batchCount > 0 && !scopedPaths.has(record.notePath))
 			.flatMap((record) => {
 				const file = this.deps.getFile(record.notePath);
-				return file && (readsOutside(file) || this.deps.isCutReviewScene?.(file, record)) ? [file] : [];
+				return file && (readsOutside(file) || (this.deps.isCutScene?.(file) && record.batchIds.every((id) => this.deps.isSeparatePass?.(id)))) ? [file] : [];
 			});
 
 		for (const file of [...scoped, ...outside]) {
@@ -220,10 +249,11 @@ export class SceneInventoryBuilder {
 			// Scene outside this scan's scope — preserve its record untouched. Its
 			// block may still be on disk; we just didn't look at it this round.
 			if (!scannedPaths.has(existing.notePath)) {
-				nextIndex[existing.notePath] = existing;
+				const record = this.withoutSeparatePasses(existing) ?? existing;
+				nextIndex[existing.notePath] = record;
 				// Unscanned sources retain their last known batch membership too.
 				// Otherwise narrowing a target falsely cleans the rest of a round.
-				for (const batchId of existing.batchIds) {
+				for (const batchId of record.batchIds) {
 					const paths = batchPresence.get(batchId) ?? new Set<string>();
 					paths.add(existing.notePath);
 					batchPresence.set(batchId, paths);

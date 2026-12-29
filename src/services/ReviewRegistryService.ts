@@ -208,7 +208,8 @@ export class ReviewRegistryService {
 				return file instanceof TFile ? file : null;
 			},
 			isLeftOut: (file) => !this.isInManuscript(file),
-			isCutReviewScene: (file, record) => isCutNote(this.app, file, this.settings.cutFolderOverride) && record.batchIds.every((id) => this.isSeparateReviewPass(id)),
+			isCutScene: (file) => isCutNote(this.app, file, this.settings.cutFolderOverride),
+			isSeparatePass: (id) => this.isSeparateReviewPass(id),
 			preserveMissingRecord: (notePath) => this.disconnectedManuscriptFolders.some((folder) => notePath.startsWith(`${folder}/`)),
 		});
 	}

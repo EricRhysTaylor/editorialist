@@ -447,12 +447,15 @@ export class ExternalReviewStore {
 					? record.review.bookFolder + destination.slice(root.length) : "/" + destination;
 				for (const [index, path] of [...record.paths].entries()) {
 					if (path === null) {
-						const destination = record.placesOf(index).map(movedDestination).find((place) => place !== null);
+						const place = record.placesOf(index).find((candidate) => movedDestination(candidate) !== null);
+						const destination = place && movedDestination(place);
 						if (!destination) continue;
 						// Never guess which device won. The author renamed one of the places
 						// here, so that settles it when no other note can be the scene.
 						const [note, ...others] = this.disputedNotes(record, index);
-						const isSettled = this.bookRoots(record).length === 1 && note?.path === destination && others.length === 0;
+						const sceneId = record.review.scenes[index]?.sceneId;
+						const isSettled = this.bookRoots(record).length === 1 && note?.path === destination && others.length === 0
+							&& ![place, destination].some((path) => this.isPlaceOfAnotherScene(path, sceneId, destination));
 						if (isSettled) await recordMove(record.review.batchId, "move", String(index), savedPlace(destination), 1, true);
 						else failures.push(new ExternalReviewError("conflict", "The review has conflicting moves for this scene."));
 						continue;
@@ -634,7 +637,8 @@ export class ExternalReviewStore {
 		// The one note with the scene's id, when a device recorded it there. Any other note can have been given the id.
 		const settledPath = (index: number): string | null => {
 			const [note, ...others] = this.disputedNotes({ review, bookFolder, placesOf }, index);
-			return note && others.length === 0 && placesOf(index).includes(note.path) ? note.path : null;
+			return note && others.length === 0 && placesOf(index).includes(note.path)
+				&& !this.isPlaceOfAnotherScene(note.path, review.scenes[index]?.sceneId, note.path) ? note.path : null;
 		};
 		const settles = !hasConflict(folders) && review.scenes.some(({ sceneId }, index) => sceneId && disputed[index]);
 		return {
@@ -652,13 +656,17 @@ export class ExternalReviewStore {
 		};
 	}
 
-	/** The notes that can be a scene devices renamed differently: those with its id, and any at a place it was given that has not been read yet. */
+	/**
+	 * The notes that can be a scene devices renamed differently: those of the
+	 * manuscript with its id, and any at a place it was given that has its id or
+	 * has not been read yet.
+	 */
 	private disputedNotes({ review, bookFolder, placesOf }: Pick<StoredReview, "review" | "bookFolder" | "placesOf">, index: number): TFile[] {
 		const sceneId = idKey(review.scenes[index]?.sceneId);
 		if (!sceneId) return [];
 		const places = placesOf(index);
 		const files = this.app.vault.getMarkdownFiles().filter((file) => !this.isCutFile(file));
-		const notes = files.filter((file) => (places.includes(file.path) || !bookFolder || isPathInFolderScope(file.path, bookFolder)) && hasSceneId(this.app, file, sceneId));
+		const notes = files.filter((file) => hasSceneId(this.app, file, sceneId) && (places.includes(file.path) || this.isManuscriptNote(file, bookFolder)));
 		if (notes.length === 0) return [];
 		return [...notes, ...files.filter((file) => places.includes(file.path) && !notes.includes(file) && !this.app.metadataCache.getFileCache(file))];
 	}
@@ -684,9 +692,12 @@ export class ExternalReviewStore {
 		if (samePath) return true;
 		// An unrecorded move is safe only if no other note claims this ID.
 		if (this.hasNoteWithId(sceneId, bookFolder, notePath)) return false;
-		// The original note still being there, its id not read yet, makes this a copy.
+		// The original note still being there makes this a copy, even when its folder
+		// is left out of the manuscript or its id has not been read yet.
 		const original = this.app.vault.getAbstractFileByPath(recordedPath);
-		return !(original instanceof TFile) || idKey(getSceneIdForFile(this.app, original)) !== "";
+		if (!(original instanceof TFile)) return true;
+		const isStillScene = hasSceneId(this.app, original, sceneId) && !this.isCutFile(original) && (!bookFolder || isPathInFolderScope(original.path, bookFolder));
+		return !isStillScene && idKey(getSceneIdForFile(this.app, original)) !== "";
 	}
 
 	/** Every note except cut files, by each id it has. Reads no note's text. */
@@ -709,11 +720,16 @@ export class ExternalReviewStore {
 	 * another note did the two scenes really move.
 	 */
 	private canHaveMovedTo(notePath: string, sceneId: string | undefined, bookFolder: string): boolean {
-		const note = this.app.vault.getAbstractFileByPath(notePath), id = idKey(sceneId);
-		if (!(note instanceof TFile) || !this.isManuscriptNote(note, bookFolder)) return false;
-		return ![...this.records.values()].some((record) => record.review.scenes.some((scene, index) => {
+		const note = this.app.vault.getAbstractFileByPath(notePath);
+		return note instanceof TFile && this.isManuscriptNote(note, bookFolder) && !this.isPlaceOfAnotherScene(notePath, sceneId, notePath);
+	}
+
+	/** Whether another scene of any review is recorded here, and its id is on no note but the one at `notePath`. */
+	private isPlaceOfAnotherScene(place: string, sceneId: string | undefined, notePath: string): boolean {
+		const id = idKey(sceneId);
+		return [...this.records.values()].some((record) => record.review.scenes.some((scene, index) => {
 			const other = idKey(scene.sceneId);
-			return other !== id && record.placesOf(index).includes(notePath) && !(other && this.hasNoteWithId(other, record.bookFolder, notePath));
+			return other !== id && record.placesOf(index).includes(place) && !(other && this.hasNoteWithId(other, record.bookFolder, notePath));
 		}));
 	}
 
