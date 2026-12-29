@@ -206,7 +206,7 @@ export class ReviewRegistryService {
 				const file = this.app.vault.getAbstractFileByPath(notePath);
 				return file instanceof TFile ? file : null;
 			},
-			isCutFile: (file) => isCutNote(this.app, file, this.settings.cutFolderOverride),
+			isCutReviewScene: (file, record) => isCutNote(this.app, file, this.settings.cutFolderOverride) && record.batchIds.every((id) => this.isSeparateReviewPass(id)),
 			preserveMissingRecord: (notePath) => this.disconnectedManuscriptFolders.some((folder) => notePath.startsWith(`${folder}/`)),
 		});
 	}

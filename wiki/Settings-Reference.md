@@ -164,7 +164,7 @@ For a finished pass with an editor to reply to, you may see an extra warning aft
 
 <p align="center"><img src="images/release-3-9-clear-feedback-warning.webp" alt="Extra warning that clearing feedback removes the basis for your reply to the editor" width="460"></p>
 
-Cleanup actions ask for confirmation before removing review blocks.
+Cleanup actions ask for confirmation before removing review blocks. Clean all and Clean completed in Settings clear only the active book. The question names that book.
 
 - **Clean all scenes/notes** — remove imported review blocks from tracked scenes or notes. Accepted manuscript edits and saved history stay in place.
 - **Clean completed scenes/notes** — remove imported review blocks only from completed scenes or notes.

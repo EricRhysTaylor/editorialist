@@ -79,6 +79,8 @@ type SceneStanding = "shown" | "deleted" | "unknown" | HiddenScene;
 
 interface StoredReview {
 	bookFolder: string;
+	/** Where a scene was recorded: more than one place when devices disagree. */
+	placesOf(index: number): string[];
 	review: ExternalReviewPackage;
 	events: ExternalReviewEvent[];
 	archived: boolean;
@@ -609,12 +611,13 @@ export class ExternalReviewStore {
 		const paths = review.scenes.map((scene, index) => disputed[index] || hasConflict(folders) ? null
 			: this.projectPath(currentEvents(events, "move", String(index))[0]?.value ?? scene.path, review.bookFolder, bookFolder));
 		const placesOf = (index: number): string[] => disputed[index] ? this.movePlaces(review, events, bookFolder, index) : [normalizePath(paths[index] ?? "")];
-		// The one note with the scene's id, unless that note is another reviewed scene that was given the id.
+		// The one note with the scene's id, unless it is at the place of another reviewed scene. That one can have been given the id.
 		const settledPath = (index: number): string | null => {
 			const [note, ...others] = this.disputedNotes(review, events, bookFolder, index);
 			if (!note || others.length > 0) return null;
-			const isOther = !placesOf(index).includes(note.path) && review.scenes.some(({ sceneId }, other) => other !== index
-				&& placesOf(other).includes(note.path) && this.isIdGone(sceneId, bookFolder));
+			const id = idKey(review.scenes[index]?.sceneId);
+			const isOther = !placesOf(index).includes(note.path) && [...this.records.values()].some((record) =>
+				record.review.scenes.some((scene, other) => idKey(scene.sceneId) !== id && record.placesOf(other).includes(note.path)));
 			return isOther ? null : note.path;
 		};
 		const settles = !hasConflict(folders) && review.scenes.some(({ sceneId }, index) => sceneId && disputed[index]);
@@ -622,6 +625,7 @@ export class ExternalReviewStore {
 			bookFolder,
 			review,
 			events,
+			placesOf,
 			// When devices disagree the pass stays visible, so no work is hidden.
 			archived: archive.length > 0 && archive.every((event) => event.value === "archived"),
 			// Asked each time, so deleting the extra note unlocks the pass at once.

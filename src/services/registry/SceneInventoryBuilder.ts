@@ -34,7 +34,8 @@ export interface SceneInventoryBuilderDeps {
 	getBookHint(notePath: string): string | undefined;
 	getSceneReviewIndex(): Record<string, SceneReviewRecord>;
 	getFile(notePath: string): TFile | null;
-	isCutFile?(file: TFile): boolean;
+	/** A cut scene whose feedback is all kept beside the scenes, so it has none now. */
+	isCutReviewScene?(file: TFile, record: SceneReviewRecord): boolean;
 	preserveMissingRecord?(notePath: string): boolean;
 	now?: () => number;
 }
@@ -140,8 +141,9 @@ export class SceneInventoryBuilder {
 	// single `now` the caller must thread into SweepRegistryManager so the
 	// retire-stale records and the sweep build agree on the same clock.
 	// `includeTracked` also reads tracked notes outside the current target. A
-	// tracked scene that was cut is always read: a review kept beside the scenes
-	// has no feedback for it any more, and its old counts would stay forever.
+	// tracked scene that was cut is always retired: a review kept beside the scenes
+	// has no feedback for it any more, and its old counts would stay forever. Its
+	// text is not read, because it says nothing about that.
 	async buildFullInventory(options?: { includeTracked?: boolean }): Promise<FullInventoryResult> {
 		const nextIndex: Record<string, SceneReviewRecord> = {};
 		const batchPresence = new Map<string, Set<string>>();
@@ -157,12 +159,14 @@ export class SceneInventoryBuilder {
 		const scopedPaths = new Set(scoped.map((file) => file.path));
 		const outside = Object.values(this.deps.getSceneReviewIndex())
 			.filter((record) => record.batchCount > 0 && !scopedPaths.has(record.notePath))
-			.map((record) => this.deps.getFile(record.notePath))
-			.filter((file): file is TFile => file !== null && (options?.includeTracked === true || this.deps.isCutFile?.(file) === true));
+			.flatMap((record) => {
+				const file = this.deps.getFile(record.notePath);
+				return file && (options?.includeTracked || this.deps.isCutReviewScene?.(file, record)) ? [file] : [];
+			});
 
 		for (const file of [...scoped, ...outside]) {
 			scannedPaths.add(file.path);
-			const noteText = await this.deps.resolveNoteText(file);
+			const noteText = scopedPaths.has(file.path) || options?.includeTracked ? await this.deps.resolveNoteText(file) : "";
 			const importedBlocks = findSceneReviewBlocks(noteText, this.deps.externalBlocks?.(file.path) ?? []);
 			if (importedBlocks.length === 0) {
 				const kept = this.keepUnavailablePasses(null, file.path);

@@ -863,6 +863,29 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		expect(store.blocksFor("Book/Found.md", "scn-1")).toHaveLength(1);
 	});
 
+	it.each(["the same review", "another review", "an archived review"])("keeps conflicting moves locked when the only note with the id is a scene of %s", async (where) => {
+		const vault = makeVault();
+		vault.scene(SCENE, "scn-1");
+		vault.scene(TWO, "scn-2");
+		const store = await reload(vault.app);
+		if (where === "the same review") await store.create(pair());
+		else {
+			await store.create(input());
+			await store.create({ batchId: "batch-b", importedAt: 11, bookFolder: "Book", scenes: [{ path: TWO, sceneId: "scn-2", block: block("batch-b") }] });
+			if (where === "an archived review") await store.setArchived("batch-b", true);
+		}
+		const other = await reload(vault.app);
+		await store.recordRename(SCENE, "Book/X.md");
+		await other.recordRename(SCENE, "Book/Y.md");
+		// A copy of the second scene is still in the book.
+		vault.scene("Book/Backup/Two.md", "scn-2");
+		vault.remove(SCENE);
+		vault.ids.set(TWO, "scn-1");
+		await store.load();
+		expect(store.status("batch-a")).toBe("conflict");
+		expect(store.blocksFor(TWO, "scn-1").filter((text) => text.includes("batch-a"))).toEqual([]);
+	});
+
 	it("still follows two scenes that swapped places while nobody saw it", async () => {
 		const { store, setId, shown } = await two();
 		setId(SCENE, "scn-2");
@@ -1054,6 +1077,19 @@ describe("a guided pass over a separate review", () => {
 		await cut(false);
 		expect(await status()).toBe("in_progress");
 		expect(session(SCENE).suggestions).toMatchObject([{ status: "pending" }]);
+	});
+
+	it("retires a cut scene outside the open manuscript without reading it", async () => {
+		const { vault, registry, status, reject } = await pass([undefined, undefined]);
+		await reject(TWO);
+		vault.scene("Other/One.md", "scn-7");
+		registry.setBookFolderOverride("Other");
+		vault.put(SCENE, "Something else.");
+		vault.classes.set(SCENE, "Cut");
+		const read = vi.spyOn(vault.app.vault, "cachedRead");
+		expect(await status()).toBe("completed");
+		expect(registry.getSceneReviewRecords().find(({ notePath }) => notePath === SCENE)).toMatchObject({ status: "cleaned", batchCount: 0 });
+		expect(read.mock.calls.map(([file]) => file.path)).not.toContain(SCENE);
 	});
 
 	it.each(["one", "all"])("does not reset %s when a review's folder went away a moment ago", async (mode) => {
