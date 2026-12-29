@@ -532,7 +532,11 @@ it.each(["kept-changed", "not-created", "failure"] as const)("reports incomplete
 		if (outcome === "failure") throw new Error("offline");
 		return outcome;
 	};
+	const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 	await expect(engine.importBatch(batch)).rejects.toBeInstanceOf(IncompleteRollbackError);
+	const logged = consoleError.mock.calls;
+	consoleError.mockRestore();
+	expect(logged).toEqual(outcome === "failure" ? [[expect.stringContaining("review file"), expect.objectContaining({ message: "offline" })]] : []);
 });
 
 it("lists the pass from partial targets but archives only with every scene and its own ledger", async () => {

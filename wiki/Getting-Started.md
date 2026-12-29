@@ -28,7 +28,7 @@ Editorialist registers these commands in the command palette:
 | **Open editorialisms** | Opens the [Editorialisms Panel](Editorialisms-Panel) in the sidebar |
 | **Open pending edits** | Opens the [Pending Edits](Pending-Edits) panel in the sidebar |
 | **Review pending edits in active book** | Starts the pending-edits review flow across the active Radial Timeline book |
-| **Clear feedback from scenes** | Removes the review blocks of the current pass, or of all remaining passes in the book, from their scenes, keeping manuscript changes and recorded decisions. The round itself carries on |
+| **Clear feedback from scenes** | For earlier imports still in your scenes. Removes the feedback of the current pass, or of all remaining passes in the book, and keeps manuscript changes and recorded decisions. If a finished pass came from a person, Editorialist asks once more before clearing it. The round itself carries on |
 | **Write your response to the editor** | Opens the response window for a person's pass: replies to comments and reasons for kept changes, saved as a Word letter or into the editor's own Word file |
 | **Anchor selection to editorialism directive** | Links selected prose to a checklist item |
 | **Go to next unprocessed anchor** | Opens the next unfinished passage anchor |
@@ -83,7 +83,7 @@ Copy the reviewer's reply and run **Open review launcher** again. The launcher d
 
 ### 5. Finish
 
-When every suggestion is resolved, the pass completes and is recorded: per-scene polish state, contributor stats, and revision history all update. For a pass from a person, the completion card leads with **Write your response to** your editor: reply to their comments and say why you kept any change, then save it into a copy of their Word file (see [Responding to your editor](Importing-Reviews#responding-to-your-editor)). Write it before cleaning up, because the response is built from the review blocks. The review blocks stay in your scene notes until you clean them away with **Clean N resolved passes…** in the panel's **…** menu. The **Core** settings tab shows your progress across the whole book — see the [Settings Reference](Settings-Reference).
+When every suggestion is resolved, the pass completes and is recorded: per-scene polish state, contributor stats, and revision history all update. For a pass from a person, the completion card leads with **Write your response to** your editor: reply to their comments and say why you kept any change, then save it into a copy of their Word file (see [Responding to your editor](Importing-Reviews#responding-to-your-editor)). Write it before you archive or clean the pass, because the response is built from that feedback. To put a finished pass away, run **Archive or restore a separate review** from the command palette. For earlier imports still in your scenes, choose **Clean N resolved passes…** in the panel's **…** menu. The **Core** settings tab shows your progress across the whole book — see the [Settings Reference](Settings-Reference).
 
 ## Plan your revision
 
