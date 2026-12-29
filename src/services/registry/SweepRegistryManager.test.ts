@@ -351,3 +351,15 @@ it("does not finish a guided pass while a scene can't show its feedback or the f
 	live = 1;
 	expect(manager.isComplete(registry, batchId)).toBe(true);
 });
+
+it("finishes a guided pass when the only scene left out has no note, but keeps its review in progress", () => {
+	const batchId = "external-batch-abc-01234567";
+	const left = sceneRecord({ notePath: "s2.md", batchIds: [batchId], acceptedCount: 1 });
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, isArchivedReview: () => false, getSceneReviewIndex: () => ({ "s2.md": left }),
+		liveSceneCount: (_id, countMissing = true) => countMissing ? 2 : 1,
+	});
+	const registry = { [batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"] }) };
+	expect(manager.isComplete(registry, batchId)).toBe(true);
+	expect(manager.buildFromSceneInventory(registry, new Map([[batchId, new Set(["s2.md"])]]), { "s2.md": left }, 999)[batchId]).toMatchObject({ status: "in_progress" });
+});

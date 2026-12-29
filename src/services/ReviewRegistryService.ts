@@ -118,7 +118,7 @@ function rawEntryOf({ operation, executionMode, contributor: { raw }, why, sourc
 export class ReviewRegistryService {
 	hasReviewFiles?: (id: string) => boolean;
 	isArchivedReview?: (id: string) => boolean | undefined;
-	liveSceneCount?: (id: string) => number | undefined;
+	liveSceneCount?: (id: string, countMissing?: boolean) => number | undefined;
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
 	private reread: Promise<void> | null = null;
@@ -176,7 +176,7 @@ export class ReviewRegistryService {
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
 			isArchivedReview: id => this.isArchivedReview?.(id),
-			liveSceneCount: id => this.liveSceneCount?.(id),
+			liveSceneCount: (id, countMissing) => this.liveSceneCount?.(id, countMissing),
 			getSceneIdForNotePath: path => this.getSceneIdForNotePath(path),
 			getSceneReviewIndex: () => this.sceneReviewIndex,
 			getActiveBookScope: () => this.activeBookScope,

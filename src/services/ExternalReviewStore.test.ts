@@ -41,6 +41,7 @@ function makeVault() {
 		});
 		if (!nodes.has(path)) add(path, new TFile());
 		texts.set(path, text);
+		(nodes.get(path) as TFile).stat.size = text.length;
 	};
 	const remove = (path: string): void => {
 		const node = nodes.get(path), parent = parentOf(path);
@@ -743,6 +744,7 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		plain.vault.remove(SCENE);
 		expect(plain.store.hiddenScenes()).toEqual([{ path: SCENE, sceneId: undefined, reason: "missing", notes: [] }]);
 		expect(plain.store.liveSceneCount("batch-a")).toBe(1);
+		expect(plain.store.liveSceneCount("batch-a", false)).toBe(0);
 		plain.vault.scene(SCENE);
 		expect(plain.store.hiddenScenes()).toEqual([]);
 
@@ -752,6 +754,18 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		vault.scene("Elsewhere/One.md", "scn-1");
 		expect(store.hiddenScenes()).toEqual([{ path: SCENE, sceneId: "scn-1", reason: "missing", notes: [] }]);
 		expect(store.liveSceneCount("batch-a")).toBe(2);
+		expect(store.liveSceneCount("batch-a", false)).toBe(1);
+	});
+
+	it("takes a reviewed scene renamed onto a deleted one's place for itself, not the deleted one", async () => {
+		const { vault, store } = await two();
+		for (const path of [SCENE, TWO]) { vault.remove(path); vault.ids.delete(path); }
+		vault.scene(SCENE, "scn-2");
+		expect(store.hiddenScenes()).toMatchObject([{ path: SCENE, sceneId: "scn-1", reason: "id" }]);
+		await store.recordRename(TWO, SCENE);
+		expect(store.hiddenScenes()).toEqual([]);
+		expect(store.liveSceneCount("batch-a")).toBe(1);
+		expect(store.blocksFor(SCENE, "scn-2")).toHaveLength(1);
 	});
 
 	it("says nothing and counts every scene until Obsidian has read the book's notes", async () => {
@@ -761,6 +775,17 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		vault.put("Book/New.md", "Not read yet.");
 		expect(store.hiddenScenes()).toEqual([]);
 		expect(store.liveSceneCount("batch-a")).toBe(2);
+	});
+
+	it("isn't held up by an empty note, which Obsidian never reads", async () => {
+		const { vault, store, setId } = await two();
+		vault.put("Book/Untitled.md", "");
+		setId(SCENE, "scn-9");
+		expect(store.hiddenScenes()).toMatchObject([{ path: SCENE, reason: "id" }]);
+		vault.remove(SCENE);
+		vault.ids.delete(SCENE);
+		expect(store.hiddenScenes()).toEqual([]);
+		expect(store.liveSceneCount("batch-a")).toBe(1);
 	});
 
 	it("says nothing about archived reviews and reads no scene's text", async () => {

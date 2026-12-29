@@ -222,12 +222,18 @@ export class ExternalReviewStore {
 			}));
 	}
 
-	/** Scenes of a review that were not deleted. Undefined when that can't be told now. */
-	liveSceneCount(batchId: string): number | undefined {
+	/**
+	 * Scenes of a review that were not deleted. Undefined when that can't be told now.
+	 * A scene with no note at its place may be deleted or moved: `countMissing` says whether it counts.
+	 */
+	liveSceneCount(batchId: string, countMissing = true): number | undefined {
 		const record = this.records.get(batchId);
 		if (!record || record.paths.includes(null)) return undefined;
 		const notes = this.notesById();
-		return record.review.scenes.filter((_, index) => this.standingOf(record, index, notes) !== "deleted").length;
+		return record.review.scenes.filter((_, index) => {
+			const standing = this.standingOf(record, index, notes);
+			return standing !== "deleted" && (countMissing || typeof standing === "string" || standing.reason !== "missing");
+		}).length;
 	}
 
 	/** Whether an open review has feedback saved for this place. */
@@ -614,14 +620,17 @@ export class ExternalReviewStore {
 		if (!id) return node instanceof TFile ? "shown" : hidden("missing");
 		const withId = notes.get(id) ?? [];
 		if (node instanceof TFile && withId.includes(node)) return "shown";
-		// A note whose id Obsidian has not read yet can be the scene.
-		if (this.app.vault.getMarkdownFiles().some((file) => isInBook(file) && !this.isCutFile(file) && !this.app.metadataCache.getFileCache(file))) return "unknown";
+		// A note whose id Obsidian has not read yet can be the scene. An empty one is never read.
+		if (this.app.vault.getMarkdownFiles().some((file) => file.stat.size > 0 && isInBook(file) && !this.isCutFile(file) && !this.app.metadataCache.getFileCache(file))) return "unknown";
 		const occupant = node instanceof TFile && !this.isCutFile(node) ? node : null;
 		const elsewhere = withId.filter((file) => isInBook(file) && !this.isUnsettledPlace(record, file.path));
 		const [only] = elsewhere;
 		if (elsewhere.length > 1) return hidden("copies", elsewhere);
 		if (only && this.belongsTo(review.scenes[index]!, path, only.path, idKey(getSceneIdForFile(this.app, only)), bookFolder)) return "shown";
-		if (occupant) return hidden("id");
+		// A reviewed scene renamed onto a deleted one's place is still itself.
+		const isOtherScene = occupant && review.scenes.some((scene, other) => other !== index && idKey(scene.sceneId) !== ""
+			&& normalizePath(record.paths[other] ?? "") === path && hasSceneId(this.app, occupant, idKey(scene.sceneId)));
+		if (occupant && !isOtherScene) return hidden("id");
 		// A copy outside the book can also be the scene, moved while its review could not be read.
 		return withId.some((file) => !this.isUnsettledPlace(record, file.path)) ? hidden("missing") : "deleted";
 	}

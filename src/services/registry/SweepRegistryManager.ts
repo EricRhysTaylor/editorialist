@@ -30,7 +30,7 @@ export interface SweepRegistryManagerDeps {
 	getActiveBookScope: () => ActiveBookScopeInfo;
 	isArchivedReview?: (id: string) => boolean | undefined;
 	/** Scenes of a separate review that still exist. Undefined when its files can't be read. */
-	liveSceneCount?: (id: string) => number | undefined;
+	liveSceneCount?: (id: string, countMissing?: boolean) => number | undefined;
 	getSceneIdForNotePath?: (path: string) => string | undefined;
 	now?: () => number;
 }
@@ -123,8 +123,9 @@ export class SweepRegistryManager {
 		}
 
 		// A scene that can't show its feedback now has no record to check below.
+		// One with no note at its place can't be decided, so it doesn't stop the author finishing.
 		if (this.deps.liveSceneCount && isExternalReviewPass(batchId, entry)) {
-			const live = this.deps.liveSceneCount(batchId);
+			const live = this.deps.liveSceneCount(batchId, false);
 			const shown = Object.values(this.deps.getSceneReviewIndex()).filter((record) => record.batchIds.includes(batchId)).length;
 			if (live === undefined || shown < live) return false;
 		}
