@@ -411,6 +411,20 @@ describe("ExternalReviewStore scene matching", () => {
 		}
 	});
 
+	it("names the same notes for a locked review and another review's hidden scene", async () => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		const other = await reload(vault.app);
+		await store.recordRename(SCENE, "Book/Two.md");
+		await other.recordRename(SCENE, "Book/Three.md");
+		vault.remove(SCENE);
+		vault.scene("Book/Two.md", "scn-1");
+		vault.scene("Book/Three.md", "scn-1");
+		await (await reload(vault.app)).create(input("batch-b"));
+		const next = await reload(vault.app);
+		expect(next.hiddenScenes()).toMatchObject([{ reason: "copies", notes: next.disputes()[0] }]);
+	});
+
 	it("unlocks a review that devices moved differently once one note has the scene's id", async () => {
 		const { vault, store } = await setup();
 		const pass = input();
@@ -815,6 +829,18 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		setId(TWO, "scn-1");
 		expect([shown(SCENE), shown(TWO)]).toEqual([1, 1]);
 		expect(store.hiddenScenes()).toEqual([]);
+	});
+
+	it("stops serving an open suggestion's note once another note takes the same id", async () => {
+		const { vault, store } = await two();
+		vault.remove(SCENE);
+		vault.ids.delete(SCENE);
+		vault.scene("Book/Moved.md", "scn-1");
+		vault.scene("Book/Other.md", "scn-7");
+		// The session was opened here. Accept asks hasBlockFor again.
+		expect(store.hasBlockFor("batch-a", "Book/Moved.md", "scn-1")).toBe(true);
+		vault.ids.set("Book/Other.md", "scn-1");
+		expect(store.hasBlockFor("batch-a", "Book/Moved.md", "scn-1")).toBe(false);
 	});
 
 	it("names the notes when several have a missing scene's id", async () => {

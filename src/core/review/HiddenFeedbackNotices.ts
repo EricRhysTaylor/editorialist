@@ -30,3 +30,9 @@ export function hiddenFeedbackReporter(read: () => readonly HiddenScene[] | null
 		return said.join("\n") !== before.join("\n");
 	};
 }
+
+/** Leaves out copies the author was already told about because they lock another review: the same notes, the same remedy. */
+export function withoutToldCopies(scenes: readonly HiddenScene[], told: readonly (readonly string[])[]): HiddenScene[] {
+	const lists = told.map((notes) => notes.join("\n"));
+	return scenes.filter(({ reason, notes }) => reason !== "copies" || !lists.includes(notes.join("\n")));
+}

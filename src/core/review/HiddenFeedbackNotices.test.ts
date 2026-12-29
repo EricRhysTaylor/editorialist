@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { HiddenScene } from "../../services/ExternalReviewStore";
-import { hiddenFeedbackNotices, hiddenFeedbackReporter } from "./HiddenFeedbackNotices";
+import { hiddenFeedbackNotices, hiddenFeedbackReporter, withoutToldCopies } from "./HiddenFeedbackNotices";
 
 const scene = (reason: HiddenScene["reason"], path = "Book/One.md", sceneId = "scn-1", notes: string[] = []): HiddenScene => ({ path, sceneId, reason, notes });
 
@@ -35,4 +35,10 @@ it("says a thing once until it changes, and waits for the reviews to be read", (
 	scenes = [scene("id")];
 	expect(report()).toBe(true);
 	expect(say).toHaveBeenCalledTimes(2);
+});
+
+it("names copies once when they also lock another review", () => {
+	const copies = scene("copies", "One.md", "scn-1", ["A.md", "B.md"]), missing = scene("missing", "Two.md");
+	expect(withoutToldCopies([copies, missing], [["A.md", "B.md"]])).toEqual([missing]);
+	expect(withoutToldCopies([copies, missing], [["A.md", "C.md"], []])).toEqual([copies, missing]);
 });

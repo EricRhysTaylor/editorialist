@@ -4,7 +4,7 @@ import { folderPlanKey } from "./core/ManuscriptReassociation";
 import { BackupOrchestrator } from "./orchestrators/BackupOrchestrator";
 import { folderRenameNotice, ManuscriptReconnectionOrchestrator } from "./orchestrators/ManuscriptReconnectionOrchestrator";
 import { radialBookChoices, type RadialBookChoice } from "./core/RadialBookChoices";
-import { hiddenFeedbackReporter } from "./core/review/HiddenFeedbackNotices";
+import { hiddenFeedbackReporter, withoutToldCopies } from "./core/review/HiddenFeedbackNotices";
 import { manuscriptScopeKey, createManuscriptTarget, normalizeManuscriptTarget, type ManuscriptTarget } from "./core/ManuscriptTarget";
 import { ManuscriptTargetModal } from "./ui/ManuscriptTargetModal";
 import { t } from "./i18n";
@@ -597,7 +597,8 @@ export default class EditorialistPlugin extends Plugin {
 			this.registry.liveSceneCount = id => packages.liveSceneCount(id);
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
-			this.reportHiddenFeedback = hiddenFeedbackReporter(() => packages.loaded ? packages.hiddenScenes() : null, (notice) => new Notice(notice, 12000));
+			let disputes: string[][] = [];
+			this.reportHiddenFeedback = hiddenFeedbackReporter(() => packages.loaded ? withoutToldCopies(packages.hiddenScenes(), disputes) : null, (notice) => new Notice(notice, 12000));
 			this.registerEvent(this.app.metadataCache.on("changed", (file) => this.handleNotePropertiesChanged(file.path)));
 			const startReviewFiles = async () => {
 				let timer: number | undefined;
@@ -605,8 +606,9 @@ export default class EditorialistPlugin extends Plugin {
 				const readFiles = async () => {
 					await packages.load();
 					await this.registry.registerReviewFiles(packages.knownBatchIds());
+					disputes = packages.disputes();
 					const notices = reviewFileNotices({
-						disputes: packages.disputes(), extraFiles: packages.extraFiles, hasUnreadableFiles: packages.issues.length > 0,
+						disputes, extraFiles: packages.extraFiles, hasUnreadableFiles: packages.issues.length > 0,
 					});
 					// Every saved decision reads the files again. Say a thing once, until it changes.
 					for (const notice of notices) if (!shownNotices.has(notice)) new Notice(notice);
