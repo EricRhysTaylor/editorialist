@@ -15,7 +15,7 @@ Update Editorialist on every device before your first import or move. Every new 
 ### Move earlier imports once per book
 
 1. Update Editorialist on all your devices, finish syncing and close the book on other devices. Back up the vault.
-2. Choose your book and run **Editorialist: Move review batches out of scenes**. Check the book name and the number of scenes before continuing.
+2. Choose your book and run **Editorialist: Move reviews out of scenes**. Check the book name and the number of scenes before continuing.
 3. Editorialist saves full scene copies under `Editorialist/Review migration backups` in the vault. These private copies may sync. It checks the separate reviews before removing the original blocks. Keep the backups until you have checked your scenes and reviews. Older versions cannot read separate reviews.
 
 The backups are JSON files containing the complete original notes, including private comments. There is no automatic restore command for these files. **Save a backup** covers plugin data only. Keep a full vault backup for your review files and scene copies. They stay until you remove them. After checking every affected scene and review on your devices and keeping a separate vault backup, you can remove the corresponding copies from **Review migration backups**. Keep **Reviews** itself. It holds your working feedback.
