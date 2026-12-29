@@ -158,7 +158,7 @@ describe("ExternalReviewStore packages", () => {
 		expect(next.decisionsFor("batch-gone")[0]?.decision).toBe("accepted");
 	});
 
-	it.each(["events", "events/damaged.json", "review (conflict).json"])("never projects a partial pass with %s", async extra => {
+	it.each(["events", "events/damaged.json", "events 2/copy.json"])("never projects a partial pass with %s", async extra => {
 		const { vault, store } = await setup();
 		await store.create(input());
 		vault.put(`${ROOT}/batch-a/${extra}`, "broken");
@@ -170,6 +170,54 @@ describe("ExternalReviewStore packages", () => {
 		expect(store.blocksFor(SCENE, "scn-1")).toEqual([]);
 		expect(store.issues.some(issue => issue.batchId === "batch-a")).toBe(true);
 		await expect(store.setArchived("batch-a", true)).rejects.toThrow();
+	});
+
+	it("keeps a review visible beside a conflict copy, which it never reads or changes", async () => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		const event = await store.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "accepted" });
+		// The copy is another whole review, as a sync service leaves it when two devices differ.
+		const other = makeVault();
+		await new ExternalReviewStore(other.app).create(input("batch-a", "scn-1", 11));
+		const folder = `${ROOT}/batch-a`;
+		const extras = new Map([
+			[`${folder}/events/${event.id} (conflict).json`, vault.texts.get(`${folder}/events/${event.id}.json`)!],
+			[`${folder}/events/desktop.ini`, "x"],
+			[`${folder}/review (conflict).json`, other.texts.get(reviewFile())!],
+		]);
+		const saved = vault.texts.get(reviewFile());
+		for (const [path, text] of extras) vault.put(path, text);
+		await store.load();
+		expect(store.status("batch-a")).toBe("ready");
+		expect(store.issues).toEqual([]);
+		expect([...store.extraFiles].sort()).toEqual([...extras.keys()].sort());
+		expect(store.blocksFor(SCENE, "scn-1")).toEqual([block("batch-a")]);
+		expect(store.decisionsFor("batch-a").map(({ decision, events }) => [decision, events.length])).toEqual([["accepted", 1]]);
+		await store.recordDecision({ batchId: "batch-a", itemKey: "0.2", decision: "rejected" });
+		await store.setArchived("batch-a", true);
+		expect(store.extraFiles).toHaveLength(3);
+		for (const [path, text] of [...extras, [reviewFile(), saved] as const]) expect(vault.texts.get(path)).toBe(text);
+	});
+
+	it.each(["without its original", "with other content"])("still holds a review whose events folder has a copy %s", async (kind) => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		await store.setArchived("batch-a", true);
+		const folder = `${ROOT}/batch-a/events`;
+		const path = [...vault.texts.keys()].find((each) => each.startsWith(folder))!;
+		const text = vault.texts.get(path)!;
+		if (kind === "without its original") vault.remove(path);
+		const other = makeVault();
+		if (kind === "with other content") {
+			other.scene(SCENE, "scn-1");
+			const twin = new ExternalReviewStore(other.app);
+			await twin.create(input());
+			await twin.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "accepted" });
+		}
+		vault.put(`${path.slice(0, -5)} (conflict).json`, [...other.texts].find(([each]) => each.startsWith(folder))?.[1] ?? text);
+		await store.load();
+		expect(store.status("batch-a")).toBe("corrupt");
+		expect(store.blocksFor(SCENE, "scn-1")).toEqual([]);
 	});
 
 	it("does not mistake a vault that is still loading for an empty one", async () => {
@@ -344,6 +392,41 @@ describe("ExternalReviewStore scene matching", () => {
 			expect(next.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", path) })).toBe(true);
 			expect(next.blocksFor(path)).toEqual([]);
 		}
+	});
+
+	it("unlocks a review that devices moved differently once one note has the scene's id", async () => {
+		const { vault, store } = await setup();
+		const pass = input();
+		const stable = "Book/Stable.md";
+		vault.scene(stable, "scn-2");
+		await store.create({ ...pass, scenes: [...pass.scenes, { path: stable, sceneId: "scn-2", block: block("batch-a", "Second") }] });
+		const other = await reload(vault.app);
+		await store.recordRename(SCENE, "Book/Two.md");
+		await other.recordRename(SCENE, "Book/Three.md");
+		vault.remove(SCENE);
+		vault.scene("Book/Two.md", "scn-1");
+		vault.scene("Book/Three.md", "scn-1");
+		// Neither a cut file nor a copy of the book is the scene.
+		vault.scene("Book/Cut/One.md", "scn-1");
+		vault.scene("Backup/One.md", "scn-1");
+		const writes = vault.writes.length;
+		const next = await reload(vault.app);
+		expect(next.status("batch-a")).toBe("conflict");
+		expect(next.clashingNotes()).toEqual([["Book/Three.md", "Book/Two.md"]]);
+		expect(next.blocksFor("Book/Two.md", "scn-1")).toEqual([]);
+		vault.remove("Book/Three.md");
+		expect(next.status("batch-a")).toBe("ready");
+		expect(next.clashingNotes()).toEqual([]);
+		expect(next.blocksFor("Book/Two.md", "scn-1")).toEqual([block("batch-a")]);
+		expect(next.blocksFor(stable, "scn-2")).toHaveLength(1);
+		expect(vault.writes).toHaveLength(writes);
+		// The author can rename what is left, and the extra note locks it again if it comes back.
+		vault.remove("Book/Two.md");
+		vault.scene("Book/Four.md", "scn-1");
+		await next.recordRename("Book/Two.md", "Book/Four.md");
+		expect((await reload(vault.app)).blocksFor("Book/Four.md", "scn-1")).toEqual([block("batch-a")]);
+		vault.put("Book/Three.md", "Not read yet.");
+		expect(next.status("batch-a")).toBe("conflict");
 	});
 
 	it("holds a disputed scene move unless explicitly archived", async () => {

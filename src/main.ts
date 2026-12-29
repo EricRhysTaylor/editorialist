@@ -292,6 +292,7 @@ function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor 
 }
 
 import { migrationNotice, ReviewMigration, ReviewMigrationError } from "./services/ReviewMigration";
+import { reviewFileNotices } from "./core/review/ReviewFileNotices";
 import { ExternalReviewStore } from "./services/ExternalReviewStore";
 import { EXTERNAL_REVIEWS_FOLDER } from "./core/review/ExternalReviewPackage";
 
@@ -598,11 +599,17 @@ export default class EditorialistPlugin extends Plugin {
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			const startReviewFiles = async () => {
 				let timer: number | undefined;
+				let shownNotices = new Set<string>();
 				const readFiles = async () => {
 					await packages.load();
 					await this.registry.registerReviewFiles(packages.knownBatchIds());
-					if (packages.list().some(pass => !pass.archived && pass.scenePaths.includes(null))) new Notice("Conflicting scene moves. Check the Reviews folder and sync before continuing.");
-					if (packages.issues.length) new Notice("Some review files could not be opened. Check the Reviews folder and sync.");
+					const notices = reviewFileNotices({
+						isDisputed: packages.list().some(pass => !pass.archived && pass.scenePaths.includes(null)),
+						clashingNotes: packages.clashingNotes(), extraFiles: packages.extraFiles, hasUnreadableFiles: packages.issues.length > 0,
+					});
+					// Every saved decision reads the files again. Say a thing once, until it changes.
+					for (const notice of notices) if (!shownNotices.has(notice)) new Notice(notice);
+					shownNotices = new Set(notices);
 					await this.registry.syncSceneInventory();
 					this.store.clearUnavailableSweeps(id => this.registry.isSeparateReviewPass(id) && packages.status(id) !== "ready");
 					this.resyncSessionForActiveNote();
