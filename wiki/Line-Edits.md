@@ -29,7 +29,7 @@ Between sessions the panel shows:
 | **… → Insert author query** | Add a `%%query: …%%` question to the manuscript. |
 | **… → Open cut file** | Open the active scene’s existing cut file. |
 | **… → Clean resolved passes** | Remove resolved blocks from earlier in-scene imports only. |
-| **… → Clear feedback from scenes…** | For earlier in-scene imports, remove the review blocks of the current pass, or of all remaining passes in this book, from their scenes, without counting unfinished feedback as rejected. Manuscript changes and recorded decisions remain, and the round carries on. |
+| **… → Clear feedback from scenes…** | For earlier in-scene imports, remove the review blocks of the current pass, or of all remaining passes in this book, from their scenes, without counting unfinished feedback as rejected. Manuscript changes and recorded decisions remain, and the round carries on. When a pass from a person is finished, a second window asks first, because your response to your editor is built from that feedback. |
 | **… → Settings** | Open Editorialist settings. |
 
 Use the editor toolbar, right-click menu, or command palette to back up selected prose to a cut file. The right-click **Ed —** items appear only in scene notes of the active book, and act on the note and selection you right-clicked.

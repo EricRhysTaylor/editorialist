@@ -26,7 +26,7 @@ A table of tracked scenes or notes that have imported revision notes:
 |---|---|
 | Completion | Per-scene polish state, from `Editorialist.revision` / `Editorialist.revision_updated` frontmatter |
 | Scene | Scene name; with Radial Timeline installed, Status glyphs (**T**odo / **W**orking / **C**omplete) and Stage glyphs (**Z**ero / **A**uthor / **H**ouse / **P**ress) render from shared frontmatter |
-| Imports | Passes imported into the scene |
+| Imports | Passes with feedback for the scene |
 | Passes finished | Review passes finished in this scene |
 | Open / Done | Suggestion counts |
 
