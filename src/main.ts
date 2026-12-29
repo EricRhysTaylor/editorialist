@@ -2116,6 +2116,10 @@ export default class EditorialistPlugin extends Plugin {
 		return batchResponder([...(session?.suggestions ?? []), ...(session?.memos ?? [])], batchId);
 	}
 
+	private isExcludedPath(path: string): boolean {
+		return this.getActiveBookScopeInfo().target?.excludedFolders.some((folder) => isPathInFolderScope(path, folder)) ?? false;
+	}
+
 	// One batch's scenes as they are now, with who made the batch. Null when
 	// the batch is gone from the scenes. Notes `canOpen` refuses are skipped. A
 	// response needs them all: Word's changes are matched in order, so without a
@@ -2129,7 +2133,9 @@ export default class EditorialistPlugin extends Plugin {
 		for (const path of paths) {
 			const file = this.app.vault.getAbstractFileByPath(path);
 			if (!(file instanceof TFile) || !canOpen(path)) continue;
-			const text = this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
+			// The review files already say that this excluded note has nothing from the pass.
+			const isEmpty = this.isExcludedPath(path) && !this.isReviewServing(batchId, path);
+			const text = isEmpty ? "" : this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
 			const session = this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null));
 			reviewer ??= [...session.suggestions, ...session.memos].find((item) => item.source.batchId === batchId)?.contributor ?? null;
 			scenes.push({ notePath: path, sceneId: this.registry.getSceneIdForNotePath(path) ?? undefined, title: this.getNoteDisplayLabel(path), suggestions: session.suggestions, memos: session.memos });
@@ -2568,7 +2574,7 @@ export default class EditorialistPlugin extends Plugin {
 			if (this.getSweepRegistryEntry(batchId)?.status !== "completed") continue;
 			// A note in a folder left out of the manuscript is never opened to ask.
 			const canOpen = (path: string): boolean => (!notePaths || notePaths.includes(path))
-				&& !this.getActiveBookScopeInfo().target?.excludedFolders.some((folder) => isPathInFolderScope(path, folder));
+				&& !this.isExcludedPath(path);
 			const scenes = (await this.collectBatchScenes(batchId, canOpen))?.scenes ?? [];
 			if (!batchResponder(scenes.flatMap((scene) => [...scene.suggestions, ...scene.memos]), batchId)) continue;
 			return await openEditorialistChoiceModal(this.app, {
