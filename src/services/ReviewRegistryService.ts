@@ -121,6 +121,8 @@ export class ReviewRegistryService {
 	isArchivedReview?: (id: string) => boolean | undefined;
 	isReviewFolderMissing?: (id: string) => boolean;
 	liveSceneCount?: (id: string) => number | undefined;
+	/** Reads the review files again. What is known of them can be half a second old. */
+	readReviewFiles?: () => Promise<void>;
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
 	private reread: Promise<void> | null = null;
@@ -205,6 +207,7 @@ export class ReviewRegistryService {
 				return file instanceof TFile ? file : null;
 			},
 			isCutFile: (file) => isCutNote(this.app, file, this.settings.cutFolderOverride),
+			getUntrackedReviewNotes: () => this.getUntrackedReviewNotes(),
 			preserveMissingRecord: (notePath) => this.disconnectedManuscriptFolders.some((folder) => notePath.startsWith(`${folder}/`)),
 		});
 	}
@@ -734,6 +737,13 @@ export class ReviewRegistryService {
 			if (record?.sessionId === batchId) return record.status;
 		}
 		return this.sweepRegistry[batchId]?.studioAcceptedIds?.includes(studioId) ? "accepted" : undefined;
+	}
+
+	/** The edits of a review the author decided, and the scenes they are in, deleted ones included. */
+	getDecidedCounts(batchId: string): { edits: number; scenes: number } {
+		const decided = Object.values(this.reviewDecisionIndex).filter((record) => record.sessionId === batchId && record.status !== "deferred");
+		// Every key starts with the scene's id or, without one, its path.
+		return { edits: decided.length, scenes: new Set(decided.map((record) => record.key.split("::")[0])).size };
 	}
 
 	getBatchDecisionStats(batchId: string): BatchDecisionStats {
@@ -1445,8 +1455,8 @@ export class ReviewRegistryService {
 			delete this.sweepRegistry[batchId];
 			return;
 		}
+		// Undefined for a review whose files are gone. When they come back, a scan reads what it is.
 		const archived = this.isSeparateReviewPass(batchId) ? this.isArchivedReview?.(batchId) : false;
-		if (archived === undefined) return;
 		const { contentHash, importedAt, importedNotePaths, sceneOrder, activeBookLabel,
 			activeBookSourceFolder, wordMemoLinks, wordSource, totalSuggestions } = entry;
 		this.sweepRegistry[batchId] = {
@@ -1470,6 +1480,7 @@ export class ReviewRegistryService {
 	async resetBatchHistory(batchId: string): Promise<{ removedDecisions: number; removedSignals: number; removedSweep: boolean }> {
 		const prior = this.sweepRegistry[batchId];
 		const live = await this.hasLiveWordPass(prior);
+		await this.readReviewFiles?.();
 		if (prior !== this.sweepRegistry[batchId]) throw new Error("Review changed. Try resetting this pass again.");
 		if (this.isUnavailablePass(batchId)) throw new Error("Review unavailable. Check sync before resetting its history.");
 		let removedDecisions = 0;
@@ -1510,6 +1521,14 @@ export class ReviewRegistryService {
 		return this.unavailableReviewIds().filter((id) => this.isReviewFolderMissing?.(id));
 	}
 
+	private getUntrackedReviewNotes(): string[] {
+		const records = Object.values(this.sceneReviewIndex);
+		return Object.values(this.sweepRegistry).filter(({ batchId }) => this.isSeparateReviewPass(batchId)).flatMap(({ batchId, sceneOrder }) => {
+			const tracked = new Set(records.filter((record) => record.batchIds.includes(batchId)).map((record) => record.notePath));
+			return tracked.size === 0 ? [] : sceneOrder.filter((path) => !tracked.has(path));
+		});
+	}
+
 	private unavailableReviewIds(): string[] {
 		const ids = new Set(Object.keys(this.sweepRegistry));
 		for (const record of Object.values(this.sceneReviewIndex)) for (const id of record.batchIds) ids.add(id);
@@ -1526,10 +1545,11 @@ export class ReviewRegistryService {
 		for (const [id, entry] of previous) {
 			if (await this.hasLiveWordPass(entry)) live.add(id);
 		}
+		await this.readReviewFiles?.();
 		if (previous.length !== Object.keys(this.sweepRegistry).length || previous.some(([id, entry]) => this.sweepRegistry[id] !== entry)) {
 			throw new Error("Reviews changed. Try resetting history again.");
 		}
-		// Check after the asynchronous Word lookups, before mutating any index.
+		// Check after everything asynchronous, before mutating any index.
 		if (this.unavailableReviewIds().some(id => !missing.includes(id) || !this.isReviewFolderMissing?.(id))) throw new Error("Some reviews are unavailable. Check sync before resetting history.");
 		// A review that arrived while the question was open keeps its entry, like any other.
 		const gone = new Set(missing.filter(id => this.isReviewFolderMissing?.(id)));

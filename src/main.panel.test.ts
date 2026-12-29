@@ -248,3 +248,27 @@ it.each([
 	(plugin as unknown as { handleNotePropertiesChanged(path: string): void }).handleNotePropertiesChanged("1.md");
 	expect(schedule).toHaveBeenCalledTimes(scans);
 });
+
+it.each([
+	["every scene is there", ["1.md", "2.md", "3.md"], "completed", "5 edits reviewed across 3 scenes"],
+	["one was deleted", ["1.md", "3.md"], "completed", "1 edit reviewed across 1 scene"],
+	["one came back undecided", ["1.md", "2.md", "3.md"], "in_progress", "1 edit reviewed"],
+])("counts on the finish card only what was reviewed: %s", (_name, existing, status, label) => {
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+	const batchId = "external-batch-abc-01234567", notePaths = ["1.md", "2.md", "3.md"];
+	Object.assign(plugin, {
+		workflow: new ReviewWorkflowService({} as never, {} as never, { noteExists: (path: string) => existing.includes(path) } as never),
+		getResolvedCompletedSweepState: () => ({ batchId, completedAt: 2, currentNoteIndex: 0, notePaths, startedAt: 1, hasSweepStart: true, totalSuggestions: 5 }),
+		store: { getAcknowledgedCompletedSweepBatchId: () => null }, getReviewStateOverview: () => null, getBatchResponder: () => null,
+		getSweepRegistryEntry: () => ({ batchId, separateReview: true, status, totalSuggestions: 5, importedNotePaths: notePaths }), getBatchDecisionStats: () => ({}),
+		registry: { usesSceneTerminology: () => true, getDecidedCounts: () => ({ edits: 1, scenes: 1 }) },
+	});
+	expect(plugin.getCompletedSweepPanelState()?.editsReviewedLabel).toBe(label);
+});
+
+it("reads the review files again before it says which are missing", async () => {
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+	let missing: string[] = [];
+	Object.assign(plugin, { reviewFilesRead: Promise.resolve(), registry: { readReviewFiles: async () => { missing = ["a"]; }, getMissingReviewIds: () => missing } });
+	expect(await plugin.getMissingReviewIds()).toEqual(["a"]);
+});

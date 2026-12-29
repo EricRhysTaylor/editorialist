@@ -595,6 +595,7 @@ export default class EditorialistPlugin extends Plugin {
 			this.registry.hasReviewFiles = id => packages.hasReviewFiles(id);
 			this.registry.isReviewFolderMissing = id => packages.isFolderMissing(id);
 			this.registry.liveSceneCount = id => packages.liveSceneCount(id);
+			this.registry.readReviewFiles = () => packages.load();
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			let disputes: string[][] = [];
@@ -2826,6 +2827,7 @@ export default class EditorialistPlugin extends Plugin {
 
 	async getMissingReviewIds(): Promise<string[]> {
 		await this.reviewFilesRead;
+		await this.registry.readReviewFiles?.();
 		return this.registry.getMissingReviewIds();
 	}
 
@@ -2993,7 +2995,7 @@ export default class EditorialistPlugin extends Plugin {
 			return null;
 		}
 
-		const { entry, unitLabel, isCleaned, batchFinished, pending, otherPendingNotePaths, title } =
+		const { entry, isCleaned, batchFinished, pending, otherPendingNotePaths, title } =
 			this.resolveCompletedSweepOutcome(completedSweep);
 		const unfinishedScenes = batchFinished || !entry
 			? 0
@@ -3012,6 +3014,14 @@ export default class EditorialistPlugin extends Plugin {
 			})
 			: [{ action: "start", label: "Review changes" }];
 
+		// A pass can finish without its deleted and cut scenes. Then its totals
+		// are more than the author reviewed.
+		const hasLostScenes = completedSweep.hasSweepStart && isExternalReviewPass(entry?.batchId, entry)
+			&& (!batchFinished || completedSweep.notePaths.some((path) => !this.workflow.exists(path)));
+		const { edits, scenes } = hasLostScenes ? this.registry.getDecidedCounts(completedSweep.batchId)
+			: { edits: completedSweep.totalSuggestions, scenes: completedSweep.notePaths.length };
+		const editsReviewed = `${edits} edit${edits === 1 ? "" : "s"} reviewed`;
+
 		if (!batchFinished) {
 			return {
 				batchId: completedSweep.batchId,
@@ -3019,7 +3029,7 @@ export default class EditorialistPlugin extends Plugin {
 				closeLabel: "Close review",
 				title,
 				otherPendingNotePaths,
-				editsReviewedLabel: `${completedSweep.totalSuggestions} edit${completedSweep.totalSuggestions === 1 ? "" : "s"} reviewed`,
+				editsReviewedLabel: editsReviewed,
 				description: unfinishedScenes > 0
 					? `${unfinishedScenes} more ${unfinishedScenes === 1 ? "scene" : "scenes"} in this pass still ${unfinishedScenes === 1 ? "has" : "have"} suggestions to review.`
 					: "Other scenes in this pass still have suggestions to review.",
@@ -3033,7 +3043,7 @@ export default class EditorialistPlugin extends Plugin {
 			closeLabel: "Close review",
 			title,
 			otherPendingNotePaths,
-			editsReviewedLabel: `${completedSweep.totalSuggestions} edit${completedSweep.totalSuggestions === 1 ? "" : "s"} reviewed across ${completedSweep.notePaths.length} ${unitLabel}`,
+			editsReviewedLabel: `${editsReviewed} across ${scenes} ${this.getSweepUnitLabel(scenes, completedSweep.notePaths[0])}`,
 			description: isCleaned
 				? "Review blocks have been removed from your notes. Import a new revision pass when you're ready."
 				: "You've finished this revision pass.",
@@ -3066,7 +3076,7 @@ export default class EditorialistPlugin extends Plugin {
 			: otherPendingNotePaths.length > 0
 				? "Pass complete"
 				: "All revisions complete";
-		return { entry, unitLabel, isCleaned, batchFinished, pending, otherPendingNotePaths, title };
+		return { entry, isCleaned, batchFinished, pending, otherPendingNotePaths, title };
 	}
 
 	getReviewStateOverview(): ReviewStateOverview | null {

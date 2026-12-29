@@ -1523,12 +1523,14 @@ describe("reviews kept beside the scenes", () => {
 		service.isArchivedReview = () => false;
 		await service.syncSceneInventory();
 		const wordSource = { path: "Letters/Pass.docx", editor: "Dana" }, wordMemoLinks = [{ path: "A.md", ids: ["7"], fingerprints: ["f"] }];
-		await service.updateSweepRegistry(id, { wordSource, wordMemoLinks });
+		await service.updateSweepRegistry(id, { wordSource, wordMemoLinks, status: "completed", acceptedCount: 2, responseSavedAt: 22, contributorId: "person" });
 		service.isArchivedReview = () => undefined;
 		service.isReviewFolderMissing = () => true;
 		await service.resetAllRevisionHistory([id]);
 		const saved = service.buildPluginData([]);
-		expect(saved.sweepRegistry[id]).toMatchObject({ wordSource, wordMemoLinks });
+		expect(saved.sweepRegistry[id]).toMatchObject({ batchId: id, separateReview: true, sceneOrder: ["A.md"], wordSource, wordMemoLinks, status: "in_progress" });
+		// The response and the counts are history, and go like a readable review's.
+		for (const field of ["acceptedCount", "responseSavedAt", "contributorId"] as const) expect(saved.sweepRegistry[id]?.[field]).toBeUndefined();
 		expect(saved.reviewDecisionIndex).toEqual({});
 	});
 
