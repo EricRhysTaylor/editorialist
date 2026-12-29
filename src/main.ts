@@ -91,7 +91,7 @@ import {
 	type ReviewImportNoteGroup,
 	type ReviewSweepRegistryEntry,
 } from "./models/ReviewImport";
-import type { ReviewContributor, ReviewSession, ReviewSuggestion, ReviewTargetRef } from "./models/ReviewSuggestion";
+import type { ReviewContributor, ReviewSession, ReviewSourceRef, ReviewSuggestion, ReviewTargetRef } from "./models/ReviewSuggestion";
 import type {
 	ContributorProfile,
 	EditorialistEffortSettings,
@@ -2326,7 +2326,7 @@ export default class EditorialistPlugin extends Plugin {
 		if (!session || !memo || !memo.question) {
 			return;
 		}
-		const isServing = () => this.isReviewServing(memo.source.batchId, session.notePath);
+		const isServing = () => this.isReviewServing(memo.source, session.notePath);
 		if (!isServing() || (status === "resolved" && !(await this.stripAuthorQueryMarker(session.notePath, memo.question, isServing)))) {
 			new Notice("This question can't be resolved or dismissed now, because the scene's feedback is hidden.");
 			return;
@@ -3251,12 +3251,15 @@ export default class EditorialistPlugin extends Plugin {
 		const suggestion = this.hasReviewSessionContext() ? this.getSuggestionById(id) : null;
 		if (!suggestion || suggestion.status === "accepted" || suggestion.status === "rejected" || suggestion.status === "rewritten") return null;
 		const path = this.store.getSession()?.notePath;
-		return path && !this.isReviewServing(suggestion.source.batchId, path) ? null : suggestion;
+		return path && !this.isReviewServing(suggestion.source, path) ? null : suggestion;
 	}
 
-	/** Whether feedback read from this review earlier still belongs to the note. Feedback kept in the note always does. */
-	private isReviewServing(batchId: string | undefined, path: string): boolean {
-		return !batchId || !this.registry.isSeparateReviewPass(batchId)
+	/**
+	 * Whether a suggestion or question read earlier still belongs to the note. One written in the note
+	 * itself always does, also when its pass has a review file as well. Only those have an offset.
+	 */
+	private isReviewServing({ batchId, startOffset }: ReviewSourceRef, path: string): boolean {
+		return startOffset !== undefined || !batchId || !this.registry.isSeparateReviewPass(batchId)
 			|| (this.importEngine.externalReviews?.hasBlockFor(batchId, path, this.registry.getSceneIdForNotePath(path)) ?? false);
 	}
 
@@ -4328,8 +4331,10 @@ export default class EditorialistPlugin extends Plugin {
 		const reviews = this.importEngine.externalReviews;
 		if (!reviews?.isReviewedPlace(path)) return;
 		const isServed = reviews.blocksFor(path, this.registry.getSceneIdForNotePath(path)).length > 0;
-		const isTracked = this.getSceneReviewRecordByPath(path)?.batchIds.some((id) => this.registry.isSeparateReviewPass(id)) ?? false;
-		const isStale = isTracked ? !isServed : isServed && this.isManuscriptTargetPath(path);
+		const record = this.getSceneReviewRecordByPath(path);
+		const tracked = record?.batchIds.filter((id) => this.registry.isSeparateReviewPass(id)) ?? [];
+		// Feedback written in the note itself stays tracked without being served.
+		const isStale = tracked.length > 0 ? !isServed && tracked.some((id) => !record?.alsoInNote?.includes(id)) : isServed && this.isManuscriptTargetPath(path);
 		if (!this.reportHiddenFeedback() && !isStale) return;
 		this.resyncSessionForActiveNote();
 		this.inventoryRescanDebouncer.schedule();

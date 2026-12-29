@@ -10,6 +10,7 @@
 import { describe, it, expect } from "vitest";
 import type { TFile } from "obsidian";
 import { createReviewBlock } from "../../core/ReviewBlockFormat";
+import { normalizeSceneReviewIndex } from "./ReviewRegistryNormalization";
 import { SceneInventoryBuilder, type SceneInventoryBuilderDeps } from "./SceneInventoryBuilder";
 import type { ReviewSession, ReviewSuggestion } from "../../models/ReviewSuggestion";
 import type { SceneReviewRecord } from "../../models/ContributorProfile";
@@ -251,6 +252,26 @@ describe("SceneInventoryBuilder — separate reviews that are not loaded", () =>
 		expect((await scan(record(["b1", "separate"]), "", false).buildFullInventory()).nextIndex["s.md"])
 			.toMatchObject({ batchIds: ["separate"], batchCount: 1, pendingCount: 1, acceptedCount: 1 });
 	});
+});
+
+it.each([true, false])("keeps a cut scene's feedback from a pass with a review file only when its note holds it too: %s", async (isInNote) => {
+	let isCut = false, index: Record<string, SceneReviewRecord> = {}, reads = 0;
+	const text = reviewNote("b1");
+	const builder = new SceneInventoryBuilder(makeDeps({
+		getMarkdownFiles: () => isCut ? [] : [file("s.md")],
+		resolveNoteText: async () => { reads += 1; return isInNote ? text : ""; },
+		externalBlocks: () => isCut ? [] : [text],
+		buildEngineSession: (path) => session(path, [suggestion("pending")]),
+		getSceneReviewIndex: () => index,
+		isSeparatePass: () => true, isLeftOut: () => isCut, isCutScene: () => isCut,
+	}));
+	index = normalizeSceneReviewIndex((await builder.buildFullInventory()).nextIndex);
+	isCut = true;
+	reads = 0;
+	const { nextIndex, batchPresence } = await builder.buildFullInventory();
+	expect(nextIndex["s.md"]).toMatchObject(isInNote ? { status: "in_progress", batchIds: ["b1"], pendingCount: 1 } : { status: "cleaned", batchIds: [] });
+	expect([...batchPresence.keys()]).toEqual(isInNote ? ["b1"] : []);
+	expect(reads).toBe(0);
 });
 
 describe("SceneInventoryBuilder.buildFullInventory — ghost records", () => {

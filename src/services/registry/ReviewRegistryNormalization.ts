@@ -142,6 +142,7 @@ export function normalizeSceneReviewIndex(
 					batchIds: [...(record?.batchIds ?? [])],
 					batchCount: record?.batchCount ?? (record?.batchIds?.length ?? 0),
 					batchTallies: record?.batchTallies?.version === 1 ? structuredClone(record.batchTallies) : undefined,
+					...(Array.isArray(record?.alsoInNote) ? { alsoInNote: [...record.alsoInNote] } : {}),
 					pendingCount: record?.pendingCount ?? 0,
 					unresolvedCount: record?.unresolvedCount ?? 0,
 					deferredCount: record?.deferredCount ?? 0,

@@ -112,6 +112,8 @@ export interface SceneReviewRecord {
 	batchCount: number;
 	// Derived from each suggestion's import stamp; absent on older inventories.
 	batchTallies?: { version: 1; byBatch: Record<string, ReviewStatusTally> };
+	// Passes with review files whose feedback is written in the note as well.
+	alsoInNote?: string[];
 	pendingCount: number;
 	unresolvedCount: number;
 	deferredCount: number;

@@ -63,7 +63,9 @@ export class SceneInventoryBuilder {
 		notePath: string,
 		suggestions: readonly ReviewSuggestion[],
 		batchIds: string[],
+		noteText: string,
 	): SceneReviewRecord {
+		const alsoInNote = batchIds.filter((id) => this.deps.isSeparatePass?.(id) && findSceneReviewBlocks(noteText, []).some((block) => block.batchId === id));
 		let lastDecisionAt = 0;
 		for (const suggestion of suggestions) {
 			const record = this.deps.getPersistedDecisionRecord(notePath, suggestion);
@@ -84,6 +86,7 @@ export class SceneInventoryBuilder {
 			batchIds,
 			batchCount: batchIds.length,
 			batchTallies: { version: 1, byBatch },
+			...(alsoInNote.length > 0 ? { alsoInNote } : {}),
 			pendingCount: tally.pending,
 			unresolvedCount: tally.unresolved,
 			deferredCount: tally.deferred,
@@ -140,12 +143,17 @@ export class SceneInventoryBuilder {
 		};
 	}
 
+	/** Whether all this record knows of the pass is in its review file. A cut scene has none of that. */
+	private isOnlyInReviewFile(record: SceneReviewRecord, id: string): boolean {
+		return Boolean(this.deps.isSeparatePass?.(id)) && !record.alsoInNote?.includes(id);
+	}
+
 	// The record of a cut scene keeps only the passes written in its note. Null
 	// when the note is not cut, or when old counts can't be told apart by pass.
 	private withoutSeparatePasses(record: SceneReviewRecord): SceneReviewRecord | null {
 		const file = this.deps.getFile(record.notePath);
 		if (!file || !this.deps.isCutScene?.(file)) return null;
-		const batchIds = record.batchIds.filter((id) => !this.deps.isSeparatePass?.(id) || this.deps.isUnavailablePass?.(id));
+		const batchIds = record.batchIds.filter((id) => !this.isOnlyInReviewFile(record, id) || this.deps.isUnavailablePass?.(id));
 		const byBatch: Record<string, ReviewStatusTally> = {};
 		const total: ReviewStatusTally = { totalSuggestions: 0, accepted: 0, rejected: 0, rewritten: 0, pending: 0, deferred: 0, unresolved: 0 };
 		for (const id of batchIds) {
@@ -194,7 +202,7 @@ export class SceneInventoryBuilder {
 			.filter((record) => record.batchCount > 0 && !scopedPaths.has(record.notePath))
 			.flatMap((record) => {
 				const file = this.deps.getFile(record.notePath);
-				return file && (readsOutside(file) || (this.deps.isCutScene?.(file) && record.batchIds.every((id) => this.deps.isSeparatePass?.(id)))) ? [file] : [];
+				return file && (readsOutside(file) || (this.deps.isCutScene?.(file) && record.batchIds.every((id) => this.isOnlyInReviewFile(record, id)))) ? [file] : [];
 			});
 
 		for (const file of [...scoped, ...outside]) {
@@ -219,7 +227,7 @@ export class SceneInventoryBuilder {
 			const session = this.deps.applyPersistedReviewState(
 				this.deps.buildEngineSession(file.path, noteText),
 			);
-			const record = this.composeRecord(file, file.path, session.suggestions, batchIds);
+			const record = this.composeRecord(file, file.path, session.suggestions, batchIds, noteText);
 			// The book hint describes the current target, so a note outside it keeps its own.
 			if (!scopedPaths.has(file.path)) record.bookLabel = this.deps.getSceneReviewIndex()[file.path]?.bookLabel;
 			nextIndex[file.path] = this.keepUnavailablePasses(record, file.path) ?? record;
@@ -297,6 +305,6 @@ export class SceneInventoryBuilder {
 		const batchIds = [
 			...new Set(importedBlocks.map((block) => block.batchId).filter((value): value is string => Boolean(value))),
 		];
-		return this.keepUnavailablePasses(this.composeRecord(file, session.notePath, session.suggestions, batchIds), file.path);
+		return this.keepUnavailablePasses(this.composeRecord(file, session.notePath, session.suggestions, batchIds, noteText), file.path);
 	}
 }

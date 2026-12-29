@@ -241,13 +241,13 @@ it("names the next scene that is left, never a deleted one, on the handoff card 
 
 it.each([
 	["loses its feedback", false, ["word-1"], true, 1], ["gets its feedback back", true, [], true, 1], ["still has it", true, ["word-1"], true, 0],
-	["never had it", false, [], true, 0], ["is outside the manuscript", true, [], false, 0],
-])("reads the scenes again only when a reviewed note's properties change what it shows: it %s", (_name, isServed, batchIds, isTarget, scans) => {
+	["never had it", false, [], true, 0], ["is outside the manuscript", true, [], false, 0], ["has it written in the note as well", false, ["word-1"], true, 0, ["word-1"]],
+])("reads the scenes again only when a reviewed note's properties change what it shows: it %s", (_name, isServed, batchIds, isTarget, scans, alsoInNote?: string[]) => {
 	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin, schedule = vi.fn();
 	Object.assign(plugin, {
 		importEngine: { externalReviews: { isReviewedPlace: () => true, blocksFor: () => isServed ? ["block"] : [] } },
 		registry: { getSceneIdForNotePath: () => "scn-1", isSeparateReviewPass: () => true }, isManuscriptTargetPath: () => isTarget,
-		getSceneReviewRecords: () => [{ notePath: "1.md", batchIds }], reportHiddenFeedback: () => false,
+		getSceneReviewRecords: () => [{ notePath: "1.md", batchIds, alsoInNote }], reportHiddenFeedback: () => false,
 		resyncSessionForActiveNote: vi.fn(), inventoryRescanDebouncer: { schedule },
 	});
 	(plugin as unknown as { handleNotePropertiesChanged(path: string): void }).handleNotePropertiesChanged("1.md");

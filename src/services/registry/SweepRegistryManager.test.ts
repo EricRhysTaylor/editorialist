@@ -352,6 +352,19 @@ it("does not finish a guided pass while a scene can't show its feedback or the f
 	expect(manager.isComplete(registry, batchId)).toBe(true);
 });
 
+it("finishes a guided pass of an archived review once the feedback written in its notes is decided", () => {
+	const batchId = "external-batch-abc-01234567";
+	let pendingCount = 1;
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, isArchivedReview: () => true, liveSceneCount: () => 2,
+		getSceneReviewIndex: () => ({ "s2.md": sceneRecord({ notePath: "s2.md", batchIds: [batchId], acceptedCount: 1, pendingCount }) }),
+	});
+	const registry = { [batchId]: entry({ batchId, sceneOrder: ["s2.md"] }) };
+	expect(manager.isComplete(registry, batchId)).toBe(false);
+	pendingCount = 0;
+	expect(manager.isComplete(registry, batchId)).toBe(true);
+});
+
 it("finishes a guided pass when the only scene left out has no note, and its review stays complete", () => {
 	const batchId = "external-batch-abc-01234567";
 	const left = sceneRecord({ notePath: "s2.md", batchIds: [batchId], acceptedCount: 1 });

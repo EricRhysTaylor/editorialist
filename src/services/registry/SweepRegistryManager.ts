@@ -123,7 +123,8 @@ export class SweepRegistryManager {
 		}
 
 		// A scene that can't show its feedback now has no record to check below.
-		if (this.deps.liveSceneCount && isExternalReviewPass(batchId, entry)) {
+		// An archived review shows none by choice: only feedback written in a note counts.
+		if (this.deps.liveSceneCount && isExternalReviewPass(batchId, entry) && !this.deps.isArchivedReview?.(batchId)) {
 			const live = this.deps.liveSceneCount(batchId);
 			const shown = Object.values(this.deps.getSceneReviewIndex()).filter((record) => record.batchIds.includes(batchId)).length;
 			if (live === undefined || shown < live) return false;
