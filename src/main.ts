@@ -2,7 +2,7 @@ import { ManuscriptReconnectModal } from "./ui/ManuscriptReconnectModal";
 import { ManuscriptReassociationService } from "./services/ManuscriptReassociationService";
 import { folderPlanKey } from "./core/ManuscriptReassociation";
 import { BackupOrchestrator } from "./orchestrators/BackupOrchestrator";
-import { ManuscriptReconnectionOrchestrator } from "./orchestrators/ManuscriptReconnectionOrchestrator";
+import { folderRenameNotice, ManuscriptReconnectionOrchestrator } from "./orchestrators/ManuscriptReconnectionOrchestrator";
 import { radialBookChoices, type RadialBookChoice } from "./core/RadialBookChoices";
 import { manuscriptScopeKey, createManuscriptTarget, normalizeManuscriptTarget, type ManuscriptTarget } from "./core/ManuscriptTarget";
 import { ManuscriptTargetModal } from "./ui/ManuscriptTargetModal";
@@ -920,7 +920,7 @@ export default class EditorialistPlugin extends Plugin {
 					if (file instanceof TFolder) {
 						const newPath = file.path;
 						this.manuscriptRenameQueue = this.manuscriptRenameQueue.then(() => this.reconnection.followFolderRename(oldPath, newPath)).catch((error: unknown) => {
-							new Notice(error instanceof Error ? `Manuscript folder moved. ${error.message} Open the manuscript target and choose Reconnect.` : "Manuscript folder moved. Reconnect its saved work from the manuscript target.", 12000);
+							new Notice(folderRenameNotice(error), 12000);
 							this.inventoryRescanDebouncer.schedule();
 						});
 					} else if (file instanceof TFile && file.extension === "md") {

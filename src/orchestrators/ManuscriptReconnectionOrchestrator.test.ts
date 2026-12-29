@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { ManuscriptReconnectionOrchestrator } from "./ManuscriptReconnectionOrchestrator";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { folderRenameNotice, ManuscriptReconnectionOrchestrator } from "./ManuscriptReconnectionOrchestrator";
 import type { ManuscriptReassociationService, ReassociationPreview } from "../services/ManuscriptReassociationService";
 
 function makeHost(followed = true) {
@@ -24,6 +24,8 @@ function makeHost(followed = true) {
 }
 
 describe("reconnecting a manuscript", () => {
+	afterEach(() => { vi.restoreAllMocks(); });
+
 	it("clears the old session and refreshes review, editorialism and planning views", async () => {
 		const { host } = makeHost();
 		await new ManuscriptReconnectionOrchestrator(host).refreshViews();
@@ -61,11 +63,22 @@ describe("reconnecting a manuscript", () => {
 
 	it("still moves saved work and refreshes the book before reporting a conflicted pass", async () => {
 		const { host, associations } = makeHost(true);
-		const conflict = new Error("Conflicting review copies");
-		host.moveReviews.mockRejectedValueOnce(conflict);
-		await expect(new ManuscriptReconnectionOrchestrator(host).followFolderRename("Old", "New")).rejects.toBe(conflict);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		host.moveReviews.mockRejectedValueOnce(new Error("Conflicting review copies"));
+		const failed = await new ManuscriptReconnectionOrchestrator(host).followFolderRename("Old", "New").catch((error: unknown) => error);
+		// Saved work already moved, so there is nothing to reconnect.
+		expect(folderRenameNotice(failed)).toBe("Some review files could not follow. Check sync and the Reviews folder.");
 		expect(associations.followRename).toHaveBeenCalledWith("Old", "New");
 		expect(host.refreshPlanViews).toHaveBeenCalledOnce();
+	});
+
+	it.each([false, true])("asks to reconnect when saved work could not move (review files failed too: %s)", async (both) => {
+		const { host, associations } = makeHost();
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		associations.followRename.mockRejectedValueOnce(new Error("The data could not be saved."));
+		if (both) host.moveReviews.mockRejectedValueOnce(new Error("Conflicting review copies"));
+		const failed = await new ManuscriptReconnectionOrchestrator(host).followFolderRename("Old", "New").catch((error: unknown) => error);
+		expect(folderRenameNotice(failed)).toBe("Manuscript folder moved. The data could not be saved. Open the manuscript target and choose Reconnect.");
 	});
 
 	it("answers folders and busy from the saved associations", () => {
