@@ -80,7 +80,7 @@ From there, Editorialist runs the workflow: it matches each suggestion to its pa
 - `Open editorialisms` — opens the Editorialisms panel for structural guidance documents.
 - `Open editor engagement` — orders mixed revision work and plans author estimates against daily capacity and a deadline.
 - `Open author planner` — vault-wide writing goals on one page, with your days drawn as squares. **Fill my days** plans your goals and what is due to your editor together, against one set of weekly hours.
-- `Open editorial project in workspace` — opens the planner in a full workspace tab. Use **Create engagement** to record agreed dates, the documents you send, tasks, shared milestones, and editorial activity history.
+- `Open editorial project in sidebar` — opens the active book's engagement in the sidebar. Use **Create engagement** to record agreed dates, the documents you send, tasks, shared milestones, and editorial activity history.
 - `Open pending edits` — opens the Pending edits panel for author notes and Inquiry follow-ups.
 - `Review pending edits in active book` — starts the pending-edits review flow across the active book.
 - `Clear feedback from scenes` — removes the review blocks of the current pass, or of all remaining passes in the book, from their scenes, keeping your manuscript edits and decisions. Unfinished feedback is marked ended early; the round itself carries on, and no archive is created.
