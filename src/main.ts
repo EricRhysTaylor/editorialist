@@ -575,7 +575,7 @@ export default class EditorialistPlugin extends Plugin {
 	async onload(): Promise<void> {
 		this.registerEvent(this.app.workspace.on("quit", tasks => tasks.add(() => this.closeReviewFiles())));
 		this.registerDomEvent(window, "pagehide", () => { void this.closeReviewFiles(); });
-		void removeAbandonedReviewAttachments(window).catch(() => undefined);
+		void removeAbandonedReviewAttachments(window).catch((error: unknown) => console.warn("Editorialist: old review attachments could not be removed", error));
 		// First, before any panel draws: hover help starts in a window when a
 		// label is written there, and only once this has been called.
 		startHoverHelp();
@@ -632,6 +632,8 @@ export default class EditorialistPlugin extends Plugin {
 				let busy = false, dirty = false;
 				let pending = Promise.resolve();
 				const schedule = (path: string) => {
+					// A move or archive can finish after the plugin was turned off.
+					if (this.reviewLifetime.signal.aborted) return;
 					if (!path.startsWith(EXTERNAL_REVIEWS_FOLDER + "/") && path !== EXTERNAL_REVIEWS_FOLDER) return;
 					dirty = true;
 					if (busy) return;
@@ -663,11 +665,11 @@ export default class EditorialistPlugin extends Plugin {
 						const folder = scope.sourceFolder, key = manuscriptScopeKey(scope);
 						const plan = await migration.preview(scope, this.registry.migrationEntries());
 						if (!plan.sceneCount) {
-							new Notice("No imported review batches to move in this book.");
+							new Notice("No imported reviews to move in this book.");
 							return;
 						}
 						const choice = await openEditorialistChoiceModal(this.app, {
-							title: "Move review batches out of scenes?",
+							title: "Move reviews out of scenes?",
 							description: `${folder} · ${passCount(plan.batchCount)} in ${sceneCount(plan.sceneCount)}. A full copy of each scene will stay in Editorialist/Review migration backups in this vault and may sync to other devices. Only verified review blocks move to Editorialist/Reviews. Update Editorialist on all devices first.`,
 							choices: [{value: "cancel", label: "Cancel"}, {value: "move", label: "Back up and move reviews"}],
 						});
@@ -739,7 +741,8 @@ export default class EditorialistPlugin extends Plugin {
 						}
 						await packages.setArchived(pass.batchId, !pass.archived);
 						await reload();
-					} catch {
+					} catch (error) {
+						console.error("Editorialist: could not archive or restore a separate review", error);
 						new Notice("Check the Reviews folder and sync before trying again.");
 					}
 				});

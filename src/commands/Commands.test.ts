@@ -24,7 +24,7 @@ describe("localized command registration preserves the command contract", () => 
 		};
 		registerCommands(host as unknown as EditorialistPlugin); // SAFE: registration only needs the delegates above.
 		expect(commands.map(command => [command.id, command.name])).toEqual([
-			["move-reviews-out-of-scenes", "Move review batches out of scenes"],
+			["move-reviews-out-of-scenes", "Move reviews out of scenes"],
 			["manage-separate-reviews", "Archive or restore a separate review"],
 			["open-today", "Open today"],
 			["open-author-planner", "Open author planner"],
