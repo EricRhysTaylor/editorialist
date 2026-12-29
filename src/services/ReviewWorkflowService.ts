@@ -4,6 +4,7 @@ import type { ReviewRegistryService } from "./ReviewRegistryService";
 
 interface ReviewWorkflowHost {
 	isReviewTargetPath?(path: string): boolean;
+	noteExists?(path: string): boolean;
 	clearReviewSelection: () => Promise<void>;
 	enterCompletedSweepAudit: () => Promise<void>;
 	notify: (message: string) => void;
@@ -50,9 +51,11 @@ export class ReviewWorkflowService {
 	}
 
 	async openExistingSweep(entry: ReviewSweepRegistryEntry): Promise<void> {
-		const notePaths = entry.sceneOrder.length > 0 ? entry.sceneOrder : entry.importedNotePaths;
+		// Deleted scenes stay in the pass's history. There is nothing to open in them.
+		const every = entry.sceneOrder.length > 0 ? entry.sceneOrder : entry.importedNotePaths;
+		const left = every.filter((path) => this.exists(path)), notePaths = left.length > 0 ? left : every;
 		if (!this.checkTarget(notePaths)) return;
-		const targetPath = entry.currentNotePath ?? notePaths[0];
+		const targetPath = entry.currentNotePath && (left.length === 0 || notePaths.includes(entry.currentNotePath)) ? entry.currentNotePath : notePaths[0];
 		if (!targetPath) {
 			return;
 		}
@@ -95,15 +98,16 @@ export class ReviewWorkflowService {
 			return;
 		}
 
-		if (!this.checkTarget(guidedSweep.notePaths)) return;
-		const nextNotePath = guidedSweep.notePaths[guidedSweep.currentNoteIndex + 1];
+		if (!this.checkTarget(guidedSweep.notePaths.filter((path) => this.exists(path)))) return;
+		const nextNoteIndex = guidedSweep.notePaths.findIndex((path, index) => index > guidedSweep.currentNoteIndex && this.exists(path));
+		const nextNotePath = guidedSweep.notePaths[nextNoteIndex];
 		if (!nextNotePath) {
 			await this.finishGuidedSweep();
 			return;
 		}
 
 		const currentNotePath = guidedSweep.notePaths[guidedSweep.currentNoteIndex];
-		if (currentNotePath) {
+		if (currentNotePath && this.exists(currentNotePath)) {
 			const revisionUpdate = await this.host.recordCompletedSceneRevision(currentNotePath, guidedSweep.batchId);
 			if (revisionUpdate) {
 				this.host.notify(`Revision count updated: ${revisionUpdate.from} → ${revisionUpdate.to}`);
@@ -116,7 +120,7 @@ export class ReviewWorkflowService {
 		});
 		this.store.setGuidedSweep({
 			...guidedSweep,
-			currentNoteIndex: guidedSweep.currentNoteIndex + 1,
+			currentNoteIndex: nextNoteIndex,
 		});
 		await this.openSweepNote(nextNotePath);
 	}
@@ -127,7 +131,7 @@ export class ReviewWorkflowService {
 			return;
 		}
 
-		if (!this.checkTarget(guidedSweep.notePaths)) return;
+		if (!this.checkTarget(guidedSweep.notePaths.filter((path) => this.exists(path)))) return;
 		// A sweep can only complete when no pending/deferred/unresolved items
 		// remain (centralized rule in SweepCompletion). If the user reaches the
 		// end of the guided navigation with work still open, stop the guided
@@ -146,7 +150,7 @@ export class ReviewWorkflowService {
 		}
 
 		const currentNotePath = guidedSweep.notePaths[guidedSweep.currentNoteIndex];
-		if (currentNotePath) {
+		if (currentNotePath && this.exists(currentNotePath)) {
 			const revisionUpdate = await this.host.recordCompletedSceneRevision(currentNotePath, guidedSweep.batchId);
 			if (revisionUpdate) {
 				this.host.notify(`Revision count updated: ${revisionUpdate.from} → ${revisionUpdate.to}`);
@@ -169,6 +173,10 @@ export class ReviewWorkflowService {
 		this.store.setGuidedSweep(null);
 		await this.host.enterCompletedSweepAudit();
 		this.host.notify("Pass complete.");
+	}
+
+	private exists(path: string): boolean {
+		return this.host.noteExists?.(path) ?? true;
 	}
 
 	private checkTarget(paths: readonly string[]): boolean {
