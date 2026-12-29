@@ -2578,7 +2578,8 @@ export default class EditorialistPlugin extends Plugin {
 		const readPlan = async () => {
 			await this.registry.rereadSceneInventory();
 			const items = read();
-			return { items, key: JSON.stringify(items.map(describe).sort()) };
+			// The question names the book, so another book is another question.
+			return { items, key: JSON.stringify([manuscriptScopeKey(this.getActiveBookScopeInfo()), ...items.map(describe).sort()]) };
 		};
 		let plan = await readPlan();
 		for (;;) {

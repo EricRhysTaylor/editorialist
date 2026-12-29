@@ -1322,11 +1322,12 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		});
 
 		const cleanupActions = cleanupRow.createDiv({ cls: "editorialist-settings__maintenance-actions" });
-		const inBook = activeBookLabel ? ` in ${activeBookLabel}` : "";
+		// Read when the question is asked: Radial Timeline can switch books while Settings is open.
+		const inBook = () => { const { label } = this.plugin.getActiveBookScopeInfo(); return label ? ` in ${label}` : ""; };
 		this.createActionButton(cleanupActions, "brush-cleaning", `Clean all ${vocabulary.pluralLabelLower}`, async () => {
 			const outcome = await this.plugin.cleanupAllSceneReviewNotes(() => this.confirmDestructiveAction({
 				title: `Clean all ${vocabulary.pluralLabelLower}`,
-				description: `This removes imported Editorialist review blocks from tracked ${vocabulary.pluralLabelLower}${inBook}. Accepted manuscript edits and saved review history stay in place.`,
+				description: `This removes imported Editorialist review blocks from tracked ${vocabulary.pluralLabelLower}${inBook()}. Accepted manuscript edits and saved review history stay in place.`,
 				confirmLabel: `Clean all ${vocabulary.pluralLabelLower}`,
 			}));
 			if (!outcome) return;
@@ -1340,7 +1341,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		this.createActionButton(cleanupActions, "archive-x", `Clean completed ${vocabulary.pluralLabelLower}`, async () => {
 			const outcome = await this.plugin.cleanupCompletedSceneReviewNotes(() => this.confirmDestructiveAction({
 				title: `Clean completed ${vocabulary.pluralLabelLower}`,
-				description: `This removes imported Editorialist review blocks only from completed ${vocabulary.pluralLabelLower}${inBook}. Accepted manuscript edits and saved review history stay in place.`,
+				description: `This removes imported Editorialist review blocks only from completed ${vocabulary.pluralLabelLower}${inBook()}. Accepted manuscript edits and saved review history stay in place.`,
 				confirmLabel: `Clean completed ${vocabulary.pluralLabelLower}`,
 			}));
 			if (!outcome) return;

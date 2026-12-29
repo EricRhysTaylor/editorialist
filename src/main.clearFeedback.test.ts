@@ -48,8 +48,9 @@ const FIRST_QUESTION: Partial<Record<Command, string>> = {
 
 // One command, run on a book of one-scene passes; `answers` maps each dialog's title to the button chosen.
 // `meanwhile` is what the next reading finds after the first question, given the passes and the notes' texts.
-type Meanwhile = (entries: Map<string, ReviewSweepRegistryEntry>, texts: Map<string, string>) => void;
+type Meanwhile = (entries: Map<string, ReviewSweepRegistryEntry>, texts: Map<string, string>, book: { active: string }) => void;
 async function run(command: Command, passes: { reviewer: string; separate?: boolean; status?: string; entry?: string; scene?: number; folder?: string }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile, activeFolder = "Book") {
+	const book = { active: activeFolder };
 	const texts = new Map<string, string>();
 	const entries = new Map<string, ReviewSweepRegistryEntry>();
 	passes.forEach(({ reviewer, separate, status = "completed", entry = EDIT, scene, folder = "Book" }, index) => {
@@ -60,7 +61,7 @@ async function run(command: Command, passes: { reviewer: string; separate?: bool
 	const files = new Map([...texts.keys()].map((path) => [path, Object.assign(new TFile(), { path })]));
 	const found: Array<() => void> = [];
 	const reread = async () => { found.splice(0).forEach((change) => change()); };
-	const asked = () => { if (meanwhile) { const change = meanwhile; meanwhile = undefined; found.push(() => change(entries, texts)); } };
+	const asked = () => { if (meanwhile) { const change = meanwhile; meanwhile = undefined; found.push(() => change(entries, texts, book)); } };
 	settingsQuestion.mockReset().mockImplementation(async () => { asked(); return true; });
 	const app = {
 		workspace: { getLeavesOfType: () => [] },
@@ -80,7 +81,7 @@ async function run(command: Command, passes: { reviewer: string; separate?: bool
 			updateSweepRegistry: async (id: string, updates: object) => { Object.assign(entries.get(id)!, updates); },
 		},
 		store: { getCompletedSweep: () => null, setAppliedReview: () => {} },
-		getActiveBookScopeInfo: () => ({ sourceFolder: "Book", label: "Book" }),
+		getActiveBookScopeInfo: () => ({ sourceFolder: book.active, label: book.active }),
 		getEndableRoundBatches: () => [...entries.values()], getSweepRegistryEntry: (id: string) => entries.get(id) ?? null,
 		getBatchDecisionStats: () => ({ accepted: 1, rejected: 0, rewritten: 0, deferred: 0 }),
 		getGuidedSweep: () => null, getCurrentBatchId: () => null, getNoteContextByPath: () => null, resolveOpenNoteText: () => null,
@@ -88,7 +89,7 @@ async function run(command: Command, passes: { reviewer: string; separate?: bool
 		resyncSessionForActiveNote: () => {}, refreshReviewPanel: () => {},
 		manuscriptPathSet: () => new Set(texts.keys()), syncSceneReviewIndex: async () => {},
 		getSweepUnitLabel: () => "scenes",
-		getSceneReviewRecords: (options?: { activeBookOnly?: boolean }) => [...texts.keys()].filter(path => !options?.activeBookOnly || path.startsWith(activeFolder + "/")).map((notePath) => {
+		getSceneReviewRecords: (options?: { activeBookOnly?: boolean }) => [...texts.keys()].filter(path => !options?.activeBookOnly || path.startsWith(book.active + "/")).map((notePath) => {
 			const held = [...entries.values()].filter((entry) => entry.importedNotePaths.includes(notePath));
 			return { notePath, batchIds: held.map((entry) => entry.batchId), batchCount: held.length, status: held.every((entry) => entry.status === "completed") ? "completed" : "in_progress" };
 		}),
@@ -243,6 +244,11 @@ describe("a scene that changes while the question is open", () => {
 		const { untouched } = await run(command, [{ reviewer: MODEL, folder: "Other" }]);
 		expect(settingsQuestion).not.toHaveBeenCalled();
 		expect(untouched).toBe(true);
+	});
+
+	it.each(["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("%s asks again when Radial Timeline switched books, even for the same scenes", async command => {
+		await run(command, [{ reviewer: MODEL, folder: "Library/Book" }], {}, (_entries, _texts, book) => { book.active = "Library/Book"; }, "Library");
+		expect(settingsQuestion).toHaveBeenCalledTimes(2);
 	});
 
 	it.each(["Clean on one scene", "Clean in Recent Reviews"] as const)("%s refuses a stale row from another book", async command => {

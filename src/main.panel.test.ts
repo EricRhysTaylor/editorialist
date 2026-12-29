@@ -94,6 +94,7 @@ describe("confirming a clean-up", () => {
 			manuscriptPathSet: () => new Set(["1.md", "2.md", "3.md", "4.md"]),
 			batchProcessor: { cleanupReviewBatch: clean, cleanupReviewBatchById: async (id: string) => (await clean(id)).removedCount },
 			refreshReviewPanel: vi.fn(),
+			getActiveBookScopeInfo: () => ({ sourceFolder: "", label: null }),
 		});
 		return { plugin, passes, found, confirm, cleaned: () => clean.mock.calls.map(([id]) => id) };
 	}
