@@ -1,4 +1,5 @@
 import { createManuscriptTarget, normalizeManuscriptTarget } from "../core/ManuscriptTarget";
+import { normalizeSceneLinks } from "../core/review/SceneLinks";
 import { normalizeEditLedger } from "../core/review/EditLedger";
 import { normalizeEditorialDeliveries } from "../core/EditorialDeliveries";
 import { normalizeRevisionPlans } from "../core/planning/RevisionPlan";
@@ -197,6 +198,7 @@ function normalizeIntoCurrent(raw: Record<string, unknown>): EditorialistPluginD
 				| Partial<Record<string, Partial<ReviewSweepRegistryEntry> & { status?: ReviewSweepRegistryEntry["status"] | "cleaned_up" | "imported" }>>
 				| undefined,
 		),
+		...(raw.sceneLinks === undefined ? {} : { sceneLinks: normalizeSceneLinks(raw.sceneLinks) }),
 		settings: normalizeEditorialistSettings(raw.settings),
 	};
 }

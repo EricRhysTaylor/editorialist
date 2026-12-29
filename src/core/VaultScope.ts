@@ -169,6 +169,11 @@ export function getSceneIdForFile(app: App, file: TFile): string | undefined {
 	return sceneIdsFor(app, file)[0]?.trim() || undefined;
 }
 
+/** Every id a note has, its own first. */
+export function getSceneIdsForFile(app: App, file: TFile): string[] {
+	return [...sceneIdsFor(app, file)];
+}
+
 export function hasSceneId(app: App, file: TFile, id: string): boolean {
 	return sceneIdsFor(app, file).some(value => value.trim().toLowerCase() === id.trim().toLowerCase());
 }

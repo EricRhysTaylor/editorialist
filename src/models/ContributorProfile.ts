@@ -1,3 +1,4 @@
+import type { SceneLinks } from "../core/review/SceneLinks";
 import type { ManuscriptTarget } from "../core/ManuscriptTarget";
 import type { AppliedChange } from "../core/AppliedChange";
 import type { EditLedgerStore } from "../core/review/EditLedger";
@@ -206,5 +207,7 @@ export interface EditorialistPluginData {
 	editorReplies?: Record<string, EditorReplyRecord>;
 	sceneReviewIndex: Record<string, SceneReviewRecord>;
 	sweepRegistry: Record<string, ReviewSweepRegistryEntry>;
+	// Absent until a reviewed note's id changes or the note is deleted.
+	sceneLinks?: SceneLinks;
 	settings: EditorialistSettings;
 }

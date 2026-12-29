@@ -595,6 +595,17 @@ export default class EditorialistPlugin extends Plugin {
 			this.importEngine.externalReviews = packages;
 			this.registry.hasReviewFiles = id => packages.hasReviewFiles(id);
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
+			this.registry.liveSceneCount = id => packages.liveSceneCount(id);
+			packages.links = {
+				read: () => this.registry.getSceneLinks(),
+				save: (changes, idChange) => {
+					this.inventoryRescanDebouncer.schedule();
+					void this.registry.saveSceneLinks(changes, idChange)
+						.catch((error: unknown) => console.error("Editorialist: a scene's changed note could not be saved", error));
+				},
+			};
+			this.registerEvent(this.app.metadataCache.on("changed", (file, text) => packages.noteChanged(file, text)));
+			this.registerEvent(this.app.vault.on("delete", file => packages.noteDeleted(file.path, file)));
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			const startReviewFiles = async () => {
 				let timer: number | undefined;

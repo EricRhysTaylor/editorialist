@@ -22,6 +22,7 @@ import { createManuscriptTarget } from "../core/ManuscriptTarget";
 import { createEditorialProject } from "../core/planning/EditorialProject";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { TFile } from "obsidian";
+import { migratePluginData } from "./PluginDataMigration";
 import { ReviewRegistryService } from "./ReviewRegistryService";
 import { DebouncedSaver } from "../state/DebouncedSaver";
 import { ContributorDirectory } from "../state/ContributorDirectory";
@@ -1608,5 +1609,57 @@ describe("Studio decisions after direct application", () => {
 		next.load(service.buildPluginData([]));
 		expect(next.getStudioDecision("n.md", batchId, "keep")).toBe("accepted");
 		expect(next.getStudioDecision("n.md", batchId, "undo")).toBeUndefined();
+	});
+});
+
+describe("decisions in a scene whose id changes", () => {
+	const at = (id?: string, others: MockFile[] = []) => makeApp([{ path: "A.md", text: "Only prose.", frontmatter: id ? { id } : {} }, ...others]);
+	const items = ["external-one", "external-two"].map((batchId) => suggestion("r1", "pending", { source: { blockIndex: 0, entryIndex: 0, batchId } }));
+	const statuses = (service: ReviewRegistryService) => service.applyPersistedReviewState(session("A.md", items)).suggestions.map((item) => item.status);
+	const engine = makeEngine({ "A.md": items });
+	const reopen = (from: ReviewRegistryService, app: ReturnType<typeof makeApp>) => {
+		const { service } = makeService({ app, engine });
+		service.load(JSON.parse(JSON.stringify(from.buildPluginData([]))));
+		return service;
+	};
+
+	it.each([["changed", "scn-2"], ["removed", ""]])("keeps every review's decisions when the id is %s, and when it changes again", async (_name, to) => {
+		const first = makeService({ app: at("scn-1"), engine }).service;
+		await first.persistReviewDecision("A.md", items[0]!, "rejected");
+		await first.persistReviewDecision("A.md", items[1]!, "deferred");
+		await first.syncReviewerSignalsForSession(first.applyPersistedReviewState(session("A.md", items)));
+		const signals = Object.keys(first.buildPluginData([]).reviewerSignalIndex).length;
+		const second = reopen(first, at(to));
+		await second.saveSceneLinks({}, { path: "A.md", from: "scn-1", to });
+		expect(statuses(second)).toEqual(["rejected", "deferred"]);
+		expect(Object.keys(second.buildPluginData([]).reviewerSignalIndex)).toHaveLength(signals);
+		// A newer decision survives too, with no review file to look anything up in.
+		await second.persistReviewDecision("A.md", items[1]!, "rewritten");
+		const third = reopen(second, at("scn-3"));
+		if (to) await third.saveSceneLinks({}, { path: "A.md", from: to, to: "scn-3" });
+		expect(statuses(third)).toEqual(["rejected", "rewritten"]);
+	});
+
+	it("leaves the decisions of a copy that still has the old id", async () => {
+		const copy = { path: "Copy.md", text: "Only prose.", frontmatter: { id: "scn-1" } };
+		const first = makeService({ app: at("scn-1", [copy]), engine }).service;
+		await first.persistReviewDecision("A.md", items[0]!, "rejected");
+		const second = reopen(first, at("scn-2", [copy]));
+		await second.saveSceneLinks({}, { path: "A.md", from: "scn-1", to: "scn-2" });
+		expect(statuses(second)[0]).toBe("rejected");
+		expect(second.applyPersistedReviewState(session("Copy.md", items)).suggestions[0]?.status).toBe("rejected");
+	});
+
+	it("keeps scene links across a restart and drops damaged ones", async () => {
+		const { service } = makeService();
+		expect(service.buildPluginData([]).sceneLinks).toBeUndefined();
+		await service.saveSceneLinks({ "abc#0": { id: "scn-2", created: 5 }, "abc#1": { gone: { place: "A.md", text: "1-2-3" } } });
+		const data = JSON.parse(JSON.stringify(service.buildPluginData([])));
+		Object.assign(data.sceneLinks, { bad: 4, worse: { gone: "x" } });
+		const next = makeService().service;
+		next.load(migratePluginData(data));
+		expect(next.getSceneLinks()).toEqual({ "abc#0": { id: "scn-2", created: 5 }, "abc#1": { gone: { place: "A.md", text: "1-2-3" } } });
+		await next.saveSceneLinks({ "abc#0": null, "abc#1": null });
+		expect(next.buildPluginData([]).sceneLinks).toBeUndefined();
 	});
 });

@@ -319,3 +319,35 @@ it("retires a separate review only after an explicit archive event", () => {
 	archived = true;
 	expect(scan()).toMatchObject({ status: "cleaned", importedNotePaths: [], sceneOrder: ["s1.md"] });
 });
+
+it.each([
+	["every scene left is decided", 1, 0, "completed"],
+	["a scene left is undecided", 1, 1, "in_progress"],
+	["a scene that still exists can't show its feedback", 2, 0, "in_progress"],
+	["its files can't be counted", undefined, 0, "in_progress"],
+])("reads a separate review with a deleted scene as it should when %s", (_name, live, pendingCount, status) => {
+	const batchId = "external-batch-abc-01234567";
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, getSceneReviewIndex: () => ({}), isArchivedReview: () => false, liveSceneCount: () => live,
+	});
+	const left = sceneRecord({ notePath: "s2.md", batchIds: [batchId], acceptedCount: 1, pendingCount });
+	const next = manager.buildFromSceneInventory(
+		{ [batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"], importedNotePaths: ["s1.md", "s2.md"] }) },
+		new Map([[batchId, new Set(["s2.md"])]]), { "s2.md": left }, 999);
+	expect(next[batchId]).toMatchObject({ status, sceneOrder: ["s1.md", "s2.md"], importedNotePaths: ["s2.md"], totalSuggestions: 3 });
+});
+
+it("does not finish a guided pass while a scene can't show its feedback or the files can't be read", () => {
+	const batchId = "external-batch-abc-01234567";
+	let live: number | undefined = 2;
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, isArchivedReview: () => false, liveSceneCount: () => live,
+		getSceneReviewIndex: () => ({ "s2.md": sceneRecord({ notePath: "s2.md", batchIds: [batchId], acceptedCount: 1 }) }),
+	});
+	const registry = { [batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"] }) };
+	expect(manager.isComplete(registry, batchId)).toBe(false);
+	live = undefined;
+	expect(manager.isComplete(registry, batchId)).toBe(false);
+	live = 1;
+	expect(manager.isComplete(registry, batchId)).toBe(true);
+});
