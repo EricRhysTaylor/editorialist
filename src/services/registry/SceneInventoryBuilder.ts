@@ -34,6 +34,7 @@ export interface SceneInventoryBuilderDeps {
 	getBookHint(notePath: string): string | undefined;
 	getSceneReviewIndex(): Record<string, SceneReviewRecord>;
 	getFile(notePath: string): TFile | null;
+	isCutFile?(file: TFile): boolean;
 	preserveMissingRecord?(notePath: string): boolean;
 	now?: () => number;
 }
@@ -138,7 +139,9 @@ export class SceneInventoryBuilder {
 	// Full vault rebuild. Returns the computed index + batch presence + the
 	// single `now` the caller must thread into SweepRegistryManager so the
 	// retire-stale records and the sweep build agree on the same clock.
-	// `includeTracked` also reads tracked notes outside the current target.
+	// `includeTracked` also reads tracked notes outside the current target. A
+	// tracked scene that was cut is always read: a review kept beside the scenes
+	// has no feedback for it any more, and its old counts would stay forever.
 	async buildFullInventory(options?: { includeTracked?: boolean }): Promise<FullInventoryResult> {
 		const nextIndex: Record<string, SceneReviewRecord> = {};
 		const batchPresence = new Map<string, Set<string>>();
@@ -152,12 +155,10 @@ export class SceneInventoryBuilder {
 
 		const scoped = this.deps.getMarkdownFiles();
 		const scopedPaths = new Set(scoped.map((file) => file.path));
-		const outside = options?.includeTracked
-			? Object.values(this.deps.getSceneReviewIndex())
-				.filter((record) => record.batchCount > 0 && !scopedPaths.has(record.notePath))
-				.map((record) => this.deps.getFile(record.notePath))
-				.filter((file): file is TFile => file !== null)
-			: [];
+		const outside = Object.values(this.deps.getSceneReviewIndex())
+			.filter((record) => record.batchCount > 0 && !scopedPaths.has(record.notePath))
+			.map((record) => this.deps.getFile(record.notePath))
+			.filter((file): file is TFile => file !== null && (options?.includeTracked === true || this.deps.isCutFile?.(file) === true));
 
 		for (const file of [...scoped, ...outside]) {
 			scannedPaths.add(file.path);

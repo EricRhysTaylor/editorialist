@@ -78,6 +78,7 @@ import { buildReviewTemplate, type ReviewTemplateContext } from "./core/ReviewTe
 import {
 	getFrontmatterStringValues,
 	getSceneIdForFile,
+	isCutNote,
 	isSceneNoteForScope,
 	noteRouteName,
 	type ActiveBookScopeInfo,
@@ -356,7 +357,10 @@ export default class EditorialistPlugin extends Plugin {
 	});
 	private manuscriptRenameQueue: Promise<void> = Promise.resolve();
 	private readonly workflow = new ReviewWorkflowService(this.store, this.registry, {
-		noteExists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof TFile,
+		noteExists: (path) => {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			return file instanceof TFile && !isCutNote(this.app, file, this.getCutFolderOverride());
+		},
 		isReviewTargetPath: (path) => this.isManuscriptTargetPath(path),
 		clearReviewSelection: async () => {
 			this.store.selectSuggestion(null);
@@ -596,15 +600,11 @@ export default class EditorialistPlugin extends Plugin {
 			const packages = new ExternalReviewStore(this.app, () => this.getCutFolderOverride());
 			this.importEngine.externalReviews = packages;
 			this.registry.hasReviewFiles = id => packages.hasReviewFiles(id);
-			this.registry.liveSceneCount = (id, countMissing) => packages.liveSceneCount(id, countMissing);
+			this.registry.liveSceneCount = id => packages.liveSceneCount(id);
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			this.reportHiddenFeedback = hiddenFeedbackReporter(() => packages.loaded ? packages.hiddenScenes() : null, (notice) => new Notice(notice, 12000));
-			this.registerEvent(this.app.metadataCache.on("changed", (file) => {
-				if (!packages.isReviewedPlace(file.path) || !this.reportHiddenFeedback()) return;
-				this.resyncSessionForActiveNote();
-				this.inventoryRescanDebouncer.schedule();
-			}));
+			this.registerEvent(this.app.metadataCache.on("changed", (file) => this.handleNotePropertiesChanged(file.path)));
 			const startReviewFiles = async () => {
 				let timer: number | undefined;
 				const readFiles = async () => {
@@ -4239,7 +4239,21 @@ export default class EditorialistPlugin extends Plugin {
 	// Review tracking is keyed by note path. Move it with the file so a
 	// retitled scene keeps its counts and the panel never points at a path
 	// that no longer exists.
+	/** A scene can gain or lose its feedback by its ID or class. Looks at saved places only: this runs at every save. */
+	private handleNotePropertiesChanged(path: string): void {
+		const reviews = this.importEngine.externalReviews;
+		if (!reviews?.isReviewedPlace(path)) return;
+		const isServed = reviews.blocksFor(path, this.registry.getSceneIdForNotePath(path)).length > 0;
+		const isTracked = this.getSceneReviewRecordByPath(path)?.batchIds.some((id) => this.registry.isSeparateReviewPass(id)) ?? false;
+		const isStale = isTracked ? !isServed : isServed && this.isManuscriptTargetPath(path);
+		if (!this.reportHiddenFeedback() && !isStale) return;
+		this.resyncSessionForActiveNote();
+		this.inventoryRescanDebouncer.schedule();
+	}
+
 	private async handleNoteRenamed(oldPath: string, newPath: string): Promise<void> {
+		// A scene moved into or out of Cut loses or regains its feedback.
+		this.inventoryRescanDebouncer.schedule();
 		const changed = await this.registry.renameNotePath(oldPath, newPath);
 		this.store.renameNotePath(oldPath, newPath);
 		if (!changed) {

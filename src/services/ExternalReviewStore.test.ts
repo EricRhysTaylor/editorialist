@@ -9,10 +9,14 @@ import { ContributorDirectory } from "../state/ContributorDirectory";
 import { getEndableRoundBatches } from "../orchestrators/EndReviewRound";
 import { buildCompletedSweepNextSteps, isBatchFinished, isBatchReadyToClean } from "../core/review/SweepCompletion";
 import { TFile, TFolder, type App } from "obsidian";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createReviewBlock } from "../core/ReviewBlockFormat";
 import type { ExternalReviewInput } from "../core/review/ExternalReviewPackage";
 import { ExternalReviewStore } from "./ExternalReviewStore";
+import { ReviewRegistryService } from "./ReviewRegistryService";
+import { ReviewWorkflowService } from "./ReviewWorkflowService";
+import { ReviewStore } from "../state/ReviewStore";
+import { isCutNote, isPathInFolderScope } from "../core/VaultScope";
 
 const ROOT = "Editorialist/Reviews";
 const SCENE = "Book/One.md";
@@ -743,8 +747,7 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		await plain.store.create(withoutId());
 		plain.vault.remove(SCENE);
 		expect(plain.store.hiddenScenes()).toEqual([{ path: SCENE, sceneId: undefined, reason: "missing", notes: [] }]);
-		expect(plain.store.liveSceneCount("batch-a")).toBe(1);
-		expect(plain.store.liveSceneCount("batch-a", false)).toBe(0);
+		expect(plain.store.liveSceneCount("batch-a")).toBe(0);
 		plain.vault.scene(SCENE);
 		expect(plain.store.hiddenScenes()).toEqual([]);
 
@@ -753,8 +756,7 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		vault.ids.delete(SCENE);
 		vault.scene("Elsewhere/One.md", "scn-1");
 		expect(store.hiddenScenes()).toEqual([{ path: SCENE, sceneId: "scn-1", reason: "missing", notes: [] }]);
-		expect(store.liveSceneCount("batch-a")).toBe(2);
-		expect(store.liveSceneCount("batch-a", false)).toBe(1);
+		expect(store.liveSceneCount("batch-a")).toBe(1);
 	});
 
 	it("takes a reviewed scene renamed onto a deleted one's place for itself, not the deleted one", async () => {
@@ -806,4 +808,101 @@ it("does not hold a separate review open for decisions in a scene that is gone",
 	expect(isBatchFinished(pass, decided)).toBe(true);
 	expect(isBatchFinished({ ...pass, status: "in_progress" }, decided)).toBe(false);
 	expect(isBatchFinished({ ...pass, separateReview: false }, decided)).toBe(false);
+});
+
+describe("a guided pass over a separate review", () => {
+	const ID = "external-batch-abc-01234567", TWO = "Book/Two.md", CUT = "Book/Cut/One.md";
+	const edit = (text: string) => createReviewBlock(`BatchId: ${ID}\nImportedBy: Editorialist\nReviewer: Editor\n\n=== EDIT ===\nOriginal: ${text}\nRevised: Changed.`);
+
+	async function pass(sceneIds: [string?, string?] = ["scn-1", "scn-2"]) {
+		const vault = makeVault();
+		Object.assign(vault.app.vault, { cachedRead: (file: TFile) => vault.app.vault.read(file), configDir: ".obsidian" });
+		const put = (path: string, text: string, id = "") => {
+			vault.put(path, text);
+			(vault.app.vault.getAbstractFileByPath(path) as TFile).extension = "md";
+			vault.ids.set(path, id);
+		};
+		const remove = (path: string) => { vault.remove(path); vault.ids.delete(path); };
+		put(SCENE, "Alpha rain fell.", sceneIds[0]);
+		put(TWO, "Beta sun rose.", sceneIds[1]);
+		const store = await reload(vault.app);
+		await store.create({ batchId: ID, importedAt: 10, bookFolder: "Book", scenes: [
+			{ path: SCENE, ...(sceneIds[0] ? { sceneId: sceneIds[0] } : {}), block: edit("Alpha rain fell.") },
+			{ path: TWO, ...(sceneIds[1] ? { sceneId: sceneIds[1] } : {}), block: edit("Beta sun rose.") },
+		] });
+		const engine = new ReviewEngine(new SuggestionParser(new ContributorDirectory()), new MatchEngine());
+		engine.externalBlocks = (path) => store.blocksFor(path, vault.ids.get(path));
+		const registry = new ReviewRegistryService(vault.app, engine, new ContributorDirectory(), async () => {}, () => null);
+		registry.setBookFolderOverride("Book");
+		registry.hasReviewFiles = (id) => store.hasReviewFiles(id);
+		registry.liveSceneCount = (id) => store.liveSceneCount(id);
+		registry.isArchivedReview = (id) => store.status(id) === "ready" ? false : undefined;
+		await registry.syncSceneInventory();
+		const reviews = new ReviewStore(), opened: string[] = [], notify = vi.fn();
+		const isScene = (path: string) => {
+			const file = vault.app.vault.getAbstractFileByPath(path);
+			return file instanceof TFile && !isCutNote(vault.app, file, "");
+		};
+		const workflow = new ReviewWorkflowService(reviews, registry, {
+			noteExists: isScene, isReviewTargetPath: (path) => isScene(path) && isPathInFolderScope(path, "Book"), notify,
+			clearReviewSelection: async () => {}, enterCompletedSweepAudit: async () => {}, recordCompletedSceneRevision: async () => null,
+			openNoteForReview: async (path) => { opened.push(path); },
+		});
+		const rename = async (from: string, to: string) => {
+			const text = vault.texts.get(from)!, id = vault.ids.get(from);
+			remove(from);
+			put(to, text, id);
+			await store.recordRename(from, to);
+			await registry.renameNotePath(from, to);
+			reviews.renameNotePath(from, to);
+		};
+		const session = (path: string) => registry.applyPersistedReviewState(engine.buildSession(path, vault.texts.get(path)!, null));
+		const reject = async (path: string) => {
+			for (const suggestion of session(path).suggestions) await registry.persistReviewDecision(path, suggestion, "rejected", { sessionId: ID });
+			await registry.syncSceneInventory();
+		};
+		const status = async () => { await registry.syncSceneInventory(); return registry.getSweepRegistryEntry(ID)?.status; };
+		return { vault, store, registry, workflow, reviews, opened, notify, rename, remove, reject, status, session };
+	}
+
+	it.each(["moved to Cut", "given the class Cut"])("goes on, finishes and reopens after an undecided scene is %s", async (how) => {
+		const { vault, registry, workflow, reviews, opened, notify, rename, reject, status, session } = await pass();
+		await workflow.startGuidedSweep(ID, 10, [SCENE, TWO]);
+		const cut = async (isCut: boolean) => {
+			if (how === "moved to Cut") await rename(isCut ? SCENE : CUT, isCut ? CUT : SCENE);
+			else if (isCut) vault.classes.set(SCENE, "Cut"); else vault.classes.delete(SCENE);
+		};
+		await cut(true);
+		await workflow.advanceGuidedSweep();
+		expect(opened).toEqual([SCENE, TWO]);
+		await reject(TWO);
+		await workflow.finishGuidedSweep();
+		expect(notify.mock.calls).toEqual([["Pass complete."]]);
+		expect(await status()).toBe("completed");
+
+		reviews.setGuidedSweep(null);
+		await workflow.openExistingSweep(registry.getSweepRegistryEntry(ID)!);
+		expect(opened).toEqual([SCENE, TWO, TWO]);
+
+		await cut(false);
+		expect(await status()).toBe("in_progress");
+		expect(session(SCENE).suggestions).toMatchObject([{ status: "pending" }]);
+	});
+
+	it.each([["without an ID", undefined], ["with a copy outside the book", "scn-1"]])("stays complete after a deleted scene %s", async (_kind, id) => {
+		const { vault, store, workflow, notify, remove, reject, status } = await pass([id, "scn-2"]);
+		await workflow.startGuidedSweep(ID, 10, [SCENE, TWO]);
+		if (id) vault.scene("Backup/One.md", id);
+		remove(SCENE);
+		await workflow.advanceGuidedSweep();
+		await reject(TWO);
+		await workflow.finishGuidedSweep();
+		expect(notify).toHaveBeenCalledWith("Pass complete.");
+		expect(await status()).toBe("completed");
+		expect(store.hiddenScenes()).toMatchObject([{ path: SCENE, reason: "missing" }]);
+		// The note comes back undecided.
+		vault.put(SCENE, "Alpha rain fell.");
+		vault.ids.set(SCENE, id ?? "");
+		expect(await status()).toBe("in_progress");
+	});
 });

@@ -10,6 +10,7 @@ import { extractReviewBlocks, findImportedReviewBlocks, findSceneReviewBlocks } 
 import type { ReviewEngine } from "../core/ReviewEngine";
 import { getSuggestionSignatureParts } from "../core/OperationSupport";
 import {
+	isCutNote,
 	isSceneNoteForScope,
 	getBookHintForPath,
 	getSceneIdForFile,
@@ -118,7 +119,7 @@ function rawEntryOf({ operation, executionMode, contributor: { raw }, why, sourc
 export class ReviewRegistryService {
 	hasReviewFiles?: (id: string) => boolean;
 	isArchivedReview?: (id: string) => boolean | undefined;
-	liveSceneCount?: (id: string, countMissing?: boolean) => number | undefined;
+	liveSceneCount?: (id: string) => number | undefined;
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
 	private reread: Promise<void> | null = null;
@@ -176,7 +177,7 @@ export class ReviewRegistryService {
 		this.statsProjector = new ReviewerStatsProjector(this.reviewerDirectory);
 		this.sweepManager = new SweepRegistryManager({
 			isArchivedReview: id => this.isArchivedReview?.(id),
-			liveSceneCount: (id, countMissing) => this.liveSceneCount?.(id, countMissing),
+			liveSceneCount: id => this.liveSceneCount?.(id),
 			getSceneIdForNotePath: path => this.getSceneIdForNotePath(path),
 			getSceneReviewIndex: () => this.sceneReviewIndex,
 			getActiveBookScope: () => this.activeBookScope,
@@ -202,6 +203,7 @@ export class ReviewRegistryService {
 				const file = this.app.vault.getAbstractFileByPath(notePath);
 				return file instanceof TFile ? file : null;
 			},
+			isCutFile: (file) => isCutNote(this.app, file, this.settings.cutFolderOverride),
 			preserveMissingRecord: (notePath) => this.disconnectedManuscriptFolders.some((folder) => notePath.startsWith(`${folder}/`)),
 		});
 	}

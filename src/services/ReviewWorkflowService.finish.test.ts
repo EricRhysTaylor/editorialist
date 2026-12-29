@@ -29,6 +29,7 @@ function makeService(isComplete: boolean, isReviewTargetPath?: (path: string) =>
 	const registry = {
 		isSweepRegistryComplete: vi.fn().mockReturnValue(isComplete),
 		updateSweepRegistry,
+		syncSceneInventory: vi.fn().mockResolvedValue(undefined),
 		getSweepRegistryEntry: vi.fn().mockReturnValue({ totalSuggestions: 3 }),
 	} as unknown as ReviewRegistryService;
 
@@ -95,7 +96,7 @@ describe("a guided pass with a deleted scene", () => {
 		// SAFE: the workflow reaches these only through the members given here.
 		const service = new ReviewWorkflowService(
 			{ getGuidedSweep: () => sweep, setGuidedSweep: (next: unknown) => { sweep = next; }, setCompletedSweep } as unknown as ReviewStore,
-			{ isSweepRegistryComplete: () => true, updateSweepRegistry: async () => {}, getSweepRegistryEntry: () => ({ totalSuggestions: 3 }) } as unknown as ReviewRegistryService,
+			{ isSweepRegistryComplete: () => true, updateSweepRegistry: async () => {}, syncSceneInventory: async () => {}, getSweepRegistryEntry: () => ({ totalSuggestions: 3 }) } as unknown as ReviewRegistryService,
 			{ noteExists: exists, isReviewTargetPath: exists, notify, clearReviewSelection: async () => {}, enterCompletedSweepAudit: async () => {},
 				openNoteForReview: async (path: string) => { opened.push(path); }, recordCompletedSceneRevision },
 		);

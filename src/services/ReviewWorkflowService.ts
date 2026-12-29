@@ -4,6 +4,7 @@ import type { ReviewRegistryService } from "./ReviewRegistryService";
 
 interface ReviewWorkflowHost {
 	isReviewTargetPath?(path: string): boolean;
+	/** Whether the note is there and was not cut. */
 	noteExists?(path: string): boolean;
 	clearReviewSelection: () => Promise<void>;
 	enterCompletedSweepAudit: () => Promise<void>;
@@ -137,6 +138,8 @@ export class ReviewWorkflowService {
 		// end of the guided navigation with work still open, stop the guided
 		// run but leave the sweep in_progress so it can be resumed — do not
 		// fabricate a "completed" state or open the completed-sweep audit.
+		// A scene deleted or cut a moment ago is not in the inventory yet.
+		await this.registry.syncSceneInventory();
 		if (!this.registry.isSweepRegistryComplete(guidedSweep.batchId)) {
 			await this.registry.updateSweepRegistry(guidedSweep.batchId, {
 				status: "in_progress",
@@ -175,9 +178,9 @@ export class ReviewWorkflowService {
 		this.host.notify("Pass complete.");
 	}
 
-	/** The next scene of a pass that was not deleted, or -1. */
+	/** The next scene of a pass that is still in the manuscript, or -1. */
 	nextNoteIndex(notePaths: readonly string[], from: number): number {
-		return notePaths.findIndex((path, index) => index > from && this.exists(path));
+		return notePaths.findIndex((path, index) => index > from && this.exists(path) && (this.host.isReviewTargetPath?.(path) ?? true));
 	}
 
 	private exists(path: string): boolean {

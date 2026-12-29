@@ -22,7 +22,7 @@ import {
 	type ExternalReviewScene,
 } from "../core/review/ExternalReviewPackage";
 import { ensureVaultFolderPath } from "../core/VaultFolders";
-import { getSceneIdForFile, getSceneIdsForFile, hasSceneId, isCutArchivePath, isCutClassFile, isPathInFolderScope, isPathInManuscriptScope, type ActiveBookScopeInfo } from "../core/VaultScope";
+import { getSceneIdForFile, getSceneIdsForFile, hasSceneId, isCutArchivePath, isCutClassFile, isCutNote, isPathInFolderScope, isPathInManuscriptScope, type ActiveBookScopeInfo } from "../core/VaultScope";
 
 const REVIEW_FILE = "review.json";
 const EVENTS_FOLDER = "events";
@@ -223,16 +223,16 @@ export class ExternalReviewStore {
 	}
 
 	/**
-	 * Scenes of a review that were not deleted. Undefined when that can't be told now.
-	 * A scene with no note at its place may be deleted or moved: `countMissing` says whether it counts.
+	 * Scenes of a review that still have a note. Undefined when that can't be told now.
+	 * One with no note at its place can't be decided, so it doesn't keep the review open.
 	 */
-	liveSceneCount(batchId: string, countMissing = true): number | undefined {
+	liveSceneCount(batchId: string): number | undefined {
 		const record = this.records.get(batchId);
 		if (!record || record.paths.includes(null)) return undefined;
 		const notes = this.notesById();
 		return record.review.scenes.filter((_, index) => {
 			const standing = this.standingOf(record, index, notes);
-			return standing !== "deleted" && (countMissing || typeof standing === "string" || standing.reason !== "missing");
+			return standing !== "deleted" && (typeof standing === "string" || standing.reason !== "missing");
 		}).length;
 	}
 
@@ -642,7 +642,7 @@ export class ExternalReviewStore {
 	}
 
 	private isCutFile(file: TFile): boolean {
-		return isCutArchivePath(file.path, this.cutFolder()) || isCutClassFile(this.app, file);
+		return isCutNote(this.app, file, this.cutFolder());
 	}
 
 	private async append(batchId: string, type: ExternalReviewEventType, subject: string, value: string, at = Date.now(), resolveConflict = false): Promise<ExternalReviewEvent> {
