@@ -66,6 +66,7 @@ import { ReviewStateMachine } from "./core/review/ReviewStateMachine";
 import { runEditorUndo } from "./core/review/EditorUndo";
 import type { ReviewStateMachineHost } from "./core/review/ReviewStateMachineHost";
 import {
+	removableReviewBlockTexts,
 	removeImportedReviewBlocks,
 } from "./core/ReviewBlockFormat";
 import { writeOpenNote } from "./core/OpenNoteText";
@@ -147,6 +148,7 @@ import { createReviewToolbarElement, type ToolbarState } from "./ui/Toolbar";
 import { ToolbarKeyTracker } from "./ui/toolbar/ToolbarKeyTracker";
 import { ToolbarOverlayController } from "./orchestrators/ToolbarOverlayController";
 import { ReviewBatchProcessor,
+	describeStoppedCleanup,
 	describeUnremovedBlocksSuffix,
 	type CleanupOutcome,
 } from "./orchestrators/ReviewBatchProcessor";
@@ -293,6 +295,12 @@ import { EXTERNAL_REVIEWS_FOLDER } from "./core/review/ExternalReviewPackage";
 
 const passCount = (n: number) => n + (n === 1 ? " pass" : " passes");
 const sceneCount = (n: number) => n + (n === 1 ? " scene" : " scenes");
+
+/** What the author agreed to clear, carried to each write. */
+interface ConfirmedSceneCleanup {
+	scopeKey: string;
+	notes: readonly { path: string; blocks: readonly string[] }[];
+}
 
 export default class EditorialistPlugin extends Plugin {
 	moveReviewsOutOfScenes?: () => Promise<void>;
@@ -2594,15 +2602,16 @@ export default class EditorialistPlugin extends Plugin {
 	// again right after the last answer. If what would be cleaned has changed, it
 	// asks again. Null when the author chose to keep the feedback.
 	private async confirmUnchanged<T>(
-		read: () => readonly T[],
+		read: () => readonly T[] | Promise<readonly T[]>,
 		describe: (item: T) => string,
 		ask: (items: readonly T[]) => Promise<boolean>,
-	): Promise<readonly T[] | null> {
+	): Promise<{ items: readonly T[]; scopeKey: string } | null> {
 		const readPlan = async () => {
 			await this.registry.rereadSceneInventory();
-			const items = read();
+			const scopeKey = manuscriptScopeKey(this.getActiveBookScopeInfo());
+			const items = await read();
 			// The question names the book, so another book is another question.
-			return { items, key: JSON.stringify([manuscriptScopeKey(this.getActiveBookScopeInfo()), ...items.map(describe).sort()]) };
+			return { items, scopeKey, key: JSON.stringify([scopeKey, ...items.map(describe).sort()]) };
 		};
 		let plan = await readPlan();
 		for (;;) {
@@ -2614,7 +2623,7 @@ export default class EditorialistPlugin extends Plugin {
 				return null;
 			}
 			const current = await readPlan();
-			if (current.key === plan.key) return current.items;
+			if (current.key === plan.key) return current;
 			plan = current;
 		}
 	}
@@ -2625,7 +2634,7 @@ export default class EditorialistPlugin extends Plugin {
 		ask: (passes: readonly ReviewSweepRegistryEntry[]) => Promise<boolean>,
 		nothingReady: () => string = () => "No resolved passes are ready to clean.",
 	): Promise<string[]> {
-		const passes = await this.confirmUnchanged(
+		const passes = (await this.confirmUnchanged(
 			() => {
 				const ids = new Set(candidates());
 				return this.getSweepRegistryEntries().filter((entry) =>
@@ -2640,33 +2649,96 @@ export default class EditorialistPlugin extends Plugin {
 				}
 				return (await ask(ready)) && (await this.confirmClearingAnsweredPass(ready.map((entry) => entry.batchId)));
 			},
-		);
+		))?.items;
 		if (!passes || !this.cleanupInActiveBook(passes.flatMap(entry => entry.importedNotePaths))) return [];
 		return passes.map(entry => entry.batchId);
 	}
 
 	// The same for clean-ups that work scene by scene. A pass that finishes or
 	// reopens counts as a change, because the warning about an editor's pass depends on it.
+	// What was confirmed goes on to the write: the manuscript, the notes and their blocks.
 	private async confirmSceneCleanup(
 		candidates: () => readonly SceneReviewRecord[],
 		ask: (scenes: readonly SceneReviewRecord[]) => Promise<boolean>,
-	): Promise<string[] | null> {
-		const scenes = await this.confirmUnchanged(
-			candidates,
-			(record) => [
+	): Promise<ConfirmedSceneCleanup | null> {
+		const confirmed = await this.confirmUnchanged(
+			async () => {
+				const active = this.activeBookNotePaths();
+				return Promise.all(candidates().map(async (record) => ({ record, blocks: active.has(record.notePath) ? await this.readRemovableBlocks(record.notePath) : [] })));
+			},
+			({ record, blocks }) => [
 				record.notePath,
 				...record.batchIds.filter(id => !this.registry.isSeparateReviewPass(id)).map((id) => `${id} ${this.getSweepRegistryEntry(id)?.status === "completed"}`).sort(),
+				...blocks,
 			].join("\n"),
-			async (records) => (await ask(records)) && (await this.confirmClearingNotes(records.map((record) => record.notePath))),
+			async (scenes) => {
+				const records = scenes.map(({ record }) => record);
+				return (await ask(records)) && (await this.confirmClearingNotes(records.map((record) => record.notePath)));
+			},
 		);
-		const paths = scenes?.map(record => record.notePath);
-		return paths && this.cleanupInActiveBook(paths) ? paths : null;
+		if (!confirmed) return null;
+		const notes = confirmed.items.map(({ record, blocks }) => ({ path: record.notePath, blocks }));
+		return this.cleanupInActiveBook(notes.map(({ path }) => path)) ? { scopeKey: confirmed.scopeKey, notes } : null;
+	}
+
+	private async readRemovableBlocks(notePath: string): Promise<string[]> {
+		const file = this.app.vault.getAbstractFileByPath(notePath);
+		const text = this.getNoteContextByPath(notePath)?.view.editor.getValue() ?? (file instanceof TFile ? await this.app.vault.read(file) : "");
+		return removableReviewBlockTexts(text, id => this.registry.isSeparateReviewPass(id));
+	}
+
+	// Removes what the author confirmed and nothing else. Both checks are made
+	// at each write: another manuscript stops the clean-up, and a scene whose
+	// feedback is no longer what was confirmed is left alone. Says so itself;
+	// null when there is nothing true left for the caller to report.
+	private async clearConfirmedScenes({ scopeKey, notes }: ConfirmedSceneCleanup): Promise<CleanupOutcome | null> {
+		const isSeparate = (id: string) => this.registry.isSeparateReviewPass(id);
+		let removedCount = 0;
+		let skippedUnfencedCount = 0;
+		let isStopped = false;
+		const changed: string[] = [];
+		for (const { path, blocks } of notes) {
+			let removed: ReturnType<typeof removeImportedReviewBlocks> | null = null;
+			const clear = (text: string): string => {
+				removed = null;
+				isStopped = manuscriptScopeKey(this.getActiveBookScopeInfo()) !== scopeKey;
+				if (isStopped) return text;
+				if (JSON.stringify(removableReviewBlockTexts(text, isSeparate)) !== JSON.stringify(blocks)) return text;
+				removed = removeImportedReviewBlocks(text, undefined, isSeparate);
+				return removed.text;
+			};
+			const context = this.getNoteContextByPath(path);
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (context) {
+				const text = context.view.editor.getValue(), cleared = clear(text);
+				if (cleared !== text) writeOpenNote(context.view.editor, cleared);
+			} else if (file instanceof TFile) {
+				await this.app.vault.process(file, clear);
+			}
+			if (isStopped) break;
+			// SAFE: `clear` sets it, which the compiler can't follow into the callback.
+			const result = removed as ReturnType<typeof removeImportedReviewBlocks> | null;
+			if (result) {
+				removedCount += result.removedCount;
+				skippedUnfencedCount += result.skippedUnfencedCount;
+			} else changed.push(path);
+		}
+
+		await this.syncSceneReviewIndex();
+		this.resyncSessionForActiveNote();
+		for (const path of changed) new Notice(`Scene changed during cleanup: ${path}`);
+		if (isStopped) new Notice(describeStoppedCleanup(removedCount));
+		return isStopped || (changed.length > 0 && removedCount === 0) ? null : { removedCount, skippedUnfencedCount };
+	}
+
+	private activeBookNotePaths(): Set<string> {
+		return new Set(this.getSceneReviewRecords({ activeBookOnly: true }).map(record => record.notePath));
 	}
 
 	private cleanupInActiveBook(notePaths: readonly string[]): boolean {
 		// The edit grid was gathered for the active manuscript only. Never
 		// strip another book's evidence before its decisions are recorded.
-		const active = new Set(this.getSceneReviewRecords({ activeBookOnly: true }).map(record => record.notePath));
+		const active = this.activeBookNotePaths();
 		if (notePaths.some(path => !active.has(path))) {
 			new Notice("Nothing was cleared. Choose the active book in Settings and clean one book at a time.");
 			return false;
@@ -2814,8 +2886,7 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	async injectStableNoteIdsIntoTrackedNotes(activeBookOnly = false): Promise<number> {
-		const notePaths = this.getSceneReviewRecords({ activeBookOnly }).map((record) => record.notePath);
-		const injectedCount = await this.registry.injectStableNoteIds(notePaths);
+		const injectedCount = await this.registry.injectStableNoteIds({ activeBookOnly });
 		this.resyncSessionForActiveNote();
 		this.refreshReviewPanel();
 		return injectedCount;
@@ -4331,33 +4402,9 @@ export default class EditorialistPlugin extends Plugin {
 			return;
 		}
 
-		const context = this.getNoteContextByPath(notePath);
-		let removedCount = 0;
-		let skippedUnfencedCount = 0;
-
-		if (context) {
-			const removed = removeImportedReviewBlocks(context.view.editor.getValue(), undefined, id => this.registry.isSeparateReviewPass(id));
-			skippedUnfencedCount = removed.skippedUnfencedCount;
-			if (removed.removedCount > 0) {
-				writeOpenNote(context.view.editor, removed.text);
-				removedCount = removed.removedCount;
-			}
-		} else {
-			const file = this.app.vault.getAbstractFileByPath(notePath);
-			if (!(file instanceof TFile)) {
-				new Notice("Scene note not found.");
-				return;
-			}
-			await this.app.vault.process(file, (currentText) => {
-				const removed = removeImportedReviewBlocks(currentText, undefined, id => this.registry.isSeparateReviewPass(id));
-				removedCount = removed.removedCount;
-				skippedUnfencedCount = removed.skippedUnfencedCount;
-				return removed.removedCount > 0 ? removed.text : currentText;
-			});
-		}
-
-		await this.syncSceneReviewIndex();
-		this.resyncSessionForActiveNote();
+		const outcome = await this.clearConfirmedScenes(confirmed);
+		if (!outcome) return;
+		const { removedCount, skippedUnfencedCount } = outcome;
 		// An unfenced stamped block is reported, never quietly tolerated: the note
 		// still holds a review block the user believes was just cleaned.
 		const skippedSuffix = describeUnremovedBlocksSuffix(skippedUnfencedCount);
@@ -4369,44 +4416,12 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	// `confirm` asks Settings' own question, and only when there is feedback to
-	// clear. Null when the author chose to keep it.
+	// clear. Null when the author chose to keep it, or was already told the result.
 	private async cleanupSceneReviewNotes(candidates: () => readonly SceneReviewRecord[], confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
-		const notePaths = await this.confirmSceneCleanup(() => candidates().filter(record => this.canCleanScene(record.notePath)), async (scenes) => {
+		const confirmed = await this.confirmSceneCleanup(() => candidates().filter(record => this.canCleanScene(record.notePath)), async (scenes) => {
 			return scenes.length === 0 || confirm();
 		});
-		if (!notePaths) return null;
-		let removedCount = 0;
-		let skippedUnfencedCount = 0;
-		for (const notePath of notePaths) {
-			const context = this.getNoteContextByPath(notePath);
-			if (context) {
-				const removed = removeImportedReviewBlocks(context.view.editor.getValue(), undefined, id => this.registry.isSeparateReviewPass(id));
-				skippedUnfencedCount += removed.skippedUnfencedCount;
-				if (removed.removedCount > 0) {
-					writeOpenNote(context.view.editor, removed.text);
-					removedCount += removed.removedCount;
-				}
-				continue;
-			}
-
-			const file = this.app.vault.getAbstractFileByPath(notePath);
-			if (!(file instanceof TFile)) {
-				continue;
-			}
-
-			let currentRemovedCount = 0;
-			await this.app.vault.process(file, (currentText) => {
-				const removed = removeImportedReviewBlocks(currentText, undefined, id => this.registry.isSeparateReviewPass(id));
-				currentRemovedCount = removed.removedCount;
-				skippedUnfencedCount += removed.skippedUnfencedCount;
-				return removed.removedCount > 0 ? removed.text : currentText;
-			});
-			removedCount += currentRemovedCount;
-		}
-
-		await this.syncSceneReviewIndex();
-		this.resyncSessionForActiveNote();
-		return { removedCount, skippedUnfencedCount };
+		return confirmed && this.clearConfirmedScenes(confirmed);
 	}
 
 	// Settings' two clean-ups work on the active book, whichever books its Core tab

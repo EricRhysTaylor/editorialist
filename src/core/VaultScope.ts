@@ -144,6 +144,22 @@ export function isSceneNoteForScope(
 	return true;
 }
 
+/**
+ * Whether a note is part of the manuscript in a folder, or in any folder when
+ * that is empty. Only the open manuscript's rules are known, so they count
+ * where the two overlap, and its excluded folders do too. A cut file or a copy
+ * in an excluded folder keeps its scene's id but is never the scene.
+ */
+export function isManuscriptNote(app: App, file: TFile, bookFolder: string, open: ActiveBookScopeInfo | undefined, cutFolderOverride: string): boolean {
+	if (!isSceneNoteForScope(app, file, { sourceFolder: bookFolder, structured: false }, cutFolderOverride)) return false;
+	if (!open) return true;
+	const { sourceFolder, target } = open;
+	// Leaving out the whole book says nothing about the notes in it.
+	if (target?.excludedFolders.some((folder) => !isPathInFolderScope(bookFolder, folder) && isPathInFolderScope(file.path, folder))) return false;
+	const isOpenPart = sourceFolder && (!bookFolder || isPathInFolderScope(sourceFolder, bookFolder)) && isPathInFolderScope(file.path, sourceFolder);
+	return !isOpenPart || isSceneNoteForScope(app, file, open, cutFolderOverride);
+}
+
 const SCENE_ID_KEYS = [
 	"id",
 	"Id",

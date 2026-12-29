@@ -10,11 +10,13 @@ import { ReviewBatchProcessor, type ReviewBatchProcessorHost } from "./orchestra
 import { ContributorDirectory } from "./state/ContributorDirectory";
 import { openEditorialistChoiceModal, type EditorialistChoiceModalOptions } from "./ui/EditorialistChoiceModal";
 
+const notices = vi.hoisted((): string[] => []);
 vi.mock("obsidian", async (importOriginal) => ({
 	...await importOriginal<typeof import("obsidian")>(),
 	ItemView: class {},
 	PluginSettingTab: class {},
 	SuggestModal: class {},
+	Notice: class { constructor(text: string) { notices.push(text); } },
 	FuzzySuggestModal: class {},
 }));
 vi.mock("./ui/EditorialistChoiceModal", () => ({ openEditorialistChoiceModal: vi.fn() }));
@@ -49,7 +51,7 @@ const FIRST_QUESTION: Partial<Record<Command, string>> = {
 // One command, run on a book of one-scene passes; `answers` maps each dialog's title to the button chosen.
 // `meanwhile` is what the next reading finds after the first question, given the passes and the notes' texts.
 type Meanwhile = (entries: Map<string, ReviewSweepRegistryEntry>, texts: Map<string, string>, book: { active: string }) => void;
-async function run(command: Command, passes: { reviewer: string; separate?: boolean; status?: string; entry?: string; scene?: number; folder?: string }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile, activeFolder = "Book") {
+async function run(command: Command, passes: { reviewer: string; separate?: boolean; status?: string; entry?: string; scene?: number; folder?: string }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile, activeFolder = "Book", beforeWrite?: (path: string, texts: Map<string, string>, book: { active: string }) => void, openPaths: readonly string[] = []) {
 	const book = { active: activeFolder };
 	const texts = new Map<string, string>();
 	const entries = new Map<string, ReviewSweepRegistryEntry>();
@@ -62,13 +64,18 @@ async function run(command: Command, passes: { reviewer: string; separate?: bool
 	const found: Array<() => void> = [];
 	const reread = async () => { found.splice(0).forEach((change) => change()); };
 	const asked = () => { if (meanwhile) { const change = meanwhile; meanwhile = undefined; found.push(() => change(entries, texts, book)); } };
+	// An open note is read and written through its editor.
+	const contextFor = (path: string) => openPaths.includes(path) ? { filePath: path, view: { editor: {
+		getValue: () => texts.get(path)!,
+		setValue: (text: string) => { texts.set(path, text); },
+	} } } : null;
 	settingsQuestion.mockReset().mockImplementation(async () => { asked(); return true; });
 	const app = {
 		workspace: { getLeavesOfType: () => [] },
 		vault: {
 			getAbstractFileByPath: (path: string) => files.get(path) ?? null,
 			read: async (file: TFile) => texts.get(file.path), cachedRead: async (file: TFile) => texts.get(file.path),
-			process: async (file: TFile, change: (text: string) => string) => { texts.set(file.path, change(texts.get(file.path)!)); },
+			process: async (file: TFile, change: (text: string) => string) => { beforeWrite?.(file.path, texts, book); texts.set(file.path, change(texts.get(file.path)!)); },
 		},
 	};
 	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
@@ -84,7 +91,7 @@ async function run(command: Command, passes: { reviewer: string; separate?: bool
 		getActiveBookScopeInfo: () => ({ sourceFolder: book.active, label: book.active }),
 		getEndableRoundBatches: () => [...entries.values()], getSweepRegistryEntry: (id: string) => entries.get(id) ?? null,
 		getBatchDecisionStats: () => ({ accepted: 1, rejected: 0, rewritten: 0, deferred: 0 }),
-		getGuidedSweep: () => null, getCurrentBatchId: () => null, getNoteContextByPath: () => null, resolveOpenNoteText: () => null,
+		getGuidedSweep: () => null, getCurrentBatchId: () => null, getNoteContextByPath: contextFor, resolveOpenNoteText: () => null,
 		getNoteDisplayLabel: (path: string) => path, savePluginData: async () => {},
 		resyncSessionForActiveNote: () => {}, refreshReviewPanel: () => {},
 		manuscriptPathSet: () => new Set(texts.keys()), syncSceneReviewIndex: async () => {},
@@ -121,8 +128,9 @@ async function run(command: Command, passes: { reviewer: string; separate?: bool
 		const chosen: Record<string, string | null> = { "Clear feedback from scenes": "all", "Clear this feedback?": "end", "Clean review blocks?": "confirm", ...answers };
 		return (chosen[options.title] ?? null) as never;
 	});
-	await COMMANDS[command](plugin, [...entries.keys()]);
+	const result = await COMMANDS[command](plugin, [...entries.keys()]);
 	return {
+		result,
 		texts, titles: dialogs.map((dialog) => dialog.title),
 		warnings: dialogs.filter((dialog) => dialog.title === WARNING),
 		cleared: [...texts.values()].every((text) => !noteContainsReviewBlock(text)),
@@ -268,6 +276,50 @@ describe("a scene that changes while the question is open", () => {
 		const { titles, stillHeld } = await run("Clean on one scene", [{ reviewer: MODEL }, { reviewer: MODEL }], {}, reopen("pass-2"));
 		expect(titles).toEqual(["Clean review blocks?"]);
 		expect(stillHeld).toEqual(["Book/2.md"]);
+	});
+});
+
+describe("a clean-up that changes under way", () => {
+	beforeEach(() => { vi.mocked(openEditorialistChoiceModal).mockReset(); notices.length = 0; });
+	const SETTINGS = ["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const;
+	const LATE = `\n\n${createReviewBlock(`${MODEL}\nBatchId: late\nImportedBy: Editorialist\n\n${EDIT}`)}`;
+
+	it.each(["Clean on one scene", ...SETTINGS] as const)("%s leaves a scene alone when feedback arrives just before the write", async (command) => {
+		const { texts, result } = await run(command, [{ reviewer: MODEL }], {}, undefined, "Book", (path, now) => { now.set(path, now.get(path)! + LATE); });
+		expect(texts.get("Book/1.md")).toContain("BatchId: pass-1");
+		expect(texts.get("Book/1.md")).toContain("BatchId: late");
+		expect(notices).toEqual(["Scene changed during cleanup: Book/1.md"]);
+		expect(result ?? null).toBeNull();
+	});
+
+	it.each(SETTINGS)("%s leaves a scene alone when its feedback was rewritten under the same pass", async (command) => {
+		const { stillHeld, result } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL }], {}, undefined, "Book", (path, now) => {
+			if (path === "Book/1.md") now.set(path, now.get(path)!.replace("She smiled.\n```", "She laughed.\n```"));
+		});
+		expect(stillHeld).toEqual(["Book/1.md"]);
+		expect(result).toEqual({ removedCount: 1, skippedUnfencedCount: 0 });
+	});
+
+	it.each(SETTINGS)("%s still clears a scene whose prose changed", async (command) => {
+		const { cleared, texts } = await run(command, [{ reviewer: MODEL }], {}, undefined, "Book", (path, now) => { now.set(path, `New line.\n\n${now.get(path)!}`); });
+		expect(cleared).toBe(true);
+		expect(texts.get("Book/1.md")).toContain("New line.");
+	});
+
+	it.each(SETTINGS)("%s stops when the manuscript changes just before the first write", async (command) => {
+		const { stillHeld, result } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL }], {}, undefined, "Book", (_path, _texts, book) => { book.active = "Book/1.md"; });
+		expect(stillHeld).toEqual(["Book/1.md", "Book/2.md"]);
+		expect(notices).toEqual(["Cleanup stopped because the manuscript target changed. 0 review blocks were removed before it changed; remaining blocks were retained."]);
+		expect(result).toBeNull();
+	});
+
+	it.each(SETTINGS)("%s stops before an open note when the manuscript changed after the scene before it", async (command) => {
+		let writes = 0;
+		const { stillHeld } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL }, { reviewer: MODEL }], {}, undefined, "Book", (_path, _texts, book) => {
+			if (++writes === 1) queueMicrotask(() => { book.active = "Book/1.md"; });
+		}, ["Book/2.md"]);
+		expect(stillHeld).toEqual(["Book/2.md", "Book/3.md"]);
+		expect(notices).toEqual(["Cleanup stopped because the manuscript target changed. 1 review block was removed before it changed; remaining blocks were retained."]);
 	});
 });
 

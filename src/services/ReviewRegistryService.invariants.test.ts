@@ -1042,6 +1042,51 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		expect(service.getSweepRegistryEntry("a")?.status).toBe("in_progress");
 	});
 
+	async function excluding(paths: string[], excludedFolders: string[]) {
+		const texts = new Map(paths.map((path) => [path, `Prose.\n\n${reviewNote("a")}\n`]));
+		const properties = new Map<string, Record<string, unknown>>();
+		const app = mutableApp(texts);
+		app.metadataCache.getFileCache = (file: TFile) => ({ frontmatter: properties.get(file.path) ?? {} });
+		const { service } = makeService({ app, engine: makeEngine(Object.fromEntries(paths.map((path) => [path, [suggestion("r1", "pending")]]))) });
+		service.setManuscriptTarget(createManuscriptTarget("vault"));
+		await service.recordImportedBatch(batch("a", paths.length), paths.map(group), "in_progress", paths[0]!);
+		await service.rereadSceneInventory();
+		const exclude = async (folders: string[]) => {
+			service.setManuscriptTarget({ ...createManuscriptTarget("vault"), excludedFolders: folders });
+			await service.refreshActiveBookScope();
+		};
+		await exclude(excludedFolders);
+		return { app, texts, properties, service, exclude };
+	}
+
+	it("never opens a tracked note the author has left out of the manuscript, and keeps its record", async () => {
+		const { app, texts, service } = await excluding(["Book/1.md", "Private/2.md"], ["Private"]);
+		texts.set("Private/2.md", "Something private.");
+		const before = service.getSceneReviewRecords().find(({ notePath }) => notePath === "Private/2.md");
+		const read = vi.spyOn(app.vault, "cachedRead");
+		await service.rereadSceneInventory();
+		expect(read.mock.calls.map(([file]) => file.path)).toEqual(["Book/1.md"]);
+		expect(service.getSceneReviewRecords().find(({ notePath }) => notePath === "Private/2.md")).toEqual(before);
+	});
+
+	it("adds permanent IDs to tracked notes only: never to an excluded, cut or cleaned one", async () => {
+		const { app, texts, properties, service, exclude } = await excluding(["Book/1.md", "Book/3.md", "Book/4.md", "Book/5.md", "Book/6.md", "Private/2.md", "Other/7.md"], ["Private"]);
+		properties.set("Book/3.md", { Class: "Cut" });
+		texts.set("Book/4.md", "Cleaned.");
+		await service.syncSceneInventory();
+		const written: string[] = [];
+		app.fileManager = { processFrontMatter: async (file: TFile, change: (properties: Record<string, unknown>) => void) => {
+			// Both arrive after the note was checked, just before the write.
+			const now: Record<string, unknown> = file.path === "Book/5.md" ? { Class: "Cut" } : {};
+			if (file.path === "Book/6.md") await exclude(["Private", "Book/6.md"]);
+			change(now);
+			if (now.editorial_id) written.push(file.path);
+		} } as unknown as typeof app.fileManager;
+		expect(service.getTrackingIdentitySummary().missingCount).toBe(4);
+		expect(await service.injectStableNoteIds()).toBe(2);
+		expect(written.sort()).toEqual(["Book/1.md", "Other/7.md"]);
+	});
+
 	it("keeps a cleared pass's full counts when a scene it shares with an open pass is read again", async () => {
 		const from = (batchId: string, blockIndex: number) => ({ source: { blockIndex, entryIndex: 0, batchId } });
 		const shared = [suggestion("r1", "accepted", from("a", 0)), suggestion("r2", "pending", from("b", 1))];

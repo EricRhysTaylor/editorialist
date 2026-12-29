@@ -114,6 +114,10 @@ export function describeUnremovedBlocksSuffix(count: number): string {
 	return count > 0 ? ` ${describeSkippedUnfencedBlocks(count)}` : "";
 }
 
+export function describeStoppedCleanup(removedCount: number): string {
+	return `Cleanup stopped because the manuscript target changed. ${removedCount} review block${removedCount === 1 ? " was" : "s were"} removed before it changed; remaining blocks were retained.`;
+}
+
 function describeSkippedUnfencedBlocks(count: number): string {
 	return `${count} unfenced review block${count === 1 ? " was" : "s were"} left in place — ${count === 1 ? "it has" : "they have"} no closing fence, so remove ${count === 1 ? "it" : "them"} by hand.`;
 }
@@ -528,7 +532,7 @@ export class ReviewBatchProcessor {
 		if (skipped || targetChanged()) {
 			await this.host.syncSceneInventory();
 			this.host.resyncSessionForActiveNote();
-			if (notify) new Notice(`Cleanup stopped because the manuscript target changed. ${removedCount} review block${removedCount === 1 ? " was" : "s were"} removed before it changed; remaining blocks were retained.`);
+			if (notify) new Notice(describeStoppedCleanup(removedCount));
 			return { removedCount, skippedUnfencedCount, skipped: true };
 		}
 		// With a block left in place, the scan below decides from the scenes

@@ -321,11 +321,20 @@ export function getReviewBlockBatchId(bodyText: string): string | undefined {
 // end is a guess — and a wrong guess here takes manuscript prose with it. When a
 // stamped block is found unfenced we count it and leave it in place; the caller
 // tells the user to remove it by hand rather than silently reporting success.
-export function removeImportedReviewBlocks(noteText: string, batchId?: string, preserve?: (id: string) => boolean): RemoveImportedReviewBlocksResult {
-	const blocks = findImportedReviewBlocks(noteText, batchId)
+function findRemovableReviewBlocks(noteText: string, batchId?: string, preserve?: (id: string) => boolean): ImportedReviewBlock[] {
+	return findImportedReviewBlocks(noteText, batchId)
 		.filter(block => !block.batchId || !preserve?.(block.batchId))
 		.filter((block) => block.source === "fenced" && !hasDamagedFence(noteText, block))
 		.sort((left, right) => right.startOffset - left.startOffset);
+}
+
+/** The text of each block removeImportedReviewBlocks would remove. */
+export function removableReviewBlockTexts(noteText: string, preserve?: (id: string) => boolean): string[] {
+	return findRemovableReviewBlocks(noteText, undefined, preserve).map((block) => noteText.slice(block.startOffset, block.endOffset));
+}
+
+export function removeImportedReviewBlocks(noteText: string, batchId?: string, preserve?: (id: string) => boolean): RemoveImportedReviewBlocksResult {
+	const blocks = findRemovableReviewBlocks(noteText, batchId, preserve);
 	if (blocks.length === 0) {
 		return {
 			batchIds: [],

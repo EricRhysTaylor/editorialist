@@ -22,7 +22,7 @@ import {
 	type ExternalReviewScene,
 } from "../core/review/ExternalReviewPackage";
 import { ensureVaultFolderPath } from "../core/VaultFolders";
-import { getSceneIdForFile, getSceneIdsForFile, hasSceneId, isCutArchivePath, isCutClassFile, isCutNote, isPathInFolderScope, isPathInManuscriptScope, isSceneNoteForScope, type ActiveBookScopeInfo } from "../core/VaultScope";
+import { getSceneIdForFile, getSceneIdsForFile, hasSceneId, isCutArchivePath, isCutClassFile, isCutNote, isPathInFolderScope, isPathInManuscriptScope, isManuscriptNote, type ActiveBookScopeInfo } from "../core/VaultScope";
 
 const REVIEW_FILE = "review.json";
 const EVENTS_FOLDER = "events";
@@ -107,6 +107,8 @@ export class ExternalReviewStore {
 	private problems: ExternalReviewIssue[] = [];
 	private extras: string[] = [];
 	private isLoaded = false;
+	/** What reread() has read so far. */
+	private textsRead: Map<string, string> | null = null;
 	private tail: Promise<unknown> = Promise.resolve();
 	private readonly createdTexts = new WeakMap<ExternalReviewReceipt, string>();
 
@@ -163,9 +165,24 @@ export class ExternalReviewStore {
 	/** Loads again. False when a file came, went or changed meanwhile, so what was read may already be old. */
 	reread(): Promise<boolean> {
 		return this.run(async () => {
-			const before = this.fingerprint(EXTERNAL_REVIEWS_FOLDER);
-			await this.loadNow();
-			return this.fingerprint(EXTERNAL_REVIEWS_FOLDER) === before;
+			const { vault } = this.app;
+			let changes = 0;
+			const count = (...paths: string[]): void => { if (paths.some((path) => isPathInFolderScope(path, EXTERNAL_REVIEWS_FOLDER) || isPathInFolderScope(EXTERNAL_REVIEWS_FOLDER, path))) changes++; };
+			const listeners = [
+				vault.on("create", ({ path }) => count(path)), vault.on("modify", ({ path }) => count(path)),
+				vault.on("delete", ({ path }) => count(path)), vault.on("rename", ({ path }, from) => count(path, from)),
+			];
+			const texts = this.textsRead = new Map<string, string>();
+			try {
+				await this.loadNow();
+				this.textsRead = null;
+				// Obsidian reports nothing when a change keeps a file's size and time, so the texts are compared too.
+				const isSame = await Promise.all([...texts].map(async ([path, text]) => await this.readText(path).catch(() => null) === text));
+				return isSame.every(Boolean) && changes === 0;
+			} finally {
+				this.textsRead = null;
+				for (const listener of listeners) vault.offref(listener);
+			}
 		});
 	}
 
@@ -242,7 +259,7 @@ export class ExternalReviewStore {
 		// a subset under an unavailable pass identity.
 		if (archived || paths.includes(null) || (bookFolder && !isPathInFolderScope(notePath, bookFolder))) return undefined;
 		const matches = review.scenes.filter((scene, index) => this.belongsTo(scene, paths[index] ?? null, notePath, noteId, bookFolder)
-			&& (normalizePath(paths[index] ?? "") === notePath || !this.isUnsettledPlace(record, notePath)));
+			&& (normalizePath(paths[index] ?? "") === notePath || this.canHaveMovedTo(notePath, scene.sceneId, bookFolder)));
 		// Conflicting move events or two source scenes targeting one note
 		// cannot safely share a session or item IDs.
 		return matches.length === 1 ? matches[0]?.block : undefined;
@@ -393,9 +410,9 @@ export class ExternalReviewStore {
 			if (folder ? isCutArchivePath(to + "/scene.md", this.cutFolder()) : this.isCutDestination(to)) return 0;
 			let moved = 0;
 			const failures: Error[] = [];
-			const recordMove = async (batchId: string, type: "folder" | "move", subject: string, value: string, scenes: number): Promise<void> => {
+			const recordMove = async (batchId: string, type: "folder" | "move", subject: string, value: string, scenes: number, resolveConflict = false): Promise<void> => {
 				try {
-					await this.append(batchId, type, subject, value);
+					await this.append(batchId, type, subject, value, undefined, resolveConflict);
 					moved += scenes;
 				} catch (error) {
 					failures.push(error instanceof Error ? error : new Error(String(error)));
@@ -422,29 +439,27 @@ export class ExternalReviewStore {
 					const destination = to + candidate.slice(from.length);
 					return isScenePath(destination) && !this.isCutDestination(destination) ? destination : null;
 				};
+				// Store a scene move in original book coordinates. One folder event
+				// can then rebase the whole pass, including any earlier moves.
+				// A leading slash tags a vault-relative move outside the book. It
+				// cannot collide with a valid scene path, even if the old root is reused.
+				const savedPlace = (destination: string) => matchingRoot ? "/" + destination : !root ? destination : destination.startsWith(root + "/")
+					? record.review.bookFolder + destination.slice(root.length) : "/" + destination;
 				for (const [index, path] of [...record.paths].entries()) {
 					if (path === null) {
-						// Never guess which device won. Report a rename of any current
-						// candidate, including a subfolder on either side of a split.
-						const scene = record.review.scenes[index];
-						if (!scene) continue;
-						const moves = currentEvents(record.events, "move", String(index));
-						const candidates = moves.length ? moves.map(event => event.value) : [scene.path];
-						if (this.bookRoots(record).some(book => candidates.some(candidate =>
-							movedDestination(this.projectPath(candidate, record.review.bookFolder, book)) !== null))) {
-							failures.push(new ExternalReviewError("conflict", "The review has conflicting moves for this scene."));
-						}
+						const destination = record.placesOf(index).map(movedDestination).find((place) => place !== null);
+						if (!destination) continue;
+						// Never guess which device won. The author renamed one of the places
+						// here, so that settles it when no other note can be the scene.
+						const [note, ...others] = this.disputedNotes(record, index);
+						const isSettled = this.bookRoots(record).length === 1 && note?.path === destination && others.length === 0;
+						if (isSettled) await recordMove(record.review.batchId, "move", String(index), savedPlace(destination), 1, true);
+						else failures.push(new ExternalReviewError("conflict", "The review has conflicting moves for this scene."));
 						continue;
 					}
 					const destination = movedDestination(path);
 					if (!destination) continue;
-					// Store a scene move in original book coordinates. One folder event
-					// can then rebase the whole pass, including any earlier moves.
-					// A leading slash tags a vault-relative move outside the book. It
-					// cannot collide with a valid scene path, even if the old root is reused.
-					const saved = matchingRoot ? "/" + destination : !root ? destination : destination.startsWith(root + "/")
-						? record.review.bookFolder + destination.slice(root.length) : "/" + destination;
-					await recordMove(record.review.batchId, "move", String(index), saved, 1);
+					await recordMove(record.review.batchId, "move", String(index), savedPlace(destination), 1);
 				}
 			}
 			const [failure] = failures;
@@ -610,15 +625,16 @@ export class ExternalReviewStore {
 		const disputed = review.scenes.map((_, index) => hasConflict(currentEvents(events, "move", String(index))));
 		const paths = review.scenes.map((scene, index) => disputed[index] || hasConflict(folders) ? null
 			: this.projectPath(currentEvents(events, "move", String(index))[0]?.value ?? scene.path, review.bookFolder, bookFolder));
-		const placesOf = (index: number): string[] => disputed[index] ? this.movePlaces(review, events, bookFolder, index) : [normalizePath(paths[index] ?? "")];
-		// The one note with the scene's id, unless it is at the place of another reviewed scene. That one can have been given the id.
+		const roots = folders.length ? folders.map(({ value }) => value) : [review.bookFolder];
+		const placesOf = (index: number): string[] => {
+			const moves = currentEvents(events, "move", String(index));
+			const values = moves.length ? moves.map(({ value }) => value) : [review.scenes[index]?.path ?? ""];
+			return roots.flatMap((root) => values.map((value) => normalizePath(this.projectPath(value, review.bookFolder, root))));
+		};
+		// The one note with the scene's id, when a device recorded it there. Any other note can have been given the id.
 		const settledPath = (index: number): string | null => {
-			const [note, ...others] = this.disputedNotes(review, events, bookFolder, index);
-			if (!note || others.length > 0) return null;
-			const id = idKey(review.scenes[index]?.sceneId);
-			const isOther = !placesOf(index).includes(note.path) && [...this.records.values()].some((record) =>
-				record.review.scenes.some((scene, other) => idKey(scene.sceneId) !== id && record.placesOf(other).includes(note.path)));
-			return isOther ? null : note.path;
+			const [note, ...others] = this.disputedNotes({ review, bookFolder, placesOf }, index);
+			return note && others.length === 0 && placesOf(index).includes(note.path) ? note.path : null;
 		};
 		const settles = !hasConflict(folders) && review.scenes.some(({ sceneId }, index) => sceneId && disputed[index]);
 		return {
@@ -636,16 +652,11 @@ export class ExternalReviewStore {
 		};
 	}
 
-	/** The places devices gave a scene. */
-	private movePlaces(review: ExternalReviewPackage, events: readonly ExternalReviewEvent[], bookFolder: string, index: number): string[] {
-		return currentEvents(events, "move", String(index)).map(({ value }) => normalizePath(this.projectPath(value, review.bookFolder, bookFolder)));
-	}
-
 	/** The notes that can be a scene devices renamed differently: those with its id, and any at a place it was given that has not been read yet. */
-	private disputedNotes(review: ExternalReviewPackage, events: readonly ExternalReviewEvent[], bookFolder: string, index: number): TFile[] {
+	private disputedNotes({ review, bookFolder, placesOf }: Pick<StoredReview, "review" | "bookFolder" | "placesOf">, index: number): TFile[] {
 		const sceneId = idKey(review.scenes[index]?.sceneId);
 		if (!sceneId) return [];
-		const places = this.movePlaces(review, events, bookFolder, index);
+		const places = placesOf(index);
 		const files = this.app.vault.getMarkdownFiles().filter((file) => !this.isCutFile(file));
 		const notes = files.filter((file) => (places.includes(file.path) || !bookFolder || isPathInFolderScope(file.path, bookFolder)) && hasSceneId(this.app, file, sceneId));
 		if (notes.length === 0) return [];
@@ -656,7 +667,7 @@ export class ExternalReviewStore {
 	disputes(): string[][] {
 		return this.sorted().flatMap((record) => record.archived ? [] : record.paths.flatMap((path, index) => {
 			if (path !== null) return [];
-			const notes = this.disputedNotes(record.review, record.events, record.bookFolder, index);
+			const notes = this.disputedNotes(record, index);
 			return [notes.length > 1 ? notes.map((file) => file.path).sort() : []];
 		}));
 	}
@@ -671,13 +682,8 @@ export class ExternalReviewStore {
 			if (!samePath || !noteId || !(file instanceof TFile) || idKey(getSceneIdForFile(this.app, file)) !== noteId || !hasSceneId(this.app, file, sceneId)) return false;
 		}
 		if (samePath) return true;
-		// A cut file keeps its scene's id but is never the scene: it neither
-		// takes a moved scene's blocks nor competes for them.
 		// An unrecorded move is safe only if no other note claims this ID.
-		const claimedElsewhere = this.app.vault.getMarkdownFiles()
-			.some((file) => (!bookFolder || isPathInFolderScope(file.path, bookFolder)) && normalizePath(file.path) !== notePath
-				&& hasSceneId(this.app, file, sceneId) && !this.isCutFile(file));
-		if (claimedElsewhere) return false;
+		if (this.hasNoteWithId(sceneId, bookFolder, notePath)) return false;
 		// The original note still being there, its id not read yet, makes this a copy.
 		const original = this.app.vault.getAbstractFileByPath(recordedPath);
 		return !(original instanceof TFile) || idKey(getSceneIdForFile(this.app, original)) !== "";
@@ -696,25 +702,29 @@ export class ExternalReviewStore {
 	}
 
 	/**
-	 * Whether the note at this place can be a reviewed scene that lost its id:
-	 * a scene was saved here, and its id is on no note of the book now. Another
-	 * scene's id on this note does not make it that scene.
+	 * Whether a scene can be at this note although no move there was recorded.
+	 * The note has to be one of the manuscript's, and not the place of another
+	 * scene of any review, archived ones included: a reviewed note that was given
+	 * a second scene's id is still itself. Only when its own scene is seen at
+	 * another note did the two scenes really move.
 	 */
-	private isUnsettledPlace({ review, paths, bookFolder }: StoredReview, notePath: string): boolean {
-		return review.scenes.some(({ sceneId }, index) => normalizePath(paths[index] ?? "") === notePath && this.isIdGone(sceneId, bookFolder));
+	private canHaveMovedTo(notePath: string, sceneId: string | undefined, bookFolder: string): boolean {
+		const note = this.app.vault.getAbstractFileByPath(notePath), id = idKey(sceneId);
+		if (!(note instanceof TFile) || !this.isManuscriptNote(note, bookFolder)) return false;
+		return ![...this.records.values()].some((record) => record.review.scenes.some((scene, index) => {
+			const other = idKey(scene.sceneId);
+			return other !== id && record.placesOf(index).includes(notePath) && !(other && this.hasNoteWithId(other, record.bookFolder, notePath));
+		}));
 	}
 
-	/** Whether no note of the manuscript has this scene's id. A copy outside it, such as a backup, does not say where the scene is. */
-	private isIdGone(sceneId: string | undefined, bookFolder: string): boolean {
-		const id = idKey(sceneId);
-		return id !== "" && !this.app.vault.getMarkdownFiles().some((file) => hasSceneId(this.app, file, id) && this.isManuscriptNote(file, bookFolder));
+	/** Whether another note of the manuscript has this scene's id. */
+	private hasNoteWithId(id: string, bookFolder: string, exceptPath: string): boolean {
+		return this.app.vault.getMarkdownFiles().some((file) => normalizePath(file.path) !== exceptPath
+			&& hasSceneId(this.app, file, id) && this.isManuscriptNote(file, bookFolder));
 	}
 
-	/** The manuscript's own rules, exclusions included, for the open book. Another book's are not known, so its folder decides. */
 	private isManuscriptNote(file: TFile, bookFolder: string): boolean {
-		const scope = this.bookScope?.();
-		const isOpen = scope && !scope.unavailableReason && (scope.sourceFolder ?? "") === bookFolder;
-		return isSceneNoteForScope(this.app, file, isOpen ? scope : { sourceFolder: bookFolder, structured: false }, this.cutFolder());
+		return isManuscriptNote(this.app, file, bookFolder, this.bookScope?.(), this.cutFolder());
 	}
 
 	private standingOf(record: StoredReview, index: number, notes: ReadonlyMap<string, TFile[]>): SceneStanding {
@@ -731,17 +741,16 @@ export class ExternalReviewStore {
 		// A note whose id Obsidian has not read yet can be the scene. An empty one is never read.
 		if (this.app.vault.getMarkdownFiles().some((file) => file.stat.size > 0 && isInBook(file) && !this.isCutFile(file) && !this.app.metadataCache.getFileCache(file))) return "unknown";
 		const occupant = node instanceof TFile && !this.isCutFile(node) ? node : null;
-		const elsewhere = withId.filter((file) => isInBook(file) && !this.isUnsettledPlace(record, file.path));
+		const elsewhere = withId.filter((file) => this.canHaveMovedTo(file.path, sceneId, bookFolder));
 		const [only] = elsewhere;
 		if (elsewhere.length > 1) return hidden("copies", elsewhere);
-		// A copy the author left out of the manuscript is not a scene that changed its id.
-		if (only && (!occupant || this.isManuscriptNote(only, bookFolder)) && this.belongsTo(review.scenes[index]!, path, only.path, idKey(getSceneIdForFile(this.app, only)), bookFolder)) return "shown";
+		if (only && this.belongsTo(review.scenes[index]!, path, only.path, idKey(getSceneIdForFile(this.app, only)), bookFolder)) return "shown";
 		// A reviewed scene renamed onto a deleted one's place is still itself.
 		const isOtherScene = occupant && review.scenes.some((scene, other) => other !== index && idKey(scene.sceneId) !== ""
 			&& normalizePath(record.paths[other] ?? "") === path && hasSceneId(this.app, occupant, idKey(scene.sceneId)));
 		if (occupant && !isOtherScene) return hidden("id");
-		// A copy outside the book can also be the scene, moved while its review could not be read.
-		return withId.some((file) => !this.isUnsettledPlace(record, file.path)) ? hidden("missing") : "deleted";
+		// A copy outside the manuscript can also be the scene, moved while its review could not be read.
+		return withId.some((file) => !this.isManuscriptNote(file, bookFolder) || elsewhere.includes(file)) ? hidden("missing") : "deleted";
 	}
 
 	private isCutDestination(path: string): boolean {
@@ -807,7 +816,9 @@ export class ExternalReviewStore {
 		const file = this.app.vault.getAbstractFileByPath(path);
 		if (!(file instanceof TFile)) throw new ExternalReviewError("missing", "The review file is missing.");
 		try {
-			return await this.app.vault.read(file);
+			const text = await this.app.vault.read(file);
+			this.textsRead?.set(path, text);
+			return text;
 		} catch (cause) {
 			throw new ExternalReviewError("unavailable", "The review file could not be read.", { cause });
 		}
@@ -833,11 +844,6 @@ export class ExternalReviewStore {
 	private childPaths(folderPath: string): string[] {
 		const folder = this.app.vault.getAbstractFileByPath(folderPath);
 		return folder instanceof TFolder ? folder.children.map((child) => child.path).sort() : [];
-	}
-
-	private fingerprint(path: string): string {
-		const node = this.app.vault.getAbstractFileByPath(path);
-		return node instanceof TFile ? `${path}|${node.stat.mtime}|${node.stat.size}` : [path, ...this.childPaths(path).map((child) => this.fingerprint(child))].join("\n");
 	}
 
 	private sorted(): StoredReview[] {

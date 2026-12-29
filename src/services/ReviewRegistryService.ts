@@ -11,6 +11,7 @@ import type { ReviewEngine } from "../core/ReviewEngine";
 import { getSuggestionSignatureParts } from "../core/OperationSupport";
 import {
 	isCutNote,
+	isManuscriptNote,
 	isSceneNoteForScope,
 	getBookHintForPath,
 	getSceneIdForFile,
@@ -206,6 +207,7 @@ export class ReviewRegistryService {
 				const file = this.app.vault.getAbstractFileByPath(notePath);
 				return file instanceof TFile ? file : null;
 			},
+			isLeftOut: (file) => !this.isInManuscript(file),
 			isCutReviewScene: (file, record) => isCutNote(this.app, file, this.settings.cutFolderOverride) && record.batchIds.every((id) => this.isSeparateReviewPass(id)),
 			preserveMissingRecord: (notePath) => this.disconnectedManuscriptFolders.some((folder) => notePath.startsWith(`${folder}/`)),
 		});
@@ -611,7 +613,10 @@ export class ReviewRegistryService {
 	}
 
 	getTrackingIdentitySummary(options?: { activeBookOnly?: boolean }): TrackingIdentitySummary {
-		const records = this.getSceneReviewRecords(options).filter((record) => record.status !== "cleaned");
+		const records = this.getSceneReviewRecords(options).filter((record) => {
+			const file = this.app.vault.getAbstractFileByPath(record.notePath);
+			return record.status !== "cleaned" && (!(file instanceof TFile) || this.isInManuscript(file));
+		});
 		let editorialIdCount = 0;
 		let genericFrontmatterIdCount = 0;
 		let rtSceneIdCount = 0;
@@ -1370,7 +1375,12 @@ export class ReviewRegistryService {
 		return { from, to };
 	}
 
-	async injectStableNoteIds(notePaths: string[]): Promise<number> {
+	/** False for a cut note, and for one the open manuscript leaves out. Another book's notes count. */
+	private isInManuscript(file: TFile): boolean {
+		return isManuscriptNote(this.app, file, "", this.activeBookScope, this.settings.cutFolderOverride);
+	}
+
+	async injectStableNoteIds(options?: { activeBookOnly?: boolean }): Promise<number> {
 		const fileManager = this.app.fileManager as App["fileManager"] & {
 			processFrontMatter?: (
 				file: TFile,
@@ -1381,10 +1391,14 @@ export class ReviewRegistryService {
 			return 0;
 		}
 
+		await this.refreshActiveBookScope();
+		// Asked again at each write: the note, its record or the manuscript can change meanwhile.
+		const canTakeId = (file: TFile): boolean => this.isInManuscript(file)
+			&& this.getSceneReviewRecords(options).some((record) => record.notePath === file.path && record.status !== "cleaned");
 		let injectedCount = 0;
-		for (const notePath of new Set(notePaths)) {
+		for (const { notePath } of this.getSceneReviewRecords(options)) {
 			const file = this.app.vault.getAbstractFileByPath(notePath);
-			if (!(file instanceof TFile)) {
+			if (!(file instanceof TFile) || !canTakeId(file)) {
 				continue;
 			}
 
@@ -1407,7 +1421,8 @@ export class ReviewRegistryService {
 					"scene_id",
 					"Scene_ID",
 				])[0];
-				if (existingId?.trim()) {
+				const isCut = getFrontmatterStringValues(frontmatter, ["class", "Class", "classes", "Classes"]).some((value) => value.trim().toLowerCase() === "cut");
+				if (existingId?.trim() || isCut || !canTakeId(file)) {
 					return;
 				}
 
