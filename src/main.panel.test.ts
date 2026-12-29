@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TFile } from "obsidian";
 import EditorialistPlugin from "./main";
 import { renderPanelHeader } from "./ui/primitives/PanelHeader";
 
@@ -170,4 +171,42 @@ it("won't record any decision once a suggestion's separate review no longer has 
 	// A block in the note itself is not a separate review's.
 	suggestion.source.batchId = "pasted";
 	expect(decisions()).toEqual([true, true, true, true]);
+});
+
+describe("answering an author query from a separate review", () => {
+	function setup() {
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		const state = { serving: true, text: "Rain. %%query:Too slow?%% Sun.", beforeWrite: () => {} };
+		const file = Object.assign(new TFile(), { path: "Book/One.md" });
+		const memo = { id: "m1", kind: "query", question: "Too slow?", source: { batchId: "word-1" } };
+		const persistAuthorQueryDecision = vi.fn(async () => {}), updateMemoStatus = vi.fn();
+		Object.assign(plugin, {
+			getReviewSession: () => ({ notePath: file.path, memos: [memo] }), store: { updateMemoStatus },
+			registry: { isSeparateReviewPass: () => true, getSceneIdForNotePath: () => "scn-1", persistAuthorQueryDecision },
+			importEngine: { externalReviews: { hasBlockFor: () => state.serving } },
+			app: { workspace: { getLeavesOfType: () => [] }, vault: { getAbstractFileByPath: () => file,
+				process: async (_file: unknown, change: (text: string) => string) => { state.beforeWrite(); state.text = change(state.text); } } },
+		});
+		return { plugin, state, persistAuthorQueryDecision, updateMemoStatus };
+	}
+
+	it("resolves and dismisses while the review has the note", async () => {
+		const { plugin, state, persistAuthorQueryDecision } = setup();
+		await plugin.dismissAuthorQuery("m1");
+		await plugin.resolveAuthorQuery("m1");
+		expect(persistAuthorQueryDecision.mock.calls).toEqual([["Book/One.md", "Too slow?", "dismissed"], ["Book/One.md", "Too slow?", "resolved"]]);
+		expect(state.text).not.toContain("%%query");
+	});
+
+	it.each([["before it starts", true], ["just before the write", false]])("changes nothing when the review lost the note %s", async (_when, isEarly) => {
+		const { plugin, state, persistAuthorQueryDecision, updateMemoStatus } = setup();
+		const { text } = state;
+		if (isEarly) state.serving = false; else state.beforeWrite = () => { state.serving = false; };
+		await plugin.resolveAuthorQuery("m1");
+		state.serving = false;
+		await plugin.dismissAuthorQuery("m1");
+		expect(state.text).toBe(text);
+		expect(persistAuthorQueryDecision).not.toHaveBeenCalled();
+		expect(updateMemoStatus).not.toHaveBeenCalled();
+	});
 });

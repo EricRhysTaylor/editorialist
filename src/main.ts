@@ -2291,30 +2291,33 @@ export default class EditorialistPlugin extends Plugin {
 		if (!session || !memo || !memo.question) {
 			return;
 		}
+		const isServing = () => this.isReviewServing(memo.source.batchId, session.notePath);
+		if (!isServing()) return;
 
-		if (status === "resolved") {
-			await this.stripAuthorQueryMarker(session.notePath, memo.question);
-		}
+		if (status === "resolved" && !(await this.stripAuthorQueryMarker(session.notePath, memo.question, isServing))) return;
 
 		await this.registry.persistAuthorQueryDecision(session.notePath, memo.question, status);
 		this.store.updateMemoStatus(id, status);
 	}
 
-	private async stripAuthorQueryMarker(notePath: string, question: string): Promise<void> {
+	/** False when the question stopped belonging to the note before the write. Nothing is written then. */
+	private async stripAuthorQueryMarker(notePath: string, question: string, isServing: () => boolean): Promise<boolean> {
 		const file = this.app.vault.getAbstractFileByPath(notePath);
 		if (!(file instanceof TFile)) {
-			return;
+			return true;
 		}
 		// Warn only when the scene actually holds a marker we failed to match — a
 		// reviewer can raise a QUERY the author never asked for, and there is
 		// nothing to strip for one of those. Warning on that case told authors to
 		// go delete a marker that had never existed, which read as the resolve
 		// having failed when it had not.
-		if ((await this.applyAuthorQueryMarkerStrip(file, question)) === "unmatched") {
+		const outcome = await this.applyAuthorQueryMarkerStrip(file, question, isServing);
+		if (outcome === "unmatched") {
 			new Notice(
 				"Query resolved, but its `%%query:…%%` marker was not found in the scene (the review may have reworded the question). Remove the marker manually so it is not re-asked.",
 			);
 		}
+		return outcome !== "not_serving";
 	}
 
 	// Split out so the outcome crosses an annotated boundary: TypeScript narrows a
@@ -2323,10 +2326,15 @@ export default class EditorialistPlugin extends Plugin {
 	private async applyAuthorQueryMarkerStrip(
 		file: TFile,
 		question: string,
-	): Promise<AuthorQueryStripOutcome> {
-		let outcome: AuthorQueryStripOutcome = "no_marker_present";
+		isServing: () => boolean,
+	): Promise<AuthorQueryStripOutcome | "not_serving"> {
+		let outcome: AuthorQueryStripOutcome | "not_serving" = "no_marker_present";
 		await saveOpenEditors(this.app, file.path);
 		await this.app.vault.process(file, (text) => {
+			if (!isServing()) {
+				outcome = "not_serving";
+				return text;
+			}
 			const result = stripAuthorQueryMarkerFromText(text, question);
 			outcome = result.outcome;
 			return result.text;
@@ -3121,9 +3129,14 @@ export default class EditorialistPlugin extends Plugin {
 	private getOpenSuggestion(id: string): ReviewSuggestion | null {
 		const suggestion = this.hasReviewSessionContext() ? this.getSuggestionById(id) : null;
 		if (!suggestion || suggestion.status === "accepted" || suggestion.status === "rejected" || suggestion.status === "rewritten") return null;
-		const { batchId } = suggestion.source, path = this.store.getSession()?.notePath;
-		return batchId && path && this.registry.isSeparateReviewPass(batchId)
-			&& !this.importEngine.externalReviews?.hasBlockFor(batchId, path, this.registry.getSceneIdForNotePath(path)) ? null : suggestion;
+		const path = this.store.getSession()?.notePath;
+		return path && !this.isReviewServing(suggestion.source.batchId, path) ? null : suggestion;
+	}
+
+	/** Whether feedback read from this review earlier still belongs to the note. Feedback kept in the note always does. */
+	private isReviewServing(batchId: string | undefined, path: string): boolean {
+		return !batchId || !this.registry.isSeparateReviewPass(batchId)
+			|| (this.importEngine.externalReviews?.hasBlockFor(batchId, path, this.registry.getSceneIdForNotePath(path)) ?? false);
 	}
 
 	canAcceptSuggestion(id: string): boolean {
