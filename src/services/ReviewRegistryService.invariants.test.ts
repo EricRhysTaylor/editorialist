@@ -1518,6 +1518,20 @@ describe("reviews kept beside the scenes", () => {
 		expect(service.getMissingReviewIds()).toEqual([]);
 	});
 
+	it("keeps the link to the editor's Word file when a review's folder is gone", async () => {
+		const { service } = setup();
+		service.isArchivedReview = () => false;
+		await service.syncSceneInventory();
+		const wordSource = { path: "Letters/Pass.docx", editor: "Dana" }, wordMemoLinks = [{ path: "A.md", ids: ["7"], fingerprints: ["f"] }];
+		await service.updateSweepRegistry(id, { wordSource, wordMemoLinks });
+		service.isArchivedReview = () => undefined;
+		service.isReviewFolderMissing = () => true;
+		await service.resetAllRevisionHistory([id]);
+		const saved = service.buildPluginData([]);
+		expect(saved.sweepRegistry[id]).toMatchObject({ wordSource, wordMemoLinks });
+		expect(saved.reviewDecisionIndex).toEqual({});
+	});
+
 	it("retains migrated progress when the backup predates the move and files are damaged", async () => {
 		const first = setup().service;
 		await first.syncSceneInventory();

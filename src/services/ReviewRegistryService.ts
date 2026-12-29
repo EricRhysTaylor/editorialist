@@ -1536,7 +1536,9 @@ export class ReviewRegistryService {
 		this.reviewDecisionIndex = {};
 		this.reviewerSignalIndex = {};
 		this.sceneReviewIndex = {};
-		for (const id of Object.keys(this.sweepRegistry)) this.resetSweepHistory(id, live.has(id) && !gone.has(id));
+		// The link to an editor's Word file is not history, and nothing else holds it if the review comes back.
+		const hasWordLink = (entry?: ReviewSweepRegistryEntry): boolean => Boolean(entry?.wordSource || entry?.wordMemoLinks?.length);
+		for (const [id, entry] of Object.entries(this.sweepRegistry)) this.resetSweepHistory(id, live.has(id) && (!gone.has(id) || hasWordLink(entry)));
 		this.rawAcceptances.clear();
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
