@@ -29,6 +29,8 @@ export interface SweepRegistryManagerDeps {
 	getSceneReviewIndex: () => Record<string, SceneReviewRecord>;
 	getActiveBookScope: () => ActiveBookScopeInfo;
 	isArchivedReview?: (id: string) => boolean | undefined;
+	/** Scenes of a separate review that still have a note. Undefined when its files can't be read. */
+	liveSceneCount?: (id: string) => number | undefined;
 	getSceneIdForNotePath?: (path: string) => string | undefined;
 	now?: () => number;
 }
@@ -118,6 +120,13 @@ export class SweepRegistryManager {
 		const entry = registry[batchId];
 		if (!entry) {
 			return false;
+		}
+
+		// A scene that can't show its feedback now has no record to check below.
+		if (this.deps.liveSceneCount && isExternalReviewPass(batchId, entry)) {
+			const live = this.deps.liveSceneCount(batchId);
+			const shown = Object.values(this.deps.getSceneReviewIndex()).filter((record) => record.batchIds.includes(batchId)).length;
+			if (live === undefined || shown < live) return false;
 		}
 
 		const sweepPaths = entry.sceneOrder.length > 0 ? entry.sceneOrder : entry.importedNotePaths;
@@ -321,7 +330,8 @@ export class SweepRegistryManager {
 				}
 			}
 
-			if (separate && currentPaths.length > 0 && currentPaths.length < nextSceneOrder.length) {
+			// A scene that exists but can't show its feedback keeps the pass open. A deleted one does not.
+			if (separate && currentPaths.length > 0 && currentPaths.length < (this.deps.liveSceneCount?.(entry.batchId) ?? nextSceneOrder.length)) {
 				nextStatus = "in_progress";
 			}
 			const candidate: ReviewSweepRegistryEntry = {

@@ -121,13 +121,18 @@ export function isCutArchivePath(filePath: string, cutFolderOverride: string): b
 //     all; demanding it there would disable the feature for those vaults.
 //   - Folder membership is checked whenever the scope declares a root, so a
 //     note from another book cannot impersonate one in this book.
+/** Whether a note is a cut file, by its place or its class. */
+export function isCutNote(app: App, file: TFile, cutFolderOverride: string): boolean {
+	return isCutArchivePath(file.path, cutFolderOverride) || isCutClassFile(app, file);
+}
+
 export function isSceneNoteForScope(
 	app: App,
 	file: TFile,
 	scope: Pick<ActiveBookScopeInfo, "sourceFolder" | "structured" | "target" | "unavailableReason">,
 	cutFolderOverride: string,
 ): boolean {
-	if (isCutArchivePath(file.path, cutFolderOverride) || isCutClassFile(app, file)) {
+	if (isCutNote(app, file, cutFolderOverride)) {
 		return false;
 	}
 	if (!isPathInManuscriptScope(file.path, scope)) {
@@ -167,6 +172,11 @@ function sceneIdsFor(app: App, file: TFile): string[] {
 
 export function getSceneIdForFile(app: App, file: TFile): string | undefined {
 	return sceneIdsFor(app, file)[0]?.trim() || undefined;
+}
+
+/** Every id a note has, its own first. */
+export function getSceneIdsForFile(app: App, file: TFile): string[] {
+	return [...sceneIdsFor(app, file)];
 }
 
 export function hasSceneId(app: App, file: TFile, id: string): boolean {
