@@ -10,6 +10,7 @@ const menuItems = vi.hoisted(() => new Map<string, () => void>());
 vi.mock("obsidian", async () => ({
 	...await import("../tests/mocks/obsidian"),
 	...await import("../tests/mocks/obsidianDom"),
+	Notice: class { constructor(text: string) { notices.push(text); } },
 	ItemView: class {},
 	PluginSettingTab: class {},
 	SuggestModal: class {},
@@ -30,6 +31,7 @@ vi.mock("obsidian", async () => ({
 	},
 }));
 
+const notices = vi.hoisted((): string[] => []);
 const REVIEW = "editorialist-review-panel";
 const TODAY = "editorialist-today";
 
@@ -202,6 +204,7 @@ describe("answering an author query from a separate review", () => {
 	it.each([["before it starts", true], ["just before the write", false]])("changes nothing when the review lost the note %s", async (_when, isEarly) => {
 		const { plugin, state, persistAuthorQueryDecision, updateMemoStatus } = setup();
 		const { text } = state;
+		notices.length = 0;
 		if (isEarly) state.serving = false; else state.beforeWrite = () => { state.serving = false; };
 		await plugin.resolveAuthorQuery("m1");
 		state.serving = false;
@@ -209,6 +212,8 @@ describe("answering an author query from a separate review", () => {
 		expect(state.text).toBe(text);
 		expect(persistAuthorQueryDecision).not.toHaveBeenCalled();
 		expect(updateMemoStatus).not.toHaveBeenCalled();
+		const refused = "This question can't be resolved or dismissed now, because the scene's feedback is hidden.";
+		expect(notices).toEqual([refused, refused]);
 	});
 });
 

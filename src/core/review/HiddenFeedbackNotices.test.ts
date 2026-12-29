@@ -42,3 +42,9 @@ it("names copies once when they also lock another review", () => {
 	expect(withoutToldCopies([copies, missing], [["A.md", "B.md"]])).toEqual([missing]);
 	expect(withoutToldCopies([copies, missing], [["A.md", "C.md"], []])).toEqual([copies, missing]);
 });
+
+it("names a place two scenes share once", () => {
+	expect(hiddenFeedbackNotices([scene("place", "Book/One.md"), scene("place", "Book/One.md", "scn-2")])).toEqual([
+		"Feedback is hidden because more than one reviewed scene was saved at the same place: “Book/One.md”. Archive the review if you no longer need it.",
+	]);
+});

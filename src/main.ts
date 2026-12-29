@@ -2321,9 +2321,10 @@ export default class EditorialistPlugin extends Plugin {
 			return;
 		}
 		const isServing = () => this.isReviewServing(memo.source.batchId, session.notePath);
-		if (!isServing()) return;
-
-		if (status === "resolved" && !(await this.stripAuthorQueryMarker(session.notePath, memo.question, isServing))) return;
+		if (!isServing() || (status === "resolved" && !(await this.stripAuthorQueryMarker(session.notePath, memo.question, isServing)))) {
+			new Notice("This question can't be resolved or dismissed now, because the scene's feedback is hidden.");
+			return;
+		}
 
 		await this.registry.persistAuthorQueryDecision(session.notePath, memo.question, status);
 		this.store.updateMemoStatus(id, status);

@@ -15,6 +15,7 @@ export function hiddenFeedbackNotices(scenes: readonly HiddenScene[]): string[] 
 	if (missing.length === 1) notices.push(`Feedback is hidden because there is no note at “${missing[0]!.path}”. Move the note back, or archive the review if you deleted it.`);
 	if (missing.length > 1) notices.push(`Feedback is hidden because there are no notes at ${listed(missing.map(({ path }) => path))}. Move the notes back, or archive the review if you deleted them.`);
 	for (const { notes } of of("copies")) notices.push(`Feedback is hidden because these notes have the same scene ID: ${quoted(notes)}. It shows again once only one of them has it.`);
+	for (const path of new Set(of("place").map((scene) => scene.path))) notices.push(`Feedback is hidden because more than one reviewed scene was saved at the same place: “${path}”. Archive the review if you no longer need it.`);
 	return notices;
 }
 

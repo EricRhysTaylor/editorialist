@@ -69,8 +69,8 @@ export interface HiddenScene {
 	/** The place its feedback was saved for. */
 	path: string;
 	sceneId?: string;
-	/** The note there has another id or none, no note is there, or several notes have the id. */
-	reason: "id" | "missing" | "copies";
+	/** The note there has another id or none, no note is there, several notes have the id, or another scene of the review is recorded there too. */
+	reason: "id" | "missing" | "copies" | "place";
 	/** The notes that have the id, for copies. */
 	notes: string[];
 }
@@ -751,6 +751,12 @@ export class ExternalReviewStore {
 		const hidden = (reason: HiddenScene["reason"], among: TFile[] = []): HiddenScene => ({ path, sceneId, reason, notes: among.map((file) => file.path).sort() });
 		const node = this.app.vault.getAbstractFileByPath(path);
 		const id = idKey(sceneId);
+		if (node instanceof TFile && !this.isCutFile(node)) {
+			// blockIn serves no block to a note that is the recorded place of two of the review's scenes.
+			const noteId = idKey(getSceneIdForFile(this.app, node));
+			const isHere = (scene: ExternalReviewScene, at: number): boolean => normalizePath(record.paths[at] ?? "") === path && this.belongsTo(scene, path, path, noteId, bookFolder);
+			if (isHere(review.scenes[index]!, index) && review.scenes.filter(isHere).length > 1) return hidden("place");
+		}
 		if (!id) return !(node instanceof TFile) ? hidden("missing") : this.isCutFile(node) ? "deleted" : "shown";
 		const withId = notes.get(id) ?? [];
 		if (node instanceof TFile && withId.includes(node)) return "shown";

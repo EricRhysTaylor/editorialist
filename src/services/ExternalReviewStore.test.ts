@@ -1063,6 +1063,46 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		}
 	});
 
+	it.each([[undefined, undefined], [undefined, "scn-2"]])("says that two scenes share a place, their ids %s and %s, until the review is archived", async (firstId, secondId) => {
+		const vault = makeVault();
+		vault.scene(SCENE);
+		vault.scene(TWO);
+		vault.ids.set(SCENE, "");
+		vault.ids.set(TWO, secondId ?? "");
+		const store = await reload(vault.app);
+		await store.create({ batchId: "batch-a", importedAt: 10, bookFolder: "Book", scenes: [
+			{ path: SCENE, ...(firstId ? { sceneId: firstId } : {}), block: block("batch-a", "First") },
+			{ path: TWO, ...(secondId ? { sceneId: secondId } : {}), block: block("batch-a", "Second") },
+		] });
+		expect(store.hiddenScenes()).toEqual([]);
+		for (const path of [SCENE, TWO]) { vault.remove(path); vault.ids.delete(path); }
+		vault.scene(SCENE);
+		vault.ids.set(SCENE, secondId ?? "");
+		await store.recordRename(TWO, SCENE);
+		expect(store.blocksFor(SCENE, secondId)).toEqual([]);
+		expect(store.hiddenScenes()).toMatchObject([{ path: SCENE, reason: "place" }, { path: SCENE, reason: "place" }]);
+		expect(store.liveSceneCount("batch-a")).toBe(2);
+		expect(store.canArchiveInScope("batch-a", { sourceFolder: "Book" })).toBe(true);
+		await store.setArchived("batch-a", true);
+		expect(store.hiddenScenes()).toEqual([]);
+	});
+
+	it("says nothing when the scenes that share a place belong to two reviews, which both still show", async () => {
+		const vault = makeVault();
+		vault.scene(SCENE);
+		vault.scene(TWO);
+		vault.ids.set(TWO, "");
+		const store = await reload(vault.app);
+		await store.create(withoutId());
+		await store.create({ batchId: "batch-b", importedAt: 11, bookFolder: "Book", scenes: [{ path: TWO, block: block("batch-b") }] });
+		for (const path of [SCENE, TWO]) { vault.remove(path); vault.ids.delete(path); }
+		vault.scene(SCENE);
+		vault.ids.set(SCENE, "");
+		await store.recordRename(TWO, SCENE);
+		expect(store.blocksFor(SCENE)).toHaveLength(2);
+		expect(store.hiddenScenes()).toEqual([]);
+	});
+
 	it("still follows two scenes that swapped places while nobody saw it", async () => {
 		const { store, setId, shown } = await two();
 		setId(SCENE, "scn-2");
