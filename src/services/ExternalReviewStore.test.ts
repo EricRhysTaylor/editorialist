@@ -220,6 +220,18 @@ describe("ExternalReviewStore packages", () => {
 		expect(store.blocksFor(SCENE, "scn-1")).toEqual([]);
 	});
 
+	it("calls only a review without a folder missing", async () => {
+		const { vault, store } = await setup();
+		for (const id of ["batch-gone", "batch-damaged", "batch-half"]) await store.create(input(id));
+		await store.setArchived("batch-half", true);
+		vault.put(reviewFile("batch-damaged"), "broken");
+		for (const path of [reviewFile("batch-half"), reviewFile("batch-gone"), `${ROOT}/batch-gone`]) vault.remove(path);
+		const next = new ExternalReviewStore(vault.app);
+		expect(next.isFolderMissing("batch-gone")).toBe(false);
+		await next.load();
+		expect(["batch-gone", "batch-damaged", "batch-half"].filter((id) => next.isFolderMissing(id))).toEqual(["batch-gone"]);
+	});
+
 	it("does not mistake a vault that is still loading for an empty one", async () => {
 		const vault = makeVault();
 		vault.workspace.layoutReady = false;

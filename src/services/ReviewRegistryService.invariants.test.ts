@@ -1489,6 +1489,30 @@ describe("reviews kept beside the scenes", () => {
 		expect(service.buildPluginData([])).toEqual(before);
 	});
 
+	it("resets all history when a review's folder is gone, only after the author was told", async () => {
+		const engine = makeEngine({ "A.md": [suggestion("r1", "pending", { source: { blockIndex: 0, entryIndex: 0, batchId: id } })] });
+		engine.externalBlocks = (path) => path === "A.md" ? [reviewNote(id)] : [];
+		const { service } = makeService({ app: makeApp([{ path: "A.md", text: "Only prose." }]), engine });
+		service.isArchivedReview = () => false;
+		await service.syncSceneInventory();
+		service.isArchivedReview = () => undefined;
+		engine.externalBlocks = () => [];
+		let isMissing = true;
+		service.isReviewFolderMissing = () => isMissing;
+		const before = structuredClone(service.buildPluginData([]));
+		expect(service.getMissingReviewIds()).toEqual([id]);
+		await expect(service.resetAllRevisionHistory()).rejects.toThrow(/sync/);
+		await expect(service.resetAllRevisionHistory(["another"])).rejects.toThrow(/sync/);
+		// Its files arrived, damaged, while the question was open.
+		isMissing = false;
+		await expect(service.resetAllRevisionHistory([id])).rejects.toThrow(/sync/);
+		expect(service.buildPluginData([])).toEqual(before);
+		isMissing = true;
+		await service.resetAllRevisionHistory([id]);
+		expect(service.buildPluginData([]).sweepRegistry).toEqual({});
+		expect(service.getMissingReviewIds()).toEqual([]);
+	});
+
 	it("retains migrated progress when the backup predates the move and files are damaged", async () => {
 		const first = setup().service;
 		await first.syncSceneInventory();

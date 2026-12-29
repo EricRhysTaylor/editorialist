@@ -595,6 +595,7 @@ export default class EditorialistPlugin extends Plugin {
 			const packages = new ExternalReviewStore(this.app, () => this.getCutFolderOverride());
 			this.importEngine.externalReviews = packages;
 			this.registry.hasReviewFiles = id => packages.hasReviewFiles(id);
+			this.registry.isReviewFolderMissing = id => packages.isFolderMissing(id);
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			const startReviewFiles = async () => {
@@ -2823,8 +2824,13 @@ export default class EditorialistPlugin extends Plugin {
 		return this.batchProcessor.resetBatchHistory(batchId);
 	}
 
-	async resetAllRevisionHistory(): Promise<{ removedDecisions: number; removedSignals: number; removedSweeps: number }> {
-		const result = await this.registry.resetAllRevisionHistory();
+	async getMissingReviewIds(): Promise<string[]> {
+		await this.reviewFilesRead;
+		return this.registry.getMissingReviewIds();
+	}
+
+	async resetAllRevisionHistory(missing: readonly string[]): Promise<{ removedDecisions: number; removedSignals: number; removedSweeps: number }> {
+		const result = await this.registry.resetAllRevisionHistory(missing);
 		await this.reviewActions.closeActiveReviewContext();
 		this.store.batch(() => {
 			this.store.setGuidedSweep(null);

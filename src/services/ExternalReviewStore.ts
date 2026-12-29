@@ -125,6 +125,15 @@ export class ExternalReviewStore {
 		return this.records.has(id) || this.problems.some(issue => issue.batchId === id);
 	}
 
+	/**
+	 * True when a review has no folder in this vault: deleted by hand, or not
+	 * synced yet. A damaged or half-arrived review is not missing.
+	 */
+	isFolderMissing(id: string): boolean {
+		if (!this.isLoaded || this.records.has(id) || this.problems.some(({ batchId, path }) => batchId === id || path === EXTERNAL_REVIEWS_FOLDER)) return false;
+		return !this.app.vault.getAbstractFileByPath(batchFolder(id));
+	}
+
 	knownBatchIds(): string[] {
 		const ids = new Set(this.records.keys());
 		for (const issue of this.problems) if (issue.batchId) ids.add(issue.batchId);

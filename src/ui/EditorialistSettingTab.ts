@@ -1470,9 +1470,11 @@ export class EditorialistSettingTab extends PluginSettingTab {
 	}
 
 	private async handleResetAllHistory(): Promise<void> {
+		const missing = await this.plugin.getMissingReviewIds();
+		const warning = missing.length === 0 ? "" : `${missing.length === 1 ? "One review’s file is" : `The files of ${missing.length} reviews are`} missing on this device. If sync is still running, cancel and wait. Resetting deletes the saved history of ${missing.length === 1 ? "that review" : "those reviews"} too. `;
 		const confirm = await openEditorialistChoiceModal(this.app, {
 			title: "Reset all revision history",
-			description: "This clears Editorialist’s saved pass history and decision stats. Review blocks still present in notes will be discovered again.",
+			description: warning + "This clears Editorialist’s saved pass history and decision stats. Review blocks still present in notes will be discovered again.",
 			choices: [
 				{ label: "Reset all history", value: "reset" },
 				{ label: "Cancel", value: "cancel" },
@@ -1482,7 +1484,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			return;
 		}
 
-		const result = await this.plugin.resetAllRevisionHistory().catch((error: unknown) => {
+		const result = await this.plugin.resetAllRevisionHistory(missing).catch((error: unknown) => {
 			new Notice(error instanceof Error ? error.message : "Could not reset review history. Try again.");
 			return null;
 		});

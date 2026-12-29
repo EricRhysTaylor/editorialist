@@ -118,6 +118,7 @@ function rawEntryOf({ operation, executionMode, contributor: { raw }, why, sourc
 export class ReviewRegistryService {
 	hasReviewFiles?: (id: string) => boolean;
 	isArchivedReview?: (id: string) => boolean | undefined;
+	isReviewFolderMissing?: (id: string) => boolean;
 	private scopeResolution = 0;
 	private inventoryResolution = 0;
 	private reread: Promise<void> | null = null;
@@ -1563,7 +1564,22 @@ export class ReviewRegistryService {
 		};
 	}
 
-	async resetAllRevisionHistory(): Promise<{ removedDecisions: number; removedSignals: number; removedSweeps: number }> {
+	/** The reviews with saved history whose files are not on this device. */
+	getMissingReviewIds(): string[] {
+		return this.unavailableReviewIds().filter((id) => this.isReviewFolderMissing?.(id));
+	}
+
+	private unavailableReviewIds(): string[] {
+		const ids = new Set(Object.keys(this.sweepRegistry));
+		for (const record of Object.values(this.sceneReviewIndex)) for (const id of record.batchIds) ids.add(id);
+		for (const record of [...Object.values(this.reviewDecisionIndex), ...Object.values(this.reviewerSignalIndex)]) {
+			if (record.sessionId) ids.add(record.sessionId);
+		}
+		return [...ids].filter((id) => this.isUnavailablePass(id));
+	}
+
+	/** `missing` names the reviews the author was told are not on this device. Any other review that can't be read stops the reset. */
+	async resetAllRevisionHistory(missing: readonly string[] = []): Promise<{ removedDecisions: number; removedSignals: number; removedSweeps: number }> {
 		const previous = Object.entries(this.sweepRegistry);
 		const live = new Set<string>();
 		for (const [id, entry] of previous) {
@@ -1573,12 +1589,7 @@ export class ReviewRegistryService {
 			throw new Error("Reviews changed. Try resetting history again.");
 		}
 		// Check after the asynchronous Word lookups, before mutating any index.
-		const ids = new Set(previous.map(([id]) => id));
-		for (const record of Object.values(this.sceneReviewIndex)) for (const id of record.batchIds) ids.add(id);
-		for (const record of [...Object.values(this.reviewDecisionIndex), ...Object.values(this.reviewerSignalIndex)]) {
-			if (record.sessionId) ids.add(record.sessionId);
-		}
-		if ([...ids].some(id => this.isUnavailablePass(id))) throw new Error("Some reviews are unavailable. Check sync before resetting history.");
+		if (this.unavailableReviewIds().some(id => !missing.includes(id) || !this.isReviewFolderMissing?.(id))) throw new Error("Some reviews are unavailable. Check sync before resetting history.");
 		const removedDecisions = Object.keys(this.reviewDecisionIndex).length;
 		const removedSignals = Object.keys(this.reviewerSignalIndex).length;
 		const removedSweeps = Object.keys(this.sweepRegistry).length;
@@ -1586,7 +1597,7 @@ export class ReviewRegistryService {
 		this.reviewDecisionIndex = {};
 		this.reviewerSignalIndex = {};
 		this.sceneReviewIndex = {};
-		for (const id of Object.keys(this.sweepRegistry)) this.resetSweepHistory(id, live.has(id));
+		for (const id of Object.keys(this.sweepRegistry)) this.resetSweepHistory(id, live.has(id) && !missing.includes(id));
 		this.rawAcceptances.clear();
 		this.rebuildReviewerStatsFromSignals();
 		await this.syncSceneInventory();
