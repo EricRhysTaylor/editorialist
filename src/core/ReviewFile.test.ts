@@ -689,3 +689,14 @@ describe("private text", () => {
 		for (const raw of plain) expect(() => reviewProse(raw)).not.toThrow();
 	});
 });
+
+it.each([
+	["a time under a line of its own", ["*Move.*", "", "She ran.", "", "Before 10:30 the street was empty."], "Before 10:30 the street was empty."],
+	["a memo's heading", ["She ran.", "", "## Memo", "", "He read it."], "## Memo"],
+	["a stamp", ["She ran.", "", "ImportedBy: Editorialist"], "ImportedBy: Editorialist"],
+	["a long line", ["*Move.*", "", `Before 10:30 ${"the street was empty and ".repeat(8)}`], "Before 10:30 the street was empty and the street was empty and the street was e…"],
+])("names the line that stops a scene: %s", async (_name, lines, named) => {
+	const scene = { path: "Novel/2.md", title: "2 Arrival", note: "2 Arrival" };
+	await expect(buildReviewFile("Novel", [scene], async () => ["Opening.", "", ...lines, "", "Ending."].join("\n"))).rejects
+		.toThrow(`“2 Arrival” — Change or remove this line. It looks like part of a review block: “${named}”`);
+});

@@ -1,5 +1,5 @@
 import { REVIEW_BLOCK_FENCE } from "./ReviewBlockFormat";
-import { holdsMemoHeading, holdsProperties, holdsReviewSection } from "./PrivateSections";
+import { findMemoHeading, findReviewSection, holdsProperties } from "./PrivateSections";
 import { UNCLOSED_COMMENT } from "./CommentCheck";
 import { removeCommentsAndFences, UNPAIRED_FENCE } from "./ProseScanner";
 import { noteHasAuthorQueryMarker } from "./AuthorQueryMarker";
@@ -183,6 +183,8 @@ function cut(
 	return left;
 }
 
+const shorten = (line: string): string => line.length > 80 ? line.slice(0, 79).trimEnd() + "…" : line;
+
 /** An author's question to the reviewer, and where it was in the text. */
 interface Question { text: string; at: number }
 
@@ -205,7 +207,7 @@ function extractProse(raw: string, passage: boolean) {
 	// Remove private annotations before parsing review syntax. Never expand embeds.
 	text = removeCommentsAndFences(text, (block, language) => {
 		// Older reviews can also be wrapped in an unlabelled Markdown fence.
-		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && !holdsReviewSection(block)) omittedBlocks++;
+		if (language.trim().toLowerCase() !== REVIEW_BLOCK_FENCE && findReviewSection(block) === undefined) omittedBlocks++;
 	}, (comment, at) => {
 		if (comment.startsWith("%%") && noteHasAuthorQueryMarker(comment)) questions.push({ text: comment, at });
 	});
@@ -221,9 +223,9 @@ function extractProse(raw: string, passage: boolean) {
 	if (OPEN_LINK_COMMENT.test(text)) throw new Error(UNCLOSED_COMMENT);
 	if (holdsProperties(text, afterHeader)) throw new Error(UNSURE_PROPERTIES);
 	// Nothing marks where a review without a fence ends, so its text can't be told from the scene's.
-	if (holdsReviewSection(text) || holdsMemoHeading(text) || /^[ \t]*(?:\x60{3,}|~{3,}|ImportedBy:\s*Editorialist)/im.test(text)) {
-		throw new Error(UNPAIRED_FENCE);
-	}
+	const reviewLine = findReviewSection(text) ?? findMemoHeading(text) ?? /^[ \t]*ImportedBy:\s*Editorialist.*/im.exec(text)?.[0];
+	if (reviewLine !== undefined) throw new Error(`Change or remove this line. It looks like part of a review block: “${shorten(reviewLine.trim())}”`);
+	if (/^[ \t]*(?:\x60{3,}|~{3,})/m.test(text)) throw new Error(UNPAIRED_FENCE);
 	return { text: text.replace(/\n{3,}/g, "\n\n").trim(), omittedBlocks, questions: questions.filter(({ at }) => at !== -1).map((question) => question.text) };
 }
 
