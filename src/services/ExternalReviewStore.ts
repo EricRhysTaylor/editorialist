@@ -6,6 +6,8 @@ import {
 	EXTERNAL_REVIEWS_FOLDER,
 	ExternalReviewError,
 	hasConflict,
+	isEventText,
+	isReviewText,
 	isSafeBatchId,
 	isScenePath,
 	isVaultPath,
@@ -92,6 +94,15 @@ const batchFolder = (batchId: string): string => `${EXTERNAL_REVIEWS_FOLDER}/${b
 const reviewPath = (batchId: string): string => `${batchFolder(batchId)}/${REVIEW_FILE}`;
 const eventPath = (batchId: string, id: string): string => `${batchFolder(batchId)}/${EVENTS_FOLDER}/${id}.json`;
 const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+/**
+ * Whether a file that isn't in an event's place can still be one that was renamed,
+ * moved or damaged. Without it the history has a gap, so only a file that is
+ * surely something else may be left out.
+ */
+const canBeEvent = (path: string, text: string): boolean => {
+	const start = text.trimStart();
+	return /[0-9a-f]{8}-[0-9a-f]{4}-/i.test(nameOf(path)) || !start || isEventText(text) || (start.startsWith("{") && !isReviewText(text));
+};
 const idKey = (sceneId: string | undefined): string => sceneId?.trim().toLowerCase() ?? "";
 
 /**
@@ -585,23 +596,24 @@ export class ExternalReviewStore {
 			problems.push({ path: eventsFolder, batchId, code: "unexpected", message: "The review history needs a folder." });
 			return null;
 		}
+		const strays: string[] = [];
 		for (const path of children) {
 			if (path === reviewPath(batchId) || path === eventsFolder) continue;
-			// The checksum above proves review.json is whole, so a copy beside it holds
-			// nothing it needs. A second folder can hold events that are missing here.
-			if (this.app.vault.getAbstractFileByPath(path) instanceof TFile) extras.push(path);
+			// A second folder can hold events that are missing here.
+			if (this.app.vault.getAbstractFileByPath(path) instanceof TFile) strays.push(path);
 			else problems.push({ path, batchId, code: "unexpected", message: "This folder is not part of the review." });
 		}
 		const events: ExternalReviewEvent[] = [];
 		const copies: Array<{ path: string; event: ExternalReviewEvent }> = [];
-		for (const path of this.childPaths(eventsFolder)) {
-			// Every event is a .json file.
-			if (!path.toLowerCase().endsWith(".json") && this.app.vault.getAbstractFileByPath(path) instanceof TFile) {
-				extras.push(path);
-				continue;
-			}
+		for (const path of [...strays, ...this.childPaths(eventsFolder)]) {
 			try {
-				const event = await parseEvent(await this.readText(path));
+				const text = await this.readText(path);
+				// The checksum above proves review.json is whole, so a copy of it holds nothing it needs.
+				if ((strays.includes(path) || !path.toLowerCase().endsWith(".json")) && !canBeEvent(path, text)) {
+					extras.push(path);
+					continue;
+				}
+				const event = await parseEvent(text);
 				if (!eventBelongsTo(event, review)) throw new ExternalReviewError("corrupt", "The event does not belong to this review.");
 				if (eventPath(batchId, event.id) === path) events.push(event);
 				else copies.push({ path, event });
@@ -733,6 +745,10 @@ export class ExternalReviewStore {
 		}));
 	}
 
+	private isPlaceOfSceneWithoutId(place: string): boolean {
+		return this.sorted().some((record) => !record.archived && record.review.scenes.some(({ sceneId }, index) => !idKey(sceneId) && record.placesOf(index).includes(place)));
+	}
+
 	/** Whether another note of the manuscript has this scene's id. */
 	private hasNoteWithId(id: string, bookFolder: string, exceptPath: string): boolean {
 		return this.app.vault.getMarkdownFiles().some((file) => normalizePath(file.path) !== exceptPath
@@ -772,7 +788,9 @@ export class ExternalReviewStore {
 			&& normalizePath(record.paths[other] ?? "") === path && hasSceneId(this.app, occupant, idKey(scene.sceneId)));
 		if (occupant && !isOtherScene) return hidden("id");
 		// A copy outside the manuscript can also be the scene, moved while its review could not be read.
-		return withId.some((file) => !this.isManuscriptNote(file, bookFolder) || elsewhere.includes(file)) ? hidden("missing") : "deleted";
+		// So can one at the place of a scene saved without an id. That scene's feedback shows there, so nothing else would tell the author.
+		return withId.some((file) => !this.isManuscriptNote(file, bookFolder) || elsewhere.includes(file) || (!occupant && this.isPlaceOfSceneWithoutId(file.path)))
+			? hidden("missing") : "deleted";
 	}
 
 	private isCutDestination(path: string): boolean {

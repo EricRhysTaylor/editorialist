@@ -2117,9 +2117,10 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	// One batch's scenes as they are now, with who made the batch. Null when
-	// the batch is gone from the scenes. With `notePaths`, only those scenes. A
-	// note in a folder left out of the manuscript is never opened.
-	private async collectBatchScenes(batchId: string, notePaths?: readonly string[]): Promise<{ entry: ReviewSweepRegistryEntry; scenes: EditorResponseSceneInput[]; reviewer: ReviewContributor | null } | null> {
+	// the batch is gone from the scenes. Notes `canOpen` refuses are skipped. A
+	// response needs them all: Word's changes are matched in order, so without a
+	// scene, "Stet." can land on the same change in another one.
+	private async collectBatchScenes(batchId: string, canOpen: (path: string) => boolean = () => true): Promise<{ entry: ReviewSweepRegistryEntry; scenes: EditorResponseSceneInput[]; reviewer: ReviewContributor | null } | null> {
 		const entry = this.getSweepRegistryEntry(batchId);
 		if (!entry || entry.status === "cleaned") return null;
 		const paths = [...entry.sceneOrder.filter((path) => entry.importedNotePaths.includes(path)), ...entry.importedNotePaths.filter((path) => !entry.sceneOrder.includes(path))];
@@ -2127,8 +2128,7 @@ export default class EditorialistPlugin extends Plugin {
 		let reviewer: ReviewContributor | null = null;
 		for (const path of paths) {
 			const file = this.app.vault.getAbstractFileByPath(path);
-			if (!(file instanceof TFile) || (notePaths && !notePaths.includes(path))) continue;
-			if (this.getActiveBookScopeInfo().target?.excludedFolders.some((folder) => isPathInFolderScope(path, folder))) continue;
+			if (!(file instanceof TFile) || !canOpen(path)) continue;
 			const text = this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
 			const session = this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null));
 			reviewer ??= [...session.suggestions, ...session.memos].find((item) => item.source.batchId === batchId)?.contributor ?? null;
@@ -2279,8 +2279,14 @@ export default class EditorialistPlugin extends Plugin {
 			new Notice("Add your name first. Word shows it on each of your comments.");
 			return null;
 		}
+		// A scene that was cut has no feedback here, but Word still has its changes.
+		// Naming it keeps another scene's answers off them.
+		const { importedNotePaths, sceneOrder } = batch.entry;
+		const withoutFeedback = sceneOrder
+			.filter((path) => !importedNotePaths.includes(path) && this.app.vault.getAbstractFileByPath(path) instanceof TFile)
+			.map((path): EditorResponseSceneInput => ({ notePath: path, sceneId: this.registry.getSceneIdForNotePath(path) ?? undefined, title: "", suggestions: [], memos: [] }));
 		const answers = wordAnswers({
-			batchId, scenes: batch.scenes, replies: this.registry.getEditorReplies(),
+			batchId, scenes: [...batch.scenes, ...withoutFeedback], replies: this.registry.getEditorReplies(),
 		});
 		if (answers.expected === 0) {
 			new Notice("Nothing to write yet. Reply to a comment, or reject a change, first.");
@@ -2560,7 +2566,10 @@ export default class EditorialistPlugin extends Plugin {
 	private async confirmClearingAnsweredPass(batchIds: readonly string[], notePaths?: readonly string[]): Promise<boolean> {
 		for (const batchId of batchIds) {
 			if (this.getSweepRegistryEntry(batchId)?.status !== "completed") continue;
-			const scenes = (await this.collectBatchScenes(batchId, notePaths))?.scenes ?? [];
+			// A note in a folder left out of the manuscript is never opened to ask.
+			const canOpen = (path: string): boolean => (!notePaths || notePaths.includes(path))
+				&& !this.getActiveBookScopeInfo().target?.excludedFolders.some((folder) => isPathInFolderScope(path, folder));
+			const scenes = (await this.collectBatchScenes(batchId, canOpen))?.scenes ?? [];
 			if (!batchResponder(scenes.flatMap((scene) => [...scene.suggestions, ...scene.memos]), batchId)) continue;
 			return await openEditorialistChoiceModal(this.app, {
 				title: "Clear feedback from scenes?",

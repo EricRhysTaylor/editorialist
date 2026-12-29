@@ -185,7 +185,7 @@ describe("ExternalReviewStore packages", () => {
 		await expect(store.setArchived("batch-a", true)).rejects.toThrow();
 	});
 
-	it("keeps a review visible beside a conflict copy, which it never reads or changes", async () => {
+	it("keeps a review visible beside a conflict copy, which it never uses or changes", async () => {
 		const { vault, store } = await setup();
 		await store.create(input());
 		const event = await store.recordDecision({ batchId: "batch-a", itemKey: "0.1", decision: "accepted" });
@@ -231,6 +231,43 @@ describe("ExternalReviewStore packages", () => {
 		await store.load();
 		expect(store.status("batch-a")).toBe("corrupt");
 		expect(store.blocksFor(SCENE, "scn-1")).toEqual([]);
+	});
+
+	// An event the store does not know about can be a move or an archive.
+	it.each([
+		["with an ending added", "events/ID.json.bak", 0],
+		["with another ending", "events/ID.txt", 0],
+		["with another name", "events/old.bak", 0],
+		["with another name and cut short", "events/old.bak", 60],
+		["with an ending added and cut short", "events/ID.json.bak", 3],
+		["with another name and emptied", "events/old.bak", -1],
+		["moved beside the review", "ID.json", 0],
+		["moved beside the review with another name", "old.json", 0],
+	])("holds a review whose only move event was left %s", async (_how, name, length) => {
+		const { vault, store } = await setup();
+		await store.create(withoutId());
+		vault.remove(SCENE);
+		vault.scene("Book/New.md");
+		await store.recordRename(SCENE, "Book/New.md");
+		// Other writing is at the old place now, and must not get this feedback.
+		vault.put(SCENE, "Other writing.");
+		const folder = `${ROOT}/batch-a`, path = [...vault.texts.keys()].find((each) => each.startsWith(`${folder}/events/`))!, text = vault.texts.get(path)!;
+		const id = path.slice(path.lastIndexOf("/") + 1, -5);
+		vault.remove(path);
+		vault.put(`${folder}/${name.replace("ID", id)}`, length < 0 ? "" : length ? text.slice(0, length) : text);
+		await store.load();
+		expect(store.status("batch-a")).toBe("corrupt");
+		expect(store.extraFiles).toEqual([]);
+		expect(store.blocksFor(SCENE)).toEqual([]);
+		// Putting the event back frees the review.
+		vault.remove(`${folder}/${name.replace("ID", id)}`);
+		vault.put(path, text);
+		await store.load();
+		expect(store.status("batch-a")).toBe("ready");
+		expect(store.blocksFor("Book/New.md")).toHaveLength(1);
+		vault.put(`${path}.bak`, text);
+		await store.load();
+		expect([store.status("batch-a"), store.extraFiles]).toEqual(["ready", [`${path}.bak`]]);
 	});
 
 	it("calls only a review without a folder missing", async () => {
@@ -907,7 +944,9 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 			expect(now.blocksFor(TWO, "scn-1").filter((text) => text.includes("batch-a"))).toEqual([]);
 			expect(now.hasBlockFor("batch-a", TWO, "scn-1")).toBe(false);
 			expect(now.liveSceneCount("batch-a")).toBe(0);
-			expect(now.hiddenScenes()).toEqual(where === "another review" ? [{ path: TWO, sceneId: "scn-2", reason: "id", notes: [] }] : []);
+			expect(now.hiddenScenes()).toEqual(where === "another review" ? [{ path: TWO, sceneId: "scn-2", reason: "id", notes: [] }]
+				// The other scene has no ID, so its feedback still shows and says nothing about this one.
+				: where === "an archived review" ? [] : [{ path: SCENE, sceneId: "scn-1", reason: "missing", notes: [] }]);
 		}
 	});
 
