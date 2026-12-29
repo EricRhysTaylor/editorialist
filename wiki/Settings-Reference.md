@@ -1,4 +1,4 @@
-Editorialist's settings are organized into three tabs: **Core**, **Contributors**, and **Configuration**. Core is the dashboard; Configuration holds your manuscript, your name and Editorialist's folders, tracking, cut files, notes an AI writes into scenes, effort estimates, and maintenance.
+Editorialist's settings are organized into three tabs: **Core**, **Contributors**, and **Configuration**. Core is the dashboard; Configuration holds your manuscript, your name and Editorialist's folders, tracking, cut files, effort estimates, and maintenance.
 
 On Obsidian 1.13 or later, the search box in Obsidian's settings finds Editorialist's main settings, such as the manuscript target, the name on your comments, the cut folder, contributors, and backups. Choosing one opens Editorialist's settings at that section.
 
@@ -151,12 +151,6 @@ The archive is a per-scene cut file — one per scene, named after the scene and
 - **Cut folder** — a path field. Leave empty to use the default: a **Cut** folder inside the book's folder when there is an active book, otherwise a **Cut** folder beside each scene.
 - **Save** / **Use default** buttons apply your folder or go back to the default.
 - If a scene sits outside the active book folder, cut files fall back to that scene's own folder.
-
-### Notes an AI writes into a scene
-
-Off by default. If an AI can edit your vault, it may write its revision notes straight into a scene instead of giving you text to paste. With **Look for notes an AI wrote into a scene** on, opening the launcher on such a scene offers to bring those notes in for review. It never changes your writing on its own.
-
-When you import a typed review block, Editorialist updates that block in the scene to identify the pass. If saving the import fails, it tries to put the original block back. If the imported block changed or cannot be found, the original may not be restored. Check the scene before retrying after an error.
 
 ### Revision effort estimate
 
