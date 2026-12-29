@@ -203,18 +203,23 @@ export class ExternalReviewStore {
 	blocksFor(path: string, sceneId?: string): string[] {
 		const notePath = normalizePath(path);
 		if (this.isCutDestination(notePath)) return [];
-		const blocks: string[] = [];
-		for (const { review, archived, paths, bookFolder } of this.sorted()) {
-			// A pass is one unit for both inventory and editing. Never expose
-			// a subset under an unavailable pass identity.
-			if (archived || paths.includes(null) || (bookFolder && !isPathInFolderScope(notePath, bookFolder))) continue;
-			const matches = review.scenes.filter((scene, index) =>
-				this.belongsTo(scene, paths[index] ?? null, notePath, idKey(sceneId), bookFolder));
-			// Conflicting move events or two source scenes targeting one note
-			// cannot safely share a session or item IDs.
-			if (matches.length === 1 && matches[0]) blocks.push(matches[0].block);
-		}
-		return blocks;
+		return this.sorted().flatMap((record) => this.blockIn(record, notePath, idKey(sceneId)) ?? []);
+	}
+
+	/** Whether this review has feedback for the note now. */
+	hasBlockFor(batchId: string, path: string, sceneId?: string): boolean {
+		const record = this.records.get(batchId), notePath = normalizePath(path);
+		return record !== undefined && !this.isCutDestination(notePath) && this.blockIn(record, notePath, idKey(sceneId)) !== undefined;
+	}
+
+	private blockIn({ review, archived, paths, bookFolder }: StoredReview, notePath: string, noteId: string): string | undefined {
+		// A pass is one unit for both inventory and editing. Never expose
+		// a subset under an unavailable pass identity.
+		if (archived || paths.includes(null) || (bookFolder && !isPathInFolderScope(notePath, bookFolder))) return undefined;
+		const matches = review.scenes.filter((scene, index) => this.belongsTo(scene, paths[index] ?? null, notePath, noteId, bookFolder));
+		// Conflicting move events or two source scenes targeting one note
+		// cannot safely share a session or item IDs.
+		return matches.length === 1 ? matches[0]?.block : undefined;
 	}
 
 	/** Tells a missing package from an archived, damaged or unreadable one. */
@@ -577,11 +582,12 @@ export class ExternalReviewStore {
 		return [...notes, ...files.filter((file) => places.includes(file.path) && !notes.includes(file) && !this.app.metadataCache.getFileCache(file))];
 	}
 
-	/** For each scene that locks its pass because several notes have its id: those notes. */
-	clashingNotes(): string[][] {
+	/** For each scene that locks its pass: the notes that have its id, or none when the notes can't settle it. */
+	disputes(): string[][] {
 		return this.sorted().flatMap((record) => record.archived ? [] : record.paths.flatMap((path, index) => {
-			const notes = path === null ? this.disputedNotes(record.review, record.events, record.bookFolder, index) : [];
-			return notes.length > 1 ? [notes.map((file) => file.path).sort()] : [];
+			if (path !== null) return [];
+			const notes = this.disputedNotes(record.review, record.events, record.bookFolder, index);
+			return [notes.length > 1 ? notes.map((file) => file.path).sort() : []];
 		}));
 	}
 

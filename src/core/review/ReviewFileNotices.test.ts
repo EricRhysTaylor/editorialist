@@ -1,20 +1,23 @@
 import { expect, it } from "vitest";
 import { reviewFileNotices } from "./ReviewFileNotices";
 
-const quiet = { isDisputed: false, clashingNotes: [], extraFiles: [], hasUnreadableFiles: false };
+const quiet = { disputes: [], extraFiles: [], hasUnreadableFiles: false };
 
 it("says nothing when every review file is in order", () => {
 	expect(reviewFileNotices(quiet)).toEqual([]);
 });
 
 it("names the two notes that share a scene's ID", () => {
-	expect(reviewFileNotices({ ...quiet, isDisputed: true, clashingNotes: [["Book/Three.md", "Book/Two.md"]] })).toEqual([
+	expect(reviewFileNotices({ ...quiet, disputes: [["Book/Three.md", "Book/Two.md"]] })).toEqual([
 		"These notes have the same scene ID: “Book/Three.md” and “Book/Two.md”. Their review opens again once only one of them has it.",
 	]);
 });
 
 it("points at the Reviews folder when no notes can be named", () => {
-	expect(reviewFileNotices({ ...quiet, isDisputed: true })).toEqual(["Conflicting scene moves. Check the Reviews folder and sync before continuing."]);
+	const held = "Conflicting scene moves. Check the Reviews folder and sync before continuing.";
+	expect(reviewFileNotices({ ...quiet, disputes: [[], []] })).toEqual([held]);
+	// Another review's clash does not stand in for it.
+	expect(reviewFileNotices({ ...quiet, disputes: [["A.md", "B.md"], []] })).toEqual([expect.stringContaining("“A.md” and “B.md”"), held]);
 });
 
 it("names an extra file, apart from files that could not be opened", () => {

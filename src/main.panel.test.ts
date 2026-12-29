@@ -150,3 +150,23 @@ it("does not offer Clean for a pass that reopened, whatever its decision counts 
 	});
 	expect(plugin.getCleanableBatchIds()).toEqual(["completed"]);
 });
+
+it("won't accept a suggestion once its separate review no longer has feedback for the open note", () => {
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+	let isServed = true;
+	const hasBlockFor = vi.fn(() => isServed);
+	const suggestion = { id: "s1", operation: "edit", executionMode: "direct", status: "pending", source: { batchId: "word-1" },
+		location: { primary: { startOffset: 0, endOffset: 3, matchType: "exact" } }, payload: { original: "Rain", revised: "Snow" } };
+	Object.assign(plugin, {
+		hasReviewSessionContext: () => true, getSuggestionById: () => suggestion, store: { getSession: () => ({ notePath: "Book/One.md" }) },
+		registry: { isSeparateReviewPass: (id: string) => id === "word-1", getSceneIdForNotePath: () => "scn-1" },
+		importEngine: { externalReviews: { hasBlockFor } },
+	});
+	expect(plugin.canAcceptSuggestion("s1")).toBe(true);
+	expect(hasBlockFor).toHaveBeenCalledWith("word-1", "Book/One.md", "scn-1");
+	isServed = false;
+	expect(plugin.canAcceptSuggestion("s1")).toBe(false);
+	// A block in the note itself is not a separate review's.
+	suggestion.source.batchId = "pasted";
+	expect(plugin.canAcceptSuggestion("s1")).toBe(true);
+});

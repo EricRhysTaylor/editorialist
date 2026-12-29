@@ -597,8 +597,7 @@ export default class EditorialistPlugin extends Plugin {
 					await packages.load();
 					await this.registry.registerReviewFiles(packages.knownBatchIds());
 					const notices = reviewFileNotices({
-						isDisputed: packages.list().some(pass => !pass.archived && pass.scenePaths.includes(null)),
-						clashingNotes: packages.clashingNotes(), extraFiles: packages.extraFiles, hasUnreadableFiles: packages.issues.length > 0,
+						disputes: packages.disputes(), extraFiles: packages.extraFiles, hasUnreadableFiles: packages.issues.length > 0,
 					});
 					// Every saved decision reads the files again. Say a thing once, until it changes.
 					for (const notice of notices) if (!shownNotices.has(notice)) new Notice(notice);
@@ -3123,6 +3122,10 @@ export default class EditorialistPlugin extends Plugin {
 		if (!suggestion || suggestion.status !== "pending") {
 			return false;
 		}
+		// The open session was built earlier. The review can have been held, or have lost this note, since.
+		const { batchId } = suggestion.source, path = this.store.getSession()?.notePath;
+		if (batchId && path && this.registry.isSeparateReviewPass(batchId)
+			&& !this.importEngine.externalReviews?.hasBlockFor(batchId, path, this.registry.getSceneIdForNotePath(path))) return false;
 
 		return canApplySuggestionDirectly(suggestion);
 	}

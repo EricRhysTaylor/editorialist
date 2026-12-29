@@ -424,11 +424,11 @@ describe("ExternalReviewStore scene matching", () => {
 		const writes = vault.writes.length;
 		const next = await reload(vault.app);
 		expect(next.status("batch-a")).toBe("conflict");
-		expect(next.clashingNotes()).toEqual([["Book/Three.md", "Book/Two.md"]]);
+		expect(next.disputes()).toEqual([["Book/Three.md", "Book/Two.md"]]);
 		expect(next.blocksFor("Book/Two.md", "scn-1")).toEqual([]);
 		vault.remove("Book/Three.md");
 		expect(next.status("batch-a")).toBe("ready");
-		expect(next.clashingNotes()).toEqual([]);
+		expect(next.disputes()).toEqual([]);
 		expect(next.blocksFor("Book/Two.md", "scn-1")).toEqual([block("batch-a")]);
 		expect(next.blocksFor(stable, "scn-2")).toHaveLength(1);
 		expect(vault.writes).toHaveLength(writes);
@@ -437,8 +437,10 @@ describe("ExternalReviewStore scene matching", () => {
 		vault.scene("Book/Four.md", "scn-1");
 		await next.recordRename("Book/Two.md", "Book/Four.md");
 		expect((await reload(vault.app)).blocksFor("Book/Four.md", "scn-1")).toEqual([block("batch-a")]);
+		expect(next.hasBlockFor("batch-a", "Book/Four.md", "scn-1")).toBe(true);
 		vault.put("Book/Three.md", "Not read yet.");
 		expect(next.status("batch-a")).toBe("conflict");
+		expect(next.hasBlockFor("batch-a", "Book/Four.md", "scn-1")).toBe(false);
 	});
 
 	it("holds a disputed scene move unless explicitly archived", async () => {
