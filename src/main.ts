@@ -4,6 +4,7 @@ import { folderPlanKey } from "./core/ManuscriptReassociation";
 import { BackupOrchestrator } from "./orchestrators/BackupOrchestrator";
 import { ManuscriptReconnectionOrchestrator } from "./orchestrators/ManuscriptReconnectionOrchestrator";
 import { radialBookChoices, type RadialBookChoice } from "./core/RadialBookChoices";
+import { hiddenFeedbackReporter } from "./core/review/HiddenFeedbackNotices";
 import { manuscriptScopeKey, createManuscriptTarget, normalizeManuscriptTarget, type ManuscriptTarget } from "./core/ManuscriptTarget";
 import { ManuscriptTargetModal } from "./ui/ManuscriptTargetModal";
 import { t } from "./i18n";
@@ -355,6 +356,7 @@ export default class EditorialistPlugin extends Plugin {
 	});
 	private manuscriptRenameQueue: Promise<void> = Promise.resolve();
 	private readonly workflow = new ReviewWorkflowService(this.store, this.registry, {
+		noteExists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof TFile,
 		isReviewTargetPath: (path) => this.isManuscriptTargetPath(path),
 		clearReviewSelection: async () => {
 			this.store.selectSuggestion(null);
@@ -594,23 +596,15 @@ export default class EditorialistPlugin extends Plugin {
 			const packages = new ExternalReviewStore(this.app, () => this.getCutFolderOverride());
 			this.importEngine.externalReviews = packages;
 			this.registry.hasReviewFiles = id => packages.hasReviewFiles(id);
-			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.registry.liveSceneCount = id => packages.liveSceneCount(id);
-			packages.links = {
-				read: () => this.registry.getSceneLinks(),
-				save: (changes, idChange) => {
-					this.inventoryRescanDebouncer.schedule();
-					void this.registry.saveSceneLinks(changes, idChange)
-						.catch((error: unknown) => console.error("Editorialist: a scene's changed note could not be saved", error));
-				},
-			};
-			packages.moves = {
-				read: () => this.registry.getPendingSceneMoves(),
-				save: (batchId, events) => this.registry.savePendingSceneMoves(batchId, events),
-			};
-			this.registerEvent(this.app.metadataCache.on("changed", (file, text) => packages.noteChanged(file, text)));
-			this.registerEvent(this.app.vault.on("delete", file => packages.noteDeleted(file.path, file)));
+			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
+			this.reportHiddenFeedback = hiddenFeedbackReporter(() => packages.loaded ? packages.hiddenScenes() : null, (notice) => new Notice(notice, 12000));
+			this.registerEvent(this.app.metadataCache.on("changed", (file) => {
+				if (!packages.isReviewedPlace(file.path) || !this.reportHiddenFeedback()) return;
+				this.resyncSessionForActiveNote();
+				this.inventoryRescanDebouncer.schedule();
+			}));
 			const startReviewFiles = async () => {
 				let timer: number | undefined;
 				const readFiles = async () => {
@@ -618,6 +612,7 @@ export default class EditorialistPlugin extends Plugin {
 					await this.registry.registerReviewFiles(packages.knownBatchIds());
 					if (packages.list().some(pass => !pass.archived && pass.scenePaths.includes(null))) new Notice("Conflicting scene moves. Check the Reviews folder and sync before continuing.");
 					if (packages.issues.length) new Notice("Some review files could not be opened. Check the Reviews folder and sync.");
+					this.reportHiddenFeedback();
 					await this.registry.syncSceneInventory();
 					this.store.clearUnavailableSweeps(id => this.registry.isSeparateReviewPass(id) && packages.status(id) !== "ready");
 					this.resyncSessionForActiveNote();
@@ -4216,11 +4211,13 @@ export default class EditorialistPlugin extends Plugin {
 	// shows the batch as resumable and the panel can offer a scene with nothing
 	// left to review. Rescanning on delete closes that window; deletes are rare
 	// and a folder delete coalesces into one scan.
+	private reportHiddenFeedback: () => boolean = () => false;
+
 	private readonly inventoryRescanDebouncer = new TrailingDebouncer(
 		() => {
 			if (this.movingReviews) return;
 			if (this.reconnection.busy || this.backgroundScan) { this.inventoryRescanDebouncer.schedule(); return; }
-			this.backgroundScan = this.registry.syncSceneInventory().then(() => this.refreshReviewPanel())
+			this.backgroundScan = this.registry.syncSceneInventory().then(() => { this.reportHiddenFeedback(); this.refreshReviewPanel(); })
 				.catch(() => { new Notice("Could not refresh review inventory. Check sync."); })
 				.finally(() => { this.backgroundScan = undefined; });
 		},

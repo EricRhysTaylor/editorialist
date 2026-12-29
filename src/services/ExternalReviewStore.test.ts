@@ -9,11 +9,10 @@ import { ContributorDirectory } from "../state/ContributorDirectory";
 import { getEndableRoundBatches } from "../orchestrators/EndReviewRound";
 import { buildCompletedSweepNextSteps, isBatchFinished, isBatchReadyToClean } from "../core/review/SweepCompletion";
 import { TFile, TFolder, type App } from "obsidian";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createReviewBlock } from "../core/ReviewBlockFormat";
 import type { ExternalReviewInput } from "../core/review/ExternalReviewPackage";
-import { normalizePendingMoves, normalizeSceneLinks, type SceneLinks } from "../core/review/SceneLinks";
-import { ExternalReviewStore, type SceneIdChange } from "./ExternalReviewStore";
+import { ExternalReviewStore } from "./ExternalReviewStore";
 
 const ROOT = "Editorialist/Reviews";
 const SCENE = "Book/One.md";
@@ -27,7 +26,6 @@ function makeVault() {
 	const writes: string[] = [];
 	const unreadable = new Set<string>();
 	const workspace = { layoutReady: true };
-	let created = 0;
 	const parentOf = (path: string) => nodes.get(path.slice(0, path.lastIndexOf("/")));
 	const add = (path: string, node: TFile | TFolder): void => {
 		node.path = path;
@@ -41,11 +39,7 @@ function makeVault() {
 			const folder = segments.slice(0, index + 1).join("/");
 			if (!nodes.has(folder)) add(folder, new TFolder());
 		});
-		if (!nodes.has(path)) {
-			const file = new TFile();
-			file.stat = { ctime: ++created, mtime: 0, size: 0 };
-			add(path, file);
-		}
+		if (!nodes.has(path)) add(path, new TFile());
 		texts.set(path, text);
 	};
 	const remove = (path: string): void => {
@@ -72,7 +66,6 @@ function makeVault() {
 				if (unreadable.has(file.path)) throw new Error("offline");
 				return texts.get(file.path) ?? "";
 			},
-			cachedRead: async (file: TFile) => texts.get(file.path) ?? "",
 		},
 		fileManager: { trashFile: async (file: TFile) => { writes.push(file.path); remove(file.path); } },
 		metadataCache: { getFileCache: (file: TFile) => ids.has(file.path) ? { frontmatter: { id: ids.get(file.path), editorial_id: secondary.get(file.path), Class: classes.get(file.path) } } : null },
@@ -81,26 +74,7 @@ function makeVault() {
 		put(path, "Manuscript prose.");
 		if (id) ids.set(path, id);
 	};
-	// As in Obsidian, a renamed note or folder stays the same object, and so does everything in it.
-	const rename = (from: string, to: string): void => {
-		const node = nodes.get(from), parent = parentOf(from);
-		if (!node) throw new Error(`Nothing at ${from}.`);
-		if (parent instanceof TFolder) parent.children.splice(parent.children.indexOf(node), 1);
-		const inside = [...nodes].filter(([path]) => path.startsWith(`${from}/`));
-		nodes.delete(from);
-		for (const [path] of inside) nodes.delete(path);
-		add(to, node);
-		for (const [path, child] of inside) {
-			child.path = to + path.slice(from.length);
-			nodes.set(child.path, child);
-		}
-		for (const values of [texts, ids]) {
-			const moved = [...values].filter(([path]) => path === from || path.startsWith(`${from}/`));
-			for (const [path] of moved) values.delete(path);
-			for (const [path, value] of moved) values.set(to + path.slice(from.length), value);
-		}
-	};
-	return { app, texts, ids, secondary, classes, writes, unreadable, workspace, put, remove, scene, rename };
+	return { app, texts, ids, secondary, classes, writes, unreadable, workspace, put, remove, scene };
 }
 
 const block = (batchId: string, note = "Tighten this."): string =>
@@ -417,501 +391,6 @@ describe("ExternalReviewStore scene matching", () => {
 	});
 });
 
-describe("ExternalReviewStore when a scene's note changes id or is deleted", () => {
-	const TWO = "Book/Two.md";
-	const two = (): ExternalReviewInput => ({ ...input(), scenes: [...input().scenes, { path: TWO, sceneId: "scn-2", block: block("batch-a", "Second") }] });
-
-	// Obsidian and the plugin's own data, both of which outlive a restart.
-	async function open(pass: ExternalReviewInput = input()) {
-		const vault = makeVault();
-		for (const { path, sceneId } of pass.scenes) {
-			vault.scene(path, sceneId);
-			vault.put(path, `Prose of ${path}.`);
-		}
-		let saved = "{}";
-		const idChanges: SceneIdChange[] = [];
-		const start = async (): Promise<ExternalReviewStore> => {
-			const store = new ExternalReviewStore(vault.app);
-			store.links = {
-				read: () => normalizeSceneLinks(JSON.parse(saved)),
-				save: (changes, idChange) => {
-					saved = JSON.stringify(Object.fromEntries(Object.entries({ ...JSON.parse(saved), ...changes }).filter(([, link]) => link)));
-					if (idChange) idChanges.push(idChange);
-				},
-			};
-			await store.load();
-			return store;
-		};
-		const app = { store: await start() };
-		await app.store.create(pass);
-		const fileAt = (path: string): TFile => vault.app.vault.getAbstractFileByPath(path) as TFile;
-		return {
-			vault, app, idChanges,
-			restart: async () => { app.store = await start(); },
-			edit: (path: string, id: string | undefined, text = vault.texts.get(path) ?? "") => {
-				vault.texts.set(path, text);
-				vault.ids.set(path, id ?? "");
-				app.store.noteChanged(fileAt(path), `---\nid: ${id ?? ""}\n---\n${text}`);
-			},
-			drop: (path: string) => {
-				const file = fileAt(path);
-				vault.remove(path);
-				vault.ids.delete(path);
-				app.store.noteDeleted(path, file);
-			},
-			write: (path: string, id: string | undefined, text: string) => {
-				vault.scene(path, id);
-				vault.put(path, text);
-				app.store.noteChanged(fileAt(path), text);
-			},
-			shown: (path: string) => app.store.blocksFor(path, vault.ids.get(path)),
-		};
-	}
-
-	it.each([["changed", "scn-9"], ["removed", undefined]])("keeps feedback on a scene whose id was %s, after a rename and a restart too", async (_name, id) => {
-		const { app, vault, edit, shown, restart, idChanges } = await open();
-		edit(SCENE, id);
-		expect(shown(SCENE)).toEqual([block("batch-a")]);
-		expect(app.store.liveSceneCount("batch-a")).toBe(1);
-		expect(idChanges).toEqual([{ path: SCENE, from: "scn-1", to: id ?? "" }]);
-		vault.rename(SCENE, "Book/Renamed.md");
-		await app.store.recordRename(SCENE, "Book/Renamed.md");
-		await restart();
-		edit("Book/Renamed.md", id, "The author rewrote it.");
-		expect(shown("Book/Renamed.md")).toEqual([block("batch-a")]);
-	});
-
-	it("follows an id that changes before the note's rename is recorded", async () => {
-		const { app, vault, edit, shown } = await open();
-		vault.rename(SCENE, TWO);
-		edit(TWO, "scn-9");
-		await app.store.recordRename(SCENE, TWO);
-		expect(shown(TWO)).toHaveLength(1);
-	});
-
-	it("follows an id that changes again, and one that is put back", async () => {
-		const { edit, shown, restart } = await open();
-		edit(SCENE, "scn-8");
-		await restart();
-		edit(SCENE, "scn-9");
-		await restart();
-		expect(shown(SCENE)).toHaveLength(1);
-		edit(SCENE, "scn-1");
-		await restart();
-		expect(shown(SCENE)).toHaveLength(1);
-	});
-
-	it("stays with the scene, not its copy, when the scene gets a new id", async () => {
-		const { vault, edit, shown } = await open();
-		vault.scene("Book/Copy.md", "scn-1");
-		vault.scene("Backup/One.md", "scn-1");
-		edit(SCENE, "scn-9");
-		expect(shown(SCENE)).toHaveLength(1);
-		expect(shown("Book/Copy.md")).toEqual([]);
-	});
-
-	it.each([["with an id", "scn-9"], ["without one", undefined]])("gives a new note %s in a deleted scene's place nothing", async (_name, id) => {
-		for (const pass of [input(), withoutId()]) for (const linked of [false, true]) {
-			const { app, vault, drop, edit, write, shown, restart } = await open(pass);
-			if (linked) edit(SCENE, undefined);
-			drop(SCENE);
-			write(SCENE, id, "Another scene.");
-			expect(shown(SCENE)).toEqual([]);
-			expect(app.store.liveSceneCount("batch-a")).toBe(0);
-			vault.rename(SCENE, TWO);
-			await app.store.recordRename(SCENE, TWO);
-			vault.rename(TWO, SCENE);
-			await app.store.recordRename(TWO, SCENE);
-			edit(SCENE, "scn-10");
-			await app.store.recordRename("Book", "Novel", true);
-			vault.rename("Book", "Novel");
-			await restart();
-			expect(shown("Novel/One.md")).toEqual([]);
-		}
-	});
-
-	it("gives nothing to a new note that sync writes over the scene, and keeps the review open", async () => {
-		const { app, edit, shown } = await open();
-		edit(SCENE, "scn-9", "Another scene, saved in one step.");
-		expect(shown(SCENE)).toEqual([]);
-		// Its feedback is hidden, so the pass must not finish without the author.
-		expect(app.store.liveSceneCount("batch-a")).toBe(1);
-	});
-
-	it("gives nothing to a note without words, which could be any note", async () => {
-		const { edit, shown, restart } = await open();
-		edit(SCENE, "scn-1", "");
-		await restart();
-		edit(SCENE, "scn-9", "");
-		expect(shown(SCENE)).toEqual([]);
-	});
-
-	it("follows the ids when two notes are swapped outside Obsidian", async () => {
-		const { vault, edit, shown } = await open(two());
-		const [one, second] = [vault.texts.get(SCENE), vault.texts.get(TWO)];
-		edit(SCENE, "scn-2", second);
-		edit(TWO, "scn-1", one);
-		expect(shown(SCENE)).toEqual([block("batch-a", "Second")]);
-		expect(shown(TWO)).toEqual([block("batch-a")]);
-	});
-
-	it("keeps a scene's own feedback when it is given a deleted scene's id", async () => {
-		const { app, drop, edit, shown } = await open(two());
-		drop(TWO);
-		expect(app.store.liveSceneCount("batch-a")).toBe(1);
-		edit(SCENE, "scn-2");
-		expect(shown(SCENE)).toEqual([block("batch-a")]);
-	});
-
-	it.each([["with an id", input()], ["without one", withoutId()]])("shows feedback again when a deleted scene %s comes back", async (_name, pass) => {
-		const { drop, write, shown, restart } = await open(pass);
-		const id = pass.scenes[0]?.sceneId;
-		drop(SCENE);
-		await restart();
-		write(SCENE, id, `Prose of ${SCENE}.`);
-		expect(shown(SCENE)).toHaveLength(1);
-		write(SCENE, id, "Edited since.");
-		expect(shown(SCENE)).toHaveLength(1);
-	});
-
-	it("gives a new note in a cut scene's place nothing, and the scene its feedback when it is put back", async () => {
-		const { app, vault, shown, write } = await open(withoutId());
-		const cut = "Book/Cut/One.md";
-		vault.put("Book/Cut/Other.md", "");
-		vault.rename(SCENE, cut);
-		await app.store.recordRename(SCENE, cut);
-		write(SCENE, undefined, "Another scene.");
-		expect(shown(SCENE)).toEqual([]);
-		vault.remove(SCENE);
-		vault.rename(cut, SCENE);
-		await app.store.recordRename(cut, SCENE);
-		expect(shown(SCENE)).toHaveLength(1);
-	});
-
-	it("counts the scenes that still exist, shown or not", async () => {
-		const { app, vault } = await open(two());
-		expect(app.store.liveSceneCount("batch-a")).toBe(2);
-		expect(app.store.liveSceneCount("missing")).toBeUndefined();
-		// Hidden because two notes share its id, but not gone.
-		vault.remove(TWO);
-		vault.scene("Book/Copy A.md", "scn-2");
-		vault.scene("Book/Copy B.md", "scn-2");
-		expect(app.store.blocksFor("Book/Copy A.md", "scn-2")).toEqual([]);
-		expect(app.store.liveSceneCount("batch-a")).toBe(2);
-		vault.remove("Book/Copy A.md");
-		vault.remove("Book/Copy B.md");
-		// A cut file and a copy of the whole book keep the id without being the scene.
-		vault.scene("Book/Cut/Two.md", "scn-2");
-		vault.scene("Backup/Two.md", "scn-2");
-		expect(app.store.liveSceneCount("batch-a")).toBe(1);
-	});
-});
-
-describe("ExternalReviewStore renames made while a review can't be read", () => {
-	const ONE = "Book/One.md", TWO = "Book/Two.md", THREE = "Book/Three.md";
-	const pass = (...paths: string[]): ExternalReviewInput => ({
-		batchId: "batch-a", importedAt: 10, bookFolder: "Book", scenes: paths.map((path) => ({ path, block: block("batch-a", `About ${path}`) })),
-	});
-	const about = (path: string): string[] => [block("batch-a", `About ${path}`)];
-
-	// The plugin's own data, which outlives a restart.
-	function ownData() {
-		const data = { links: {} as SceneLinks, moves: {} as Record<string, string[]> };
-		const connect = (store: ExternalReviewStore): ExternalReviewStore => {
-			store.links = {
-				read: () => data.links,
-				save: (changes) => { data.links = normalizeSceneLinks({ ...data.links, ...changes }); },
-			};
-			store.moves = {
-				read: () => data.moves,
-				save: async (batchId, events) => { data.moves = normalizePendingMoves({ ...data.moves, [batchId]: events }); },
-			};
-			return store;
-		};
-		return { data, connect };
-	}
-
-	// A pass over notes without ids, read once and then damaged.
-	async function damaged(...paths: string[]) {
-		const vault = makeVault();
-		for (const path of paths) vault.scene(path);
-		const { data, connect } = ownData();
-		const store = connect(new ExternalReviewStore(vault.app));
-		await store.create(pass(...paths));
-		const other = await reload(vault.app);
-		vault.unreadable.add(reviewFile());
-		await store.load();
-		expect(store.status("batch-a")).toBe("unavailable");
-		const rename = async (from: string, to: string, folder = false): Promise<void> => {
-			vault.rename(from, to);
-			await store.recordRename(from, to, folder);
-		};
-		const readable = async (): Promise<void> => { vault.unreadable.clear(); await store.load(); };
-		const eventCount = (): number => [...vault.texts.keys()].filter((path) => path.includes("/events/")).length;
-		const restart = async (): Promise<ExternalReviewStore> => {
-			const next = connect(new ExternalReviewStore(vault.app));
-			await next.load();
-			return next;
-		};
-		return { vault, store, other, rename, readable, eventCount, restart, data };
-	}
-
-	// Runs with every save failing.
-	async function withFullDisk(vault: ReturnType<typeof makeVault>, run: () => Promise<void>): Promise<void> {
-		const create = vault.app.vault.create;
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		vault.app.vault.create = async () => { throw new Error("disk full"); };
-		try { await run(); } finally {
-			vault.app.vault.create = create;
-			warn.mockRestore();
-		}
-	}
-
-	it.each([
-		["a scene twice", [[ONE, TWO], [TWO, THREE]], THREE],
-		["the book folder", [["Book", "Novel"]], "Novel/One.md"],
-		["the scene and then the book folder", [[ONE, TWO], ["Book", "Novel"]], "Novel/Two.md"],
-		["the scene out of the book", [[ONE, "Other/One.md"]], "Other/One.md"],
-	] as const)("follows %s and saves it once", async (_name, renames, now) => {
-		const { vault, store, rename, readable, eventCount } = await damaged(ONE);
-		for (const [from, to] of renames) await rename(from, to, !from.endsWith(".md"));
-		await readable();
-		const listed = store.list()[0]?.scenePaths;
-		expect(listed).toEqual([now]);
-		const events = eventCount();
-		await store.load();
-		expect(eventCount()).toBe(events);
-		expect((await reload(vault.app)).list()[0]?.scenePaths).toEqual([now]);
-	});
-
-	it("follows two scenes that swapped names", async () => {
-		const { store, rename, readable } = await damaged(ONE, TWO);
-		await rename(ONE, "Book/Temp.md");
-		await rename(TWO, ONE);
-		await rename("Book/Temp.md", TWO);
-		await readable();
-		expect(store.blocksFor(TWO)).toEqual(about(ONE));
-		expect(store.blocksFor(ONE)).toEqual(about(TWO));
-	});
-
-	it("follows a second rename made after the first could not be saved", async () => {
-		const { vault, store, rename, readable } = await damaged(ONE);
-		await rename(ONE, TWO);
-		await withFullDisk(vault, async () => {
-			await readable();
-			// Still held back, so nothing shows at a path that is out of date.
-			expect(store.blocksFor(ONE)).toEqual([]);
-			await rename(TWO, THREE);
-		});
-		await store.load();
-		expect(store.blocksFor(THREE)).toEqual(about(ONE));
-		expect(store.blocksFor(TWO)).toEqual([]);
-	});
-
-	it.each([
-		["renumbered", [ONE], [[TWO, THREE], [ONE, TWO]], { [TWO]: about(ONE), [THREE]: [] }],
-		["renumbered together", [ONE, TWO], [[TWO, THREE], [ONE, TWO]], { [TWO]: about(ONE), [THREE]: about(TWO) }],
-		["swapped", [ONE, TWO], [[ONE, "Book/Temp.md"], [TWO, ONE], ["Book/Temp.md", TWO]], { [ONE]: about(TWO), [TWO]: about(ONE) }],
-	] as const)("saves nothing when another device already recorded scenes that were %s", async (_name, reviewed, renames, expected) => {
-		const { vault, store, other, rename, readable, eventCount } = await damaged(...reviewed);
-		if (!vault.texts.has(TWO)) vault.scene(TWO);
-		for (const [from, to] of renames) {
-			await rename(from, to);
-			await other.recordRename(from, to);
-		}
-		const events = eventCount();
-		await readable();
-		expect(eventCount()).toBe(events);
-		for (const [path, blocks] of Object.entries(expected)) expect(store.blocksFor(path)).toEqual(blocks);
-	});
-
-	it("leaves another device's different move alone", async () => {
-		const { store, other, rename, readable, eventCount } = await damaged(ONE);
-		await rename(ONE, TWO);
-		await other.recordRename(ONE, THREE);
-		await readable();
-		expect(eventCount()).toBe(1);
-		expect(store.list()[0]?.scenePaths).toEqual([THREE]);
-	});
-
-	it.each([["a part of the book", "Book/Part", "Book/Act"], ["the book", "Book", "Novel"]])("keeps a rename of %s when one scene is disputed and another could not be saved", async (_name, from, to) => {
-		const left = "Book/Part/Left.md", right = "Book/Part/Right.md";
-		const vault = makeVault();
-		vault.scene(left);
-		vault.scene(right);
-		const store = ownData().connect(new ExternalReviewStore(vault.app));
-		await store.create(pass(left, right));
-		const [first, second] = [await reload(vault.app), await reload(vault.app)];
-		await first.recordRename(left, "Book/Part/Left A.md");
-		await second.recordRename(left, "Book/Part/Left B.md");
-		await store.load();
-		expect(store.status("batch-a")).toBe("conflict");
-		vault.unreadable.add(reviewFile());
-		await store.load();
-		vault.rename(from, to);
-		await store.recordRename(from, to, true);
-		vault.unreadable.clear();
-		await withFullDisk(vault, () => store.load());
-		await store.load();
-		expect(store.list()[0]?.scenePaths).toEqual([null, right.replace(from, to)]);
-		expect(store.status("batch-a")).toBe("conflict");
-	});
-
-	it.each([true, false])("does not carry a rename over to a review imported again under the same id (read in between: %s)", async (readBetween) => {
-		const { vault, store, rename, eventCount } = await damaged(ONE);
-		await rename(ONE, TWO);
-		vault.scene(ONE);
-		vault.unreadable.clear();
-		vault.remove(`${ROOT}/batch-a`);
-		if (readBetween) await store.load();
-		await store.create(pass(ONE));
-		await store.load();
-		expect(eventCount()).toBe(0);
-		expect(store.blocksFor(ONE)).toEqual(about(ONE));
-		expect(store.blocksFor(TWO)).toEqual([]);
-	});
-
-	it("saves nothing for a different note that took the scene's place", async () => {
-		const { vault, store, rename, readable, eventCount } = await damaged(ONE);
-		vault.remove(ONE);
-		vault.scene(ONE);
-		await rename(ONE, TWO);
-		await readable();
-		expect(eventCount()).toBe(0);
-		expect(store.blocksFor(TWO)).toEqual([]);
-	});
-
-	it.each([[true, 0], [false, 1]])("follows the book folder unless it would bring feedback to a different note (replaced: %s)", async (replaced, events) => {
-		const { vault, rename, readable, eventCount } = await damaged(ONE, TWO);
-		vault.remove(ONE);
-		if (replaced) vault.scene(ONE);
-		await rename("Book", "Novel", true);
-		await readable();
-		expect(eventCount()).toBe(events);
-	});
-
-	it("follows a scene that was cut and put back", async () => {
-		const { store, rename, readable } = await damaged(ONE);
-		await rename(ONE, "Book/Cut/One.md");
-		await rename("Book/Cut/One.md", TWO);
-		await readable();
-		expect(store.blocksFor(TWO)).toEqual(about(ONE));
-	});
-
-	it("gives a new note in a cut scene's place nothing", async () => {
-		const { vault, store, rename, readable, eventCount } = await damaged(ONE);
-		await rename(ONE, "Book/Cut/One.md");
-		vault.put(ONE, "Another scene.");
-		await readable();
-		expect(eventCount()).toBe(0);
-		expect(store.blocksFor(ONE)).toEqual([]);
-		vault.unreadable.add(reviewFile());
-		await store.load();
-		await rename("Book/Cut/One.md", TWO);
-		await readable();
-		expect(store.blocksFor(ONE)).toEqual([]);
-	});
-
-	it("gives nothing to a new note in the place of a scene deleted meanwhile", async () => {
-		const { vault, store, rename, readable } = await damaged(ONE);
-		await rename(ONE, TWO);
-		const file = vault.app.vault.getAbstractFileByPath(TWO) as TFile;
-		vault.remove(TWO);
-		store.noteDeleted(TWO, file);
-		vault.put(ONE, "Another scene.");
-		vault.put(TWO, "A third scene.");
-		await readable();
-		expect(store.blocksFor(ONE)).toEqual([]);
-		expect(store.blocksFor(TWO)).toEqual([]);
-	});
-
-	it("reaches the same place when renames are still waiting to be recorded", async () => {
-		const { vault, store, readable, rename, restart } = await damaged(ONE, TWO);
-		await rename(ONE, THREE);
-		// Obsidian has renamed the notes, but the plugin's queue has not reached these yet.
-		const waiting = [[THREE, "Book/Four.md"], [TWO, ONE], ["Book/Four.md", TWO]] as const;
-		for (const [from, to] of waiting) vault.rename(from, to);
-		await readable();
-		for (const [from, to] of waiting) await store.recordRename(from, to);
-		for (const each of [store, await restart()]) {
-			expect(each.blocksFor(TWO)).toEqual(about(ONE));
-			expect(each.blocksFor(ONE)).toEqual(about(TWO));
-		}
-		await rename(TWO, THREE);
-		expect(store.blocksFor(THREE)).toEqual(about(ONE));
-	});
-
-	it("follows a rename that was waiting when the review became unreadable", async () => {
-		const { vault, store, readable } = await damaged(ONE);
-		await readable();
-		vault.rename(ONE, TWO);
-		vault.scene(ONE);
-		vault.unreadable.add(reviewFile());
-		await store.load();
-		await store.recordRename(ONE, TWO);
-		await readable();
-		expect(store.blocksFor(TWO)).toEqual(about(ONE));
-		expect(store.blocksFor(ONE)).toEqual([]);
-	});
-
-	it("saves a scene's rename when another device recorded the same rename of the book", async () => {
-		const { store, other, rename, readable, eventCount } = await damaged(ONE);
-		await rename(ONE, TWO);
-		await rename("Book", "Novel", true);
-		await other.recordRename("Book", "Novel", true);
-		await readable();
-		expect(eventCount()).toBe(2);
-		expect(store.blocksFor("Novel/Two.md")).toEqual(about(ONE));
-	});
-
-	it("never shows part of a rotation, even when Obsidian restarts halfway through saving it", async () => {
-		const { vault, rename, readable, restart, store, eventCount, data } = await damaged(ONE, TWO, THREE);
-		for (const [from, to] of [[THREE, "Book/Temp.md"], [TWO, THREE], [ONE, TWO], ["Book/Temp.md", ONE]] as const) await rename(from, to);
-		const create = vault.app.vault.create;
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		let left = 1;
-		vault.app.vault.create = async (path, text) => {
-			if (left-- <= 0) throw new Error("disk full");
-			return create(path, text);
-		};
-		await readable();
-		const reopened = await restart();
-		expect(eventCount()).toBe(1);
-		for (const each of [store, reopened]) for (const path of [ONE, TWO, THREE]) expect(each.blocksFor(path)).toEqual([]);
-		vault.app.vault.create = create;
-		warn.mockRestore();
-		const next = await restart();
-		expect(eventCount()).toBe(3);
-		expect([ONE, TWO, THREE].map((path) => next.blocksFor(path))).toEqual([about(THREE), about(ONE), about(TWO)]);
-		expect(data.moves).toEqual({});
-	});
-
-	it("writes nothing when the list of moves can't be saved first", async () => {
-		const { store, rename, readable, eventCount } = await damaged(ONE);
-		await rename(ONE, TWO);
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const save = store.moves!.save;
-		store.moves!.save = async () => { throw new Error("disk full"); };
-		await readable();
-		expect(eventCount()).toBe(0);
-		expect(store.status("batch-a")).toBe("unavailable");
-		store.moves!.save = save;
-		await store.load();
-		warn.mockRestore();
-		expect(store.blocksFor(TWO)).toEqual(about(ONE));
-	});
-
-	it("saves nothing for a review it had not read before the rename", async () => {
-		const { vault, eventCount } = await damaged(ONE);
-		const fresh = await reload(vault.app);
-		vault.rename(ONE, TWO);
-		await fresh.recordRename(ONE, TWO);
-		vault.unreadable.clear();
-		await fresh.load();
-		expect(eventCount()).toBe(0);
-	});
-});
-
 describe("ExternalReviewStore events", () => {
 	it("records decisions once and refuses prose", async () => {
 		const { vault, store } = await setup();
@@ -1150,6 +629,150 @@ it.each([false, true])("distinguishes rebased and parked candidates on an ancest
 		expect(current.inScope("batch-a", { sourceFolder: null, target: createManuscriptTarget("note", path) })).toBe(true);
 		expect(current.blocksFor(path)).toEqual([]);
 	}
+});
+
+describe("ExternalReviewStore when a scene's note can't be told for certain", () => {
+	const TWO = "Book/Two.md";
+	const pair = (): ExternalReviewInput => ({ ...input(), scenes: [...input().scenes, { path: TWO, sceneId: "scn-2", block: block("batch-a", "Second") }] });
+	async function two() {
+		const { vault, store } = await setup();
+		vault.scene(TWO, "scn-2");
+		await store.create(pair());
+		// An empty id is a note Obsidian has read, without an id. No entry is a note it has not read.
+		const setId = (path: string, id: string) => vault.ids.set(path, id);
+		const shown = (path: string) => store.blocksFor(path, vault.ids.get(path)).length;
+		// The same answers after a restart, from the files alone, and nothing written.
+		const writes = vault.writes.length;
+		const same = async () => {
+			const next = await reload(vault.app);
+			expect(next.hiddenScenes()).toEqual(store.hiddenScenes());
+			expect(next.liveSceneCount("batch-a")).toBe(store.liveSceneCount("batch-a"));
+			expect(vault.writes).toHaveLength(writes);
+		};
+		return { vault, store, setId, shown, same };
+	}
+
+	it.each([["changed", "scn-9"], ["removed", ""]])("names the scene whose id was %s, and shows its feedback again once the id is back", async (_name, id) => {
+		const { vault, store, setId, shown, same } = await two();
+		expect(store.hiddenScenes()).toEqual([]);
+		setId(SCENE, id);
+		expect(shown(SCENE)).toBe(0);
+		expect(shown(TWO)).toBe(1);
+		expect(store.hiddenScenes()).toEqual([{ path: SCENE, sceneId: "scn-1", reason: "id", notes: [] }]);
+		expect(store.liveSceneCount("batch-a")).toBe(2);
+		await same();
+		vault.ids.set(SCENE, "scn-1");
+		expect(shown(SCENE)).toBe(1);
+		expect(store.hiddenScenes()).toEqual([]);
+	});
+
+	it("doesn't count a deleted or cut scene, and counts it again when it comes back", async () => {
+		const { vault, store, shown, same } = await two();
+		vault.remove(SCENE);
+		vault.ids.delete(SCENE);
+		expect(store.liveSceneCount("batch-a")).toBe(1);
+		expect(store.hiddenScenes()).toEqual([]);
+		vault.scene("Book/Cut/One.md", "scn-1");
+		expect(store.liveSceneCount("batch-a")).toBe(1);
+		await same();
+		vault.scene(SCENE, "scn-1");
+		expect(store.liveSceneCount("batch-a")).toBe(2);
+		expect(shown(SCENE)).toBe(1);
+		expect(store.liveSceneCount("missing")).toBeUndefined();
+	});
+
+	it("gives a new note in a deleted scene's place nothing, and says so", async () => {
+		const { vault, store, shown, same } = await two();
+		vault.remove(SCENE);
+		vault.scene(SCENE, "scn-new");
+		expect(shown(SCENE)).toBe(0);
+		expect(store.hiddenScenes()).toMatchObject([{ path: SCENE, reason: "id" }]);
+		await same();
+	});
+
+	it("never gives a deleted scene's feedback to another reviewed scene that was given its id", async () => {
+		const { vault, store, setId, shown, same } = await two();
+		vault.remove(SCENE);
+		vault.ids.delete(SCENE);
+		setId(TWO, "scn-1");
+		expect(shown(TWO)).toBe(0);
+		expect(store.hiddenScenes()).toEqual([{ path: TWO, sceneId: "scn-2", reason: "id", notes: [] }]);
+		await same();
+		setId(TWO, "scn-2");
+		expect(shown(TWO)).toBe(1);
+		expect(store.liveSceneCount("batch-a")).toBe(1);
+	});
+
+	it("still follows two scenes that swapped places while nobody saw it", async () => {
+		const { store, setId, shown } = await two();
+		setId(SCENE, "scn-2");
+		setId(TWO, "scn-1");
+		expect([shown(SCENE), shown(TWO)]).toEqual([1, 1]);
+		expect(store.hiddenScenes()).toEqual([]);
+	});
+
+	it("names the notes when several have a missing scene's id", async () => {
+		const { vault, store } = await two();
+		vault.remove(SCENE);
+		vault.ids.delete(SCENE);
+		vault.scene("Book/B.md", "scn-1");
+		vault.scene("Book/A.md", "scn-1");
+		expect(store.hiddenScenes()).toEqual([{ path: SCENE, sceneId: "scn-1", reason: "copies", notes: ["Book/A.md", "Book/B.md"] }]);
+		vault.remove("Book/B.md");
+		expect(store.hiddenScenes()).toEqual([]);
+	});
+
+	it("shows feedback of a scene renamed while its review could not be read", async () => {
+		const { vault, store } = await two();
+		vault.unreadable.add(reviewFile());
+		await store.load();
+		expect(store.liveSceneCount("batch-a")).toBeUndefined();
+		vault.remove(SCENE);
+		vault.ids.delete(SCENE);
+		vault.scene("Book/Renamed.md", "scn-1");
+		await store.recordRename(SCENE, "Book/Renamed.md");
+		vault.unreadable.clear();
+		await store.load();
+		expect(store.blocksFor("Book/Renamed.md", "scn-1")).toHaveLength(1);
+		expect(store.hiddenScenes()).toEqual([]);
+	});
+
+	it("says where a scene without an id, or a scene now outside the book, was expected", async () => {
+		const plain = await setup();
+		await plain.store.create(withoutId());
+		plain.vault.remove(SCENE);
+		expect(plain.store.hiddenScenes()).toEqual([{ path: SCENE, sceneId: undefined, reason: "missing", notes: [] }]);
+		expect(plain.store.liveSceneCount("batch-a")).toBe(1);
+		plain.vault.scene(SCENE);
+		expect(plain.store.hiddenScenes()).toEqual([]);
+
+		const { vault, store } = await two();
+		vault.remove(SCENE);
+		vault.ids.delete(SCENE);
+		vault.scene("Elsewhere/One.md", "scn-1");
+		expect(store.hiddenScenes()).toEqual([{ path: SCENE, sceneId: "scn-1", reason: "missing", notes: [] }]);
+		expect(store.liveSceneCount("batch-a")).toBe(2);
+	});
+
+	it("says nothing and counts every scene until Obsidian has read the book's notes", async () => {
+		const { vault, store } = await two();
+		vault.remove(SCENE);
+		vault.ids.delete(SCENE);
+		vault.put("Book/New.md", "Not read yet.");
+		expect(store.hiddenScenes()).toEqual([]);
+		expect(store.liveSceneCount("batch-a")).toBe(2);
+	});
+
+	it("says nothing about archived reviews and reads no scene's text", async () => {
+		const { vault, store, setId } = await two();
+		setId(SCENE, "scn-9");
+		vault.unreadable.add(SCENE).add(TWO);
+		expect((await reload(vault.app)).hiddenScenes()).toHaveLength(1);
+		expect(store.isReviewedPlace(SCENE)).toBe(true);
+		await store.setArchived("batch-a", true);
+		expect(store.hiddenScenes()).toEqual([]);
+		expect(store.isReviewedPlace(SCENE)).toBe(false);
+	});
 });
 
 it("does not hold a separate review open for decisions in a scene that is gone", () => {

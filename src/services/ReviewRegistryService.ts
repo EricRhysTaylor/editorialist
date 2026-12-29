@@ -62,8 +62,6 @@ export type PersistedEditorialistData = Omit<
 	sweepRegistry?: Parameters<typeof normalizeSweepRegistry>[0];
 };
 import { authorQueryKey } from "../core/AuthorQueryMarker";
-import { normalizePendingMoves, normalizeSceneLinks, type SceneLink, type SceneLinks } from "../core/review/SceneLinks";
-import type { SceneIdChange } from "./ExternalReviewStore";
 import { SweepRegistryManager } from "./registry/SweepRegistryManager";
 import { SceneInventoryBuilder } from "./registry/SceneInventoryBuilder";
 import { getSceneBatchTally, tallyReviewStatuses } from "../core/review/SweepCompletion";
@@ -137,8 +135,6 @@ export class ReviewRegistryService {
 	private reviewerSignalIndex: Record<string, ReviewerSignalRecord> = {};
 	private sceneReviewIndex: Record<string, SceneReviewRecord> = {};
 	private sweepRegistry: Record<string, ReviewSweepRegistryEntry> = {};
-	private sceneLinks: SceneLinks = {};
-	private pendingSceneMoves: Record<string, string[]> = {};
 	private batchAttributionVersion = 0;
 	private editorialDeliveries = normalizeEditorialDeliveries(undefined);
 	private revisionPlans: RevisionPlanStore = normalizeRevisionPlans(undefined);
@@ -303,52 +299,6 @@ export class ReviewRegistryService {
 		return changed;
 	}
 
-	getSceneLinks(): Readonly<SceneLinks> { return this.sceneLinks; }
-
-	/**
-	 * Saves what became of reviewed notes. When a note's id changed, what the
-	 * author decided in it, for every review, is filed under the new id.
-	 */
-	async saveSceneLinks(changes: Record<string, SceneLink | null>, idChange?: SceneIdChange): Promise<void> {
-		const next = { ...this.sceneLinks };
-		for (const [key, link] of Object.entries(changes)) {
-			if (link) next[key] = link; else delete next[key];
-		}
-		this.sceneLinks = next;
-		if (idChange) this.followSceneId(idChange);
-		await this.persistData();
-	}
-
-	getPendingSceneMoves(): Readonly<Record<string, string[]>> { return this.pendingSceneMoves; }
-
-	async savePendingSceneMoves(batchId: string, events: string[] | null): Promise<void> {
-		const before = this.pendingSceneMoves;
-		const { [batchId]: _done, ...rest } = before;
-		const next = this.pendingSceneMoves = events ? { ...rest, [batchId]: events } : rest;
-		try { await this.persistData(); }
-		catch (error) { if (this.pendingSceneMoves === next) this.pendingSceneMoves = before; throw error; }
-	}
-
-	private followSceneId({ path, from, to }: SceneIdChange): void {
-		const oldHead = `scene:${from}::`, newHead = to ? `scene:${to}::` : `${path}::`;
-		// Another note with the old id, such as a copy, still finds its decisions there.
-		const shared = this.app.vault.getMarkdownFiles().some((file) => file.path !== path && getSceneIdForFile(this.app, file) === from);
-		const follow = <T extends { key: string; updatedAt?: number }>(index: Record<string, T>): Record<string, T> => {
-			const next = { ...index };
-			for (const [key, record] of Object.entries(index)) {
-				if (!key.startsWith(oldHead)) continue;
-				const moved = newHead + key.slice(oldHead.length);
-				const held = next[moved];
-				if (!held || (held.updatedAt ?? 0) < (record.updatedAt ?? 0)) next[moved] = { ...record, key: moved };
-				if (!shared) delete next[key];
-			}
-			return next;
-		};
-		this.reviewDecisionIndex = follow(this.reviewDecisionIndex);
-		// Signals are counted, so a copy would count twice. The next reading of the note files its own.
-		if (!shared) this.reviewerSignalIndex = follow(this.reviewerSignalIndex);
-	}
-
 	/** A renamed file that is not a note: only engagement records point at those. */
 	async renameEngagementFile(oldPath: string, newPath: string): Promise<boolean> {
 		const changed = this.renameEngagementPaths(oldPath, newPath);
@@ -392,8 +342,6 @@ export class ReviewRegistryService {
 		this.revisionPlans = this.savedRevisionPlans = normalizeRevisionPlans(savedData?.revisionPlans);
 		this.editorialDeliveries = normalizeEditorialDeliveries(savedData?.editorialDeliveries);
 		this.editLedger = normalizeEditLedger(savedData?.editLedger);
-		this.sceneLinks = normalizeSceneLinks(savedData?.sceneLinks);
-		this.pendingSceneMoves = normalizePendingMoves(savedData?.pendingSceneMoves);
 	}
 
 	associationSnapshot(): EditorialistPluginData { return structuredClone(this.buildPluginData([])); }
@@ -534,8 +482,6 @@ export class ReviewRegistryService {
 			editorReplies: this.editorReplies,
 			sceneReviewIndex: this.sceneReviewIndex,
 			sweepRegistry: this.sweepRegistry,
-			...(Object.keys(this.sceneLinks).length > 0 ? { sceneLinks: this.sceneLinks } : {}),
-			...(Object.keys(this.pendingSceneMoves).length > 0 ? { pendingSceneMoves: this.pendingSceneMoves } : {}),
 			settings: { ...this.settings },
 		};
 	}
