@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
 	extractReviewBlocks,
-	findUnimportedReviewBlock,
 	removeImportedReviewBlocks,
 	createReviewBlock,
 	normalizeImportedReviewText,
@@ -218,55 +217,6 @@ describe("removal safety — no prose outside a block is ever deleted", () => {
 		const result = removeImportedReviewBlocks(note);
 		expect(result.removedCount).toBe(0);
 		expect(result.text).toBe(note);
-	});
-});
-
-describe("formalize safety — a raw block never swallows the manuscript", () => {
-	it("does not capture prose that follows a mid-note raw block", () => {
-		const note = [
-			"# Chapter",
-			"",
-			"Opening paragraph that should survive.",
-			"",
-			"=== EDIT ===",
-			"Original: hello",
-			"Revised: goodbye",
-			"",
-			"This is later manuscript prose.",
-		].join("\n");
-
-		// An unfenced block has no knowable end, so formalize must refuse outright
-		// rather than guess. Asserted directly: guarding this behind `if (found)`
-		// made the test vacuous the moment the refusal started working.
-		expect(findUnimportedReviewBlock(note)).toBeNull();
-	});
-
-	it("still formalizes a properly fenced unimported block", () => {
-		const note = [
-			"# Chapter",
-			"",
-			"Prose.",
-			"",
-			"```editorialist-review",
-			"=== EDIT ===",
-			"Original: hello",
-			"Revised: goodbye",
-			"```",
-			"",
-			"Later prose.",
-		].join("\n");
-
-		const found = findUnimportedReviewBlock(note);
-		expect(found).not.toBeNull();
-		expect(found?.bodyText).not.toContain("Later prose.");
-
-		// Round trip: formalizing then cleaning leaves the manuscript whole.
-		const stamped = createReviewBlock([...STAMP, (found?.bodyText ?? "").trim()].join("\n"));
-		const formalized = note.slice(0, found?.startOffset) + stamped + note.slice(found?.endOffset);
-		const cleaned = removeImportedReviewBlocks(formalized, "b1");
-		expect(cleaned.removedCount).toBe(1);
-		expect(cleaned.text).toContain("Prose.");
-		expect(cleaned.text).toContain("Later prose.");
 	});
 });
 

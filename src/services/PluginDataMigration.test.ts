@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	defaultEditorialistSettings,
 	EDITORIALIST_PLUGIN_DATA_VERSION,
 	emptyPluginData,
 	migratePluginData,
@@ -199,7 +200,6 @@ describe("migratePluginData", () => {
 		expect(out.settings).toEqual({
 			cutFolderOverride: "",
 			bookFolderOverride: "",
-			detectFileWrittenReviewBlocks: false,
 			effort: {
 				wordsPerNewScene: 1500,
 				draftRateWordsPerHour: 750,
@@ -243,7 +243,6 @@ describe("migratePluginData", () => {
 		const defaults = {
 			cutFolderOverride: "",
 			bookFolderOverride: "",
-			detectFileWrittenReviewBlocks: false,
 			effort: {
 				wordsPerNewScene: 1500,
 				draftRateWordsPerHour: 750,
@@ -261,37 +260,10 @@ describe("migratePluginData", () => {
 		).toEqual(defaults);
 	});
 
-	it("defaults detectFileWrittenReviewBlocks to false when absent", () => {
-		expect(migratePluginData({}, makeRecorder()).settings.detectFileWrittenReviewBlocks).toBe(false);
-		expect(
-			migratePluginData({ settings: { cutFolderOverride: "x" } }, makeRecorder()).settings
-				.detectFileWrittenReviewBlocks,
-		).toBe(false);
-	});
-
-	it("coerces a malformed detectFileWrittenReviewBlocks to false", () => {
-		expect(
-			migratePluginData(
-				{ settings: { detectFileWrittenReviewBlocks: "yes" } },
-				makeRecorder(),
-			).settings.detectFileWrittenReviewBlocks,
-		).toBe(false);
-		expect(
-			migratePluginData(
-				{ settings: { detectFileWrittenReviewBlocks: 1 } },
-				makeRecorder(),
-			).settings.detectFileWrittenReviewBlocks,
-		).toBe(false);
-	});
-
-	it("preserves an enabled detectFileWrittenReviewBlocks across a round-trip", () => {
-		const out = migratePluginData(
-			{ settings: { detectFileWrittenReviewBlocks: true } },
-			makeRecorder(),
-		);
-		expect(out.settings.detectFileWrittenReviewBlocks).toBe(true);
-		const round = migratePluginData(out, makeRecorder());
-		expect(round.settings.detectFileWrittenReviewBlocks).toBe(true);
+	it("loads data saved with the setting for notes an AI wrote into a scene, which is gone", () => {
+		const { settings } = migratePluginData({ settings: { cutFolderOverride: "Cuts", detectFileWrittenReviewBlocks: true } }, makeRecorder());
+		expect(settings).toEqual({ ...defaultEditorialistSettings(), cutFolderOverride: "Cuts" });
+		expect(settings).not.toHaveProperty("detectFileWrittenReviewBlocks");
 	});
 });
 

@@ -1,6 +1,6 @@
 import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { enterTabListOnTab, renderTabList, tabElementId } from "./primitives/TabList";
-import { ButtonComponent, Component, Notice, PluginSettingTab, SettingPage, requireApiVersion, setIcon, TFile, ToggleComponent, type App, type SettingDefinitionItem } from "obsidian";
+import { ButtonComponent, Component, Notice, PluginSettingTab, SettingPage, requireApiVersion, setIcon, TFile, type App, type SettingDefinitionItem } from "obsidian";
 import { contributorRoles, formatReviewerTypeLabel } from "../core/ContributorIdentity";
 import { sweepStatusLabel } from "../core/status/ReviewStatusModel";
 import {
@@ -41,7 +41,6 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			{ name: "Manuscript target and book folder", tab: "configuration", section: "Manuscript target" },
 			{ name: "Name on your comments and files", tab: "configuration", section: "You and your files" },
 			{ name: "Cut folder and copy to cut file", tab: "configuration", section: "Cut location" },
-			{ name: "Notes an AI writes into a scene", tab: "configuration", section: "Notes an AI writes into a scene" },
 			...[
 				"Revision effort estimate", "Words per new scene", "Drafting rate words per hour",
 				"Minutes per Editorialism item", "Daily writing hours",
@@ -225,7 +224,6 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		this.renderTrackingSection(configurationContent, activeBook);
 		this.renderAuthorSection(configurationContent);
 		this.renderCutLocationSection(configurationContent, activeBook);
-		this.renderFileWriteDetectionSection(configurationContent);
 		this.renderEffortSection(configurationContent);
 		this.renderMaintenanceSection(configurationContent, activeBook.label);
 	}
@@ -375,43 +373,6 @@ export class EditorialistSettingTab extends PluginSettingTab {
 				: activeBook.sourceFolder
 					? `Cut files are saved in ${defaultFolder}, or beside the scene when it is outside the book.`
 					: "Cut files are saved in a Cut folder beside each scene.",
-		});
-	}
-
-	private renderFileWriteDetectionSection(parent: HTMLElement): void {
-		const body = this.createSection(
-			parent,
-			"Notes an AI writes into a scene",
-			"If an AI can edit your vault, it may write its revision notes straight into a scene instead of giving you text to paste. Turn this on and the launcher offers to bring those notes in for review. It never changes your writing on its own. Most writers leave this off.",
-			"file-input",
-		);
-		body.parentElement?.addClass("editorialist-settings__section--utility");
-
-		const fieldRow = body.createDiv({ cls: "editorialist-settings__cut-row" });
-		fieldRow.createDiv({
-			cls: "editorialist-settings__cut-label",
-			text: "Look for notes an AI wrote into a scene",
-		});
-
-		const control = fieldRow.createDiv({ cls: "editorialist-settings__cut-actions" });
-		new ToggleComponent(control)
-			.setValue(this.plugin.getDetectFileWrittenReviewBlocks())
-			.onChange(async (value) => {
-				await this.plugin.setDetectFileWrittenReviewBlocks(value);
-				new Notice(
-					value
-						? "On: the launcher offers to bring in notes an AI wrote into a scene."
-						: "Off: revision notes come in only through the launcher.",
-				);
-				void this.displayAsync(false);
-			});
-
-		const note = body.createDiv({ cls: "editorialist-settings__cut-note" });
-		note.createDiv({
-			cls: "editorialist-settings__maintenance-note",
-			text: this.plugin.getDetectFileWrittenReviewBlocks()
-				? "On: when a scene holds notes an AI wrote there, opening the launcher offers to bring them in for review."
-				: "Off (default): revision notes come in only through the launcher, from a Word file or a pasted reply.",
 		});
 	}
 

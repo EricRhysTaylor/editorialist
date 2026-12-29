@@ -65,9 +65,7 @@ import { ReviewStateMachine } from "./core/review/ReviewStateMachine";
 import { runEditorUndo } from "./core/review/EditorUndo";
 import type { ReviewStateMachineHost } from "./core/review/ReviewStateMachineHost";
 import {
-	classifyNoteReviewBlocks,
 	removeImportedReviewBlocks,
-	type NoteReviewBlockState,
 } from "./core/ReviewBlockFormat";
 import { writeOpenNote } from "./core/OpenNoteText";
 import { ReviewEngine } from "./core/ReviewEngine";
@@ -193,11 +191,6 @@ interface GuidedSweepHandoffState {
 
 interface EditorialistLaunchState {
 	currentNoteHasReviewBlock: boolean;
-	// Stamp-based classification of the review block(s) in the active note. Drives
-	// the launcher's AI-direct-write affordance: only `unimported` offers an
-	// in-place formalize. Independent of currentNoteHasReviewBlock, which a
-	// registered (already-imported) block also sets.
-	currentNoteReviewBlockState: NoteReviewBlockState;
 	currentNoteStatus?: "ready" | "completed";
 	nextNoteLabel?: string;
 	nextNotePath?: string;
@@ -412,7 +405,6 @@ export default class EditorialistPlugin extends Plugin {
 			const contributor = firstNamedReviewer(groups);
 			if (contributor) await this.linkBatchToDelivery(batch.batchId, contributor.displayName, formatReviewerTypeLabel(passReviewerType(contributor)), contributor.kind === "ai");
 		},
-		saveRawAcceptances: (...args) => this.registry.saveRawAcceptances(...args),
 		getSweepRegistryEntry: (batchId) => this.getSweepRegistryEntry(batchId),
 		isSeparateReviewPass: id => this.registry.isSeparateReviewPass(id),
 		updateSweepRegistry: (batchId, updates, options) =>
@@ -1015,9 +1007,6 @@ export default class EditorialistPlugin extends Plugin {
 			activeBookLabel: this.registry.getActiveBookScopeInfo().label,
 			activeNoteLabel: context?.view.file?.basename,
 			currentNoteHasReviewBlock: launchState.currentNoteHasReviewBlock,
-			currentNoteReviewBlockState: launchState.currentNoteReviewBlockState,
-			separateReviews: Boolean(this.importEngine.externalReviews),
-			detectFileWrittenReviewBlocks: this.registry.getSettings().detectFileWrittenReviewBlocks,
 			currentNoteStatus: launchState.currentNoteStatus,
 			isReviewPanelOpen: this.isReviewPanelOpen(),
 			nextNoteLabel: launchState.nextNoteLabel,
@@ -1061,9 +1050,6 @@ export default class EditorialistPlugin extends Plugin {
 			onKeepWordFile: (batchId, fileName, editor, bytes) => this.keepWordFile(batchId, fileName, editor, bytes),
 			onImportRawToActiveNote: async (rawText, startReview) => {
 				return this.batchProcessor.importReviewBatchToActiveNote(rawText, startReview);
-			},
-			onFormalizeAuthoredBlock: async (startReview) => {
-				await this.batchProcessor.formalizeAuthoredReviewBlockInActiveNote(startReview);
 			},
 			onInspectBatch: async (rawText, correctedTargets) =>
 				this.batchProcessor.inspectReviewBatch(rawText, {
@@ -1931,15 +1917,6 @@ export default class EditorialistPlugin extends Plugin {
 
 	async setCutFolderOverride(value: string): Promise<void> {
 		this.registry.setCutFolderOverride(value);
-		await this.savePluginData();
-	}
-
-	getDetectFileWrittenReviewBlocks(): boolean {
-		return this.registry.getDetectFileWrittenReviewBlocks();
-	}
-
-	async setDetectFileWrittenReviewBlocks(value: boolean): Promise<void> {
-		this.registry.setDetectFileWrittenReviewBlocks(value);
 		await this.savePluginData();
 	}
 
@@ -3381,12 +3358,9 @@ export default class EditorialistPlugin extends Plugin {
 		if (!context || !this.isManuscriptTargetPath(context.filePath)) {
 			return {
 				currentNoteHasReviewBlock: false,
-				currentNoteReviewBlockState: "none",
 				noteUnitLabel,
 			};
 		}
-
-		const reviewBlockState = classifyNoteReviewBlocks(context.text);
 
 		const previousSession = this.store.getSession();
 		const session = this.registry.applyPersistedReviewState(
@@ -3399,7 +3373,6 @@ export default class EditorialistPlugin extends Plugin {
 		if (!session.hasReviewBlock) {
 			return {
 				currentNoteHasReviewBlock: false,
-				currentNoteReviewBlockState: "none",
 				noteUnitLabel,
 			};
 		}
@@ -3415,7 +3388,6 @@ export default class EditorialistPlugin extends Plugin {
 
 		return {
 			currentNoteHasReviewBlock: true,
-			currentNoteReviewBlockState: reviewBlockState,
 			currentNoteStatus: this.hasLiveActionableSuggestions(session.suggestions) ? "ready" : "completed",
 			nextNoteLabel: nextNotePath ? this.getNoteDisplayLabel(nextNotePath) : undefined,
 			nextNotePath,

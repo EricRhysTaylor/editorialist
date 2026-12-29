@@ -1,5 +1,5 @@
 import { linkWordMemos } from "../core/word/WordMemoLinks";
-import { findAppliedChange, isChangeUndone, keepCuts, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
+import { findAppliedChange, isChangeUndone, recordAppliedChange, type AppliedChange, type NoteChange } from "../core/AppliedChange";
 import { knownManuscriptFolders, moveFolderPath } from "../core/ManuscriptReassociation";
 import { manuscriptScopeKey, resolveManuscriptTarget, type ManuscriptTarget } from "../core/ManuscriptTarget";
 import { saveOpenEditors } from "./SaveOpenEditors";
@@ -108,7 +108,7 @@ interface TrackingIdentitySummary {
 }
 
 /** `entry` is the entry's own words and which of the entries with those words it is. */
-interface RawAcceptance { change: NoteChange; applied?: AppliedChange; entry: string }
+interface RawAcceptance { applied?: AppliedChange; entry: string }
 
 function rawEntryOf({ operation, executionMode, contributor: { raw }, why, source, ...suggestion }: ReviewSuggestion): string {
 	const parts = suggestion.parsedParts ?? getSuggestionSignatureParts({ operation, ...suggestion } as ReviewSuggestion);
@@ -148,7 +148,7 @@ export class ReviewRegistryService {
 	private readonly inventoryBuilder: SceneInventoryBuilder;
 	private readonly decisionIndex: ReviewDecisionIndex;
 	// What was accepted in raw review blocks since the plugin started, by
-	// `rawKeyOf`. It is only saved once the block is formalized and so belongs to a pass.
+	// `rawKeyOf`. It is never saved: a raw block belongs to no pass.
 	private rawAcceptances = new Map<string, RawAcceptance>();
 	// True from a write that failed until one succeeds. What the failed write
 	// carried is already here in memory, so reading the notes again finds
@@ -406,19 +406,6 @@ export class ReviewRegistryService {
 	setAuthorName(value: string): void {
 		const { authorName: _previous, ...rest } = this.settings;
 		this.settings = value.trim() ? { ...rest, authorName: value.trim() } : rest;
-	}
-
-	getDetectFileWrittenReviewBlocks(): boolean {
-		return this.settings.detectFileWrittenReviewBlocks;
-	}
-
-	// Toggles whether the launcher offers to formalize a raw review block written
-	// straight into a note. Caller persists via savePluginData().
-	setDetectFileWrittenReviewBlocks(value: boolean): void {
-		this.settings = {
-			...this.settings,
-			detectFileWrittenReviewBlocks: value,
-		};
 	}
 
 	// Merge a partial effort-settings patch, clamping each field the same way
@@ -870,7 +857,7 @@ export class ReviewRegistryService {
 		const noteText = change?.before ?? this.openNoteTextResolver(notePath);
 		this.rawAcceptances.delete(this.findRawKey(notePath, noteText, suggestion));
 		const rawKey = this.rawKeyOf(notePath, noteText, suggestion);
-		if (status === "accepted" && change && rawKey) this.rawAcceptances.set(rawKey, { change, applied, entry: rawEntryOf(suggestion) });
+		if (status === "accepted" && change && rawKey) this.rawAcceptances.set(rawKey, { applied, entry: rawEntryOf(suggestion) });
 		const changed = this.decisionIndex.persist(this.reviewDecisionIndex, notePath, suggestion, status, {
 			sessionId: options?.sessionId,
 			sessionStartedAt: options?.sessionStartedAt,
@@ -921,56 +908,6 @@ export class ReviewRegistryService {
 			const [notePath, ...entry] = JSON.parse(key) as [string, string, number];
 			return [JSON.stringify([moveFolderPath(notePath, oldPath, newPath), ...entry]), accepted];
 		}));
-	}
-
-	// The raw block `rawBlock` of the open note becomes `stampedBlock`, which has
-	// a batch. What the author accepted in it since the plugin started is saved
-	// under that batch. Call it before the open note changes: the next session is built from the note. When the block
-	// loses its batch again because saving failed, `undo` takes all of it back.
-	saveRawAcceptances(notePath: string, rawBlock: string, stampedBlock: string, noteText: string, batchId: string): { saved: Promise<void>; undo: () => void } {
-		const stamp = (text: string, block: string): string => text.replace(block, () => stampedBlock);
-		const entries = this.reviewEngine.buildSession(notePath, noteText, null).suggestions;
-		const noteNow = stamp(noteText, rawBlock);
-		const { suggestions } = this.reviewEngine.buildSession(notePath, noteNow, null);
-		const moved: Array<{ rawKey: string; accepted: RawAcceptance; key: string }> = [];
-		const accepting = [...this.rawAcceptances.keys()];
-		const found: Array<{ suggestion: ReviewSuggestion; rawKey: string; accepted: RawAcceptance }> = [];
-		for (const suggestion of suggestions.filter(({ source }) => source.batchId === batchId)) {
-			const { blockIndex, entryIndex } = suggestion.source;
-			const entry = entries.find(({ source }) => source.blockIndex === blockIndex && source.entryIndex === entryIndex);
-			const rawKey = entry ? this.findRawKey(notePath, noteText, entry, JSON.stringify([notePath, rawBlock, entryIndex])) : "";
-			const accepted = this.rawAcceptances.get(rawKey);
-			if (!accepted) continue;
-			// Taken here, so the next entry with the same words finds its own.
-			this.rawAcceptances.delete(rawKey);
-			// Undone in the note since, before anything read the note again: the acceptance ends here.
-			if (accepted.applied && isChangeUndone(noteText, accepted.applied)) continue;
-			found.push({ suggestion, rawKey, accepted });
-		}
-		// Saved in the order they were accepted: each is recorded beside the earlier ones, as the note read then.
-		for (const { suggestion, rawKey, accepted } of found.sort((one, other) => accepting.indexOf(one.rawKey) - accepting.indexOf(other.rawKey))) {
-			const { before, after } = accepted.change;
-			// The note as it read then has the block as it read then.
-			const [, block] = JSON.parse(rawKey) as [string, string, number];
-			const applied = recordAppliedChange(stamp(before, block), stamp(after, block), this.acceptedChangesIn(notePath));
-			// An edit of another pass, accepted beside this one since, is not in the note as it read then.
-			if (applied && accepted.applied) keepCuts(applied, accepted.applied, noteNow);
-			const key = this.decisionIndex.saveAcceptance(this.reviewDecisionIndex, notePath, suggestion, batchId, applied);
-			if (key) moved.push({ rawKey, accepted, key });
-			else this.rawAcceptances.set(rawKey, accepted);
-		}
-		return {
-			saved: moved.length > 0 ? this.persistData() : Promise.resolve(),
-			undo: () => {
-				for (const { rawKey, accepted, key } of moved) {
-					// Undone or decided otherwise since.
-					if (this.reviewDecisionIndex[key]?.status !== "accepted") continue;
-					delete this.reviewDecisionIndex[key];
-					this.rawAcceptances.set(rawKey, accepted);
-				}
-				delete this.sweepRegistry[batchId];
-			},
-		};
 	}
 
 	// Ends the acceptance of a suggestion whose change was undone.

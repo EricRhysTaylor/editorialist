@@ -9,7 +9,6 @@ import { parseEditorialism } from "../core/EditorialismParser";
 import { DropdownComponent, Modal, Notice, TextAreaComponent, setIcon, type App } from "obsidian";
 import { setHoverLabel } from "./primitives/AccessibleLabel";
 import { buildModalFooter, type ModalFooterButtonSpec } from "./primitives/ModalFooter";
-import { getReviewBlockFenceLabel, type NoteReviewBlockState } from "../core/ReviewBlockFormat";
 import {
 	type ReviewTemplateContext,
 	ADVANCED_REVIEW_TEMPLATE_TITLE,
@@ -59,16 +58,6 @@ export interface EditorialistModalOptions {
 	activeBookLabel?: string | null;
 	activeNoteLabel?: string;
 	currentNoteHasReviewBlock: boolean;
-	// Stamp-based classification of the active note's review block(s). Only used
-	// when detectFileWrittenReviewBlocks is on, to offer an in-place formalize of
-	// a raw (unimported) block.
-	currentNoteReviewBlockState?: NoteReviewBlockState;
-	// Mirror of the detectFileWrittenReviewBlocks setting. When false the launcher
-	// behaves exactly as before — a raw block surfaces no import affordance.
-	detectFileWrittenReviewBlocks: boolean;
-	// Reviews are kept in their own files, so a raw block cannot be imported in
-	// place and the launcher does not offer it.
-	separateReviews: boolean;
 	currentNoteStatus?: "ready" | "completed";
 	isReviewPanelOpen: boolean;
 	nextNoteLabel?: string;
@@ -91,9 +80,6 @@ export interface EditorialistModalOptions {
 	onLinkWordThreads?: (batchId: string, conversion: WordConversion) => Promise<void>;
 	onKeepWordFile: (batchId: string, fileName: string, editor: string, bytes: Uint8Array) => Promise<void>;
 	onImportRawToActiveNote: (rawText: string, startReview: boolean) => Promise<ActiveNoteImportResult>;
-	// Formalize the raw review block already present in the active note (stamp +
-	// register + start review), without a clipboard round-trip.
-	onFormalizeAuthoredBlock: (startReview: boolean) => Promise<void>;
 	onInspectBatch: (
 		rawText: string,
 		correctedTargets?: ReadonlyMap<string, string>,
@@ -316,8 +302,6 @@ export class EditorialistModal extends Modal {
 			this.renderManualPaste(shell, footer);
 		} else if (this.clipboardState === "checking") {
 			this.renderMessageCard(shell, "Checking your clipboard…", "Looking for revision notes from your AI.");
-		} else if (this.shouldOfferAuthoredImport()) {
-			this.renderUnimportedNoteState(shell);
 		} else {
 			this.renderContinue(shell);
 			this.renderWordRoute(shell);
@@ -474,44 +458,6 @@ export class EditorialistModal extends Modal {
 								this.scheduleManualValidation();
 							}
 						}
-					},
-				}),
-			],
-		});
-	}
-
-	private renderUnimportedNoteState(parent: HTMLElement): void {
-		const unitLabel = this.options.noteUnitLabel ?? "note";
-		const card = parent.createDiv({ cls: "editorialist-control-modal__card" });
-		card.createDiv({
-			cls: "editorialist-control-modal__card-title",
-			text: `AI-written review block detected in this ${unitLabel}`,
-		});
-		card.createDiv({
-			cls: "editorialist-control-modal__card-copy",
-			text: `A ${getReviewBlockFenceLabel()} was written directly into this ${unitLabel}. Import it to review it like any other pass.`,
-		});
-
-		card.createEl("hr", { cls: "editorialist-control-modal__divider" });
-		buildModalFooter(card, {
-			className: "editorialist-control-modal__secondary-actions",
-			buttons: [
-				this.makeActionButtonSpec({
-					text: "Import & start review",
-					cta: true,
-					icon: "download",
-					onClick: async () => {
-						await this.options.onFormalizeAuthoredBlock(true);
-						this.close();
-					},
-				}),
-				this.makeActionButtonSpec({
-					text: "Import without reviewing",
-					subtle: true,
-					icon: "inbox",
-					onClick: async () => {
-						await this.options.onFormalizeAuthoredBlock(false);
-						this.close();
 					},
 				}),
 			],
@@ -1500,16 +1446,6 @@ export class EditorialistModal extends Modal {
 
 	private hasAnySceneMatch(batch: ReviewImportBatch): boolean {
 		return hasAnySceneMatch(batch);
-	}
-
-	// The launcher offers in-place formalizing only when the author has opted in
-	// and the active note holds exactly one raw, unstamped block. A registered or
-	// ambiguous note falls through to the normal resume/empty handling, and so
-	// does every note while reviews are kept in separate files.
-	private shouldOfferAuthoredImport(): boolean {
-		return !this.options.separateReviews
-			&& this.options.detectFileWrittenReviewBlocks
-			&& this.options.currentNoteReviewBlockState === "unimported";
 	}
 
 	private getContinueItems(): DetectionItem[] {

@@ -71,17 +71,6 @@ function cutBack(change: AppliedChange, side: { left?: string; right?: string },
 }
 
 /**
- * For a change recorded again from the note as it read when it was accepted. `earlier` is the
- * record kept since. Changes accepted beside it later cut its sides back, and they are not in
- * that old text. So the new record's sides are held to the lengths the earlier one has now.
- */
-export function keepCuts(change: AppliedChange, earlier: AppliedChange, noteNow: string): void {
-	if (earlier.alternate && !change.before.start) change.alternate = earlier.alternate;
-	const left = change.left.slice(Math.max(0, change.left.length - earlier.left.length));
-	cutBack(change, { left, right: change.right.slice(0, earlier.right.length) }, withEnds(noteNow));
-}
-
-/**
  * What to save about an accepted change, or undefined when the note still holds the old stretch elsewhere, so finding it says nothing.
  * `others` are the note's other accepted changes. Where this change is made in the text beside one of them, that side of the other is cut back to end at this change.
  */

@@ -26,7 +26,6 @@ const SETTINGS_SECTION_ANCHORS: Record<string, string> = {
 	"Manuscript target": "manuscript-target",
 	"You and your files": "you-and-your-files",
 	"Cut location": "cut-location",
-	"Notes an AI writes into a scene": "notes-an-ai-writes-into-a-scene",
 	"Revision effort estimate": "revision-effort-estimate",
 	"Maintenance": "maintenance",
 };

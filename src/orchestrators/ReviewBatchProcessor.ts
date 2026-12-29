@@ -16,8 +16,6 @@ import { Notice, TFile, type App, type MarkdownView } from "obsidian";
 import {
 	REVIEW_BLOCK_FENCE,
 	appendBlockToNote,
-	createReviewBlock,
-	findUnimportedReviewBlock,
 	getReviewBlockFenceLabel,
 	normalizeImportedReviewText,
 	removeImportedReviewBlocks,
@@ -79,8 +77,6 @@ export interface ReviewBatchProcessorHost {
 		status: ReviewSweepStatus,
 		currentNotePath?: string,
 	): Promise<void>;
-	/** Saves what was accepted in a raw review block, under the batch it is about to be stamped with. `undo` forgets the batch again. */
-	saveRawAcceptances(notePath: string, rawBlock: string, stampedBlock: string, noteText: string, batchId: string): { saved: Promise<void>; undo: () => void };
 	isSeparateReviewPass?(batchId: string): boolean;
 	getSweepRegistryEntry(batchId?: string): ReviewSweepRegistryEntry | null;
 	updateSweepRegistry(
@@ -274,152 +270,6 @@ export class ReviewBatchProcessor {
 
 		new Notice("Imported review block into the active note.");
 		return "done";
-	}
-
-	// Formalize a raw review block an AI wrote directly into the active note
-	// (no clipboard round-trip). Unlike importReviewBatchToActiveNote, which
-	// appends a fresh block, this stamps the EXISTING block in place: same
-	// inspect → dedup → record → guided-sweep pipeline, but the only note ever
-	// mutated is the active one (the block's own range). Gated by the
-	// detectFileWrittenReviewBlocks setting at the call site.
-	async formalizeAuthoredReviewBlockInActiveNote(startReview: boolean): Promise<void> {
-		if (this.host.getImportEngine().externalReviews) {
-			new Notice("This block is still in your note. To keep it separately, cut the block and paste it into Import.");
-			return;
-		}
-		const context = this.host.getActiveNoteContext();
-		if (!context) {
-			new Notice("No active Markdown note to import from.");
-			return;
-		}
-
-		const currentText = context.view.editor.getValue();
-		const targetBlock = findUnimportedReviewBlock(currentText);
-		if (!targetBlock) {
-			new Notice(`No unimported ${getReviewBlockFenceLabel()} found in this note.`);
-			return;
-		}
-
-		const rawBlockText = currentText.slice(targetBlock.startOffset, targetBlock.endOffset);
-		const normalizedText = normalizeImportedReviewText(rawBlockText);
-		if (!normalizedText) {
-			new Notice(`No ${getReviewBlockFenceLabel()} found in this note.`);
-			return;
-		}
-
-		const batch = await this.inspectReviewBatch(rawBlockText, { activeNotePath: context.filePath });
-		// This path stamps the block where it already sits, so routing is moot:
-		// anything that parsed — a suggestion or a memo — is worth formalizing.
-		if (batch.summary.totalSuggestions === 0 && batch.summary.totalMemos === 0) {
-			new Notice("Review block found, but no valid review entries were parsed.");
-			return;
-		}
-
-		// Guard: this in-place path records the WHOLE block against the active note
-		// (buildActiveNoteGroup collapses every result onto context.filePath). So
-		// if ANY resolved suggestion routes to a different note, that collapse
-		// would mis-file it — refuse, and let the author use clipboard import,
-		// which appends a routed block per scene.
-		if (this.batchRoutesToOtherNotes(batch, context.filePath)) {
-			new Notice(
-				"This review block targets other notes. Use clipboard import so each edit routes to its own scene.",
-			);
-			return;
-		}
-
-		if (!(await this.confirmDuplicateImport(batch))) {
-			return;
-		}
-
-		if (batch.targetSnapshot) await this.host.getImportEngine().validateImportTarget(batch, context.filePath);
-		if (context.view.file?.path !== context.filePath) {
-			new Notice("The destination note changed. Open the intended note and import again.");
-			return;
-		}
-
-		// Re-locate against the LIVE buffer: inspectReviewBatch and the duplicate
-		// modal above both yield, so the author (or a sync) may have edited the
-		// note meanwhile — splicing the pre-await snapshot into setValue would
-		// silently overwrite those edits. Proceed only if the block is still
-		// present with identical text; otherwise touch nothing.
-		const liveText = context.view.editor.getValue();
-		const liveBlock = findUnimportedReviewBlock(liveText);
-		if (!liveBlock || liveText.slice(liveBlock.startOffset, liveBlock.endOffset) !== rawBlockText) {
-			new Notice("The note changed while formalizing — nothing was modified. Run the command again.");
-			return;
-		}
-
-		// Canonicalize as we stamp: rebuild the block from its body with an
-		// `editorialist-review` fence regardless of how the author/AI fenced it
-		// (a generic ``` fence would otherwise survive normalization and never get
-		// the BatchId/ImportedBy stamp, orphaning the block from cleanup). The
-		// classifier guarantees this body carries no prior stamp.
-		//
-		// A fenced block below other text is found from the line break before it,
-		// so that break is part of what is replaced. The stamped block keeps it.
-		// Without it the opening fence joined the sentence above, and the block
-		// was no longer read as one.
-		const lineBreakBefore = /^\r?\n/.exec(rawBlockText)?.[0] ?? "";
-		const stampedBlock = lineBreakBefore + createReviewBlock(
-			[`BatchId: ${batch.batchId}`, "ImportedBy: Editorialist", liveBlock.bodyText.trim()].join("\n"),
-		);
-		const nextText =
-			liveText.slice(0, liveBlock.startOffset) + stampedBlock + liveText.slice(liveBlock.endOffset);
-		const acceptances = this.host.saveRawAcceptances(context.filePath, rawBlockText, stampedBlock, liveText, batch.batchId);
-		writeOpenNote(context.view.editor, nextText);
-		try {
-			await acceptances.saved;
-			await this.host.recordImportedBatch(
-				batch,
-				[this.buildActiveNoteGroup(batch, context)],
-				"in_progress",
-				context.filePath,
-			);
-		} catch (error) {
-			// Without its batch the block can be imported again, acceptances included.
-			console.error("Editorialist: a review block's import could not be saved", error);
-			if (!(await this.unstamp(context.filePath, stampedBlock, rawBlockText, acceptances.undo))) throw error;
-			new Notice("The import could not be saved. The review block is as it was. Try again.");
-			return;
-		}
-
-		if (startReview) {
-			await this.host.startGuidedSweep(batch.batchId, batch.createdAt, [context.filePath]);
-			return;
-		}
-
-		new Notice("Formalized the review block in the active note.");
-	}
-
-	// Puts the raw block back in place of the stamped one. `undo` runs right
-	// before the note changes, and not at all when the stamped block is gone.
-	private async unstamp(notePath: string, stampedBlock: string, rawBlock: string, undo: () => void): Promise<boolean> {
-		let done = false;
-		const restore = (text: string): string => {
-			if (!text.includes(stampedBlock)) return text;
-			undo();
-			done = true;
-			return text.replace(stampedBlock, () => rawBlock);
-		};
-		const open = this.host.getNoteContextByPath(notePath);
-		const file = this.host.app.vault.getAbstractFileByPath(notePath);
-		if (open) {
-			const text = restore(open.view.editor.getValue());
-			if (done) writeOpenNote(open.view.editor, text);
-		} else if (file instanceof TFile) {
-			await this.host.app.vault.process(file, restore);
-		}
-		return done;
-	}
-
-	// True when the batch resolves ANY ready destination outside the active note.
-	// The in-place path can only honestly track edits that belong to the note the
-	// block sits in, so even a single off-note route disqualifies it (the author
-	// is steered to clipboard import, which routes per scene). An all-advisory /
-	// unresolved batch (no ready group) routes nowhere and stays a valid
-	// active-note import, matching the paste-into-active-note semantics.
-	private batchRoutesToOtherNotes(batch: ReviewImportBatch, activeNotePath: string): boolean {
-		return batch.groups.some((group) => group.isReady && group.filePath !== activeNotePath);
 	}
 
 	private buildActiveNoteGroup(batch: ReviewImportBatch, context: BatchNoteContext): ReviewImportNoteGroup {
