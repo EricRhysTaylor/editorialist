@@ -482,7 +482,7 @@ export default class EditorialistPlugin extends Plugin {
 		getReviewNoteContext: () => this.getReviewNoteContext(),
 		hasActiveReviewSession: () => this.hasActiveReviewSession(),
 		hasReviewSessionContext: () => this.hasReviewSessionContext(),
-		getBatchSuggestionScenes: async (batchId) => (await this.collectBatchScenes(batchId))?.scenes ?? [],
+		getBatchSuggestionScenes: async (batchId) => (await this.collectBatchScenes(batchId, (path) => !this.isInExcludedFolder(path)))?.scenes ?? [],
 		getSuggestionById: (id) => this.getSuggestionById(id),
 		canApplyAndReviewSceneSuggestions: () => this.canApplyAndReviewSceneSuggestions(),
 		canApplySuggestionInReviewAllMode: (s) => this.canApplySuggestionInReviewAllMode(s),
@@ -1065,7 +1065,7 @@ export default class EditorialistPlugin extends Plugin {
 				if (!threads) return;
 				await this.refreshActiveBookScope();
 				const saved = await this.collectBatchScenes(batchId);
-				const folder = saved && this.studioWordFolder(batchId, saved.scenes);
+				const folder = saved && this.studioWordFolder(batchId, saved);
 				if (!folder || !saved) throw new Error("Check the book for this Word pass.");
 				const rows = wordTurns(batchId, conversion.placements, saved.scenes);
 				const count = rows.length ? await threads.receive(folder, rows) : 0;
@@ -1711,10 +1711,11 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	/** Local, versioned handoff. Writing Studio remains usable without this plugin. */
-	studioWordFolder(batchId: string, scenes: readonly { notePath: string; title: string }[]): string | undefined {
+	// A note the pass no longer has anything in doesn't stop the rest from reaching Writing Studio.
+	studioWordFolder(batchId: string, { scenes, emptyNotes }: { scenes: readonly { notePath: string; title: string }[]; emptyNotes?: readonly string[] }): string | undefined {
 		const entry = this.getSweepRegistryEntry(batchId);
 		if (!entry || entry.status === "cleaned") return;
-		return wordFolder(this.getActiveBookScopeInfo().sourceFolder, entry.importedNotePaths, scenes,
+		return wordFolder(this.getActiveBookScopeInfo().sourceFolder, entry.importedNotePaths.filter((path) => !emptyNotes?.includes(path)), scenes,
 			path => this.isManuscriptTargetPath(path));
 	}
 
@@ -1724,7 +1725,7 @@ export default class EditorialistPlugin extends Plugin {
 			const active = () => folder && this.getActiveBookScopeInfo().sourceFolder?.replace(/\/$/, "") === folder.replace(/\/$/, "");
 			const response = active() ? await this.collectEditorResponse(batch) : null;
 			const items = response?.scenes.flatMap(scene => scene.items).filter(item => item.key === key && item.kind === "comment");
-			if (!active() || !response || items?.length !== 1 || !this.studioWordFolder(batch, response.scenes)) throw new Error("Choose the matching book and check the original Word review in Editorialist.");
+			if (!active() || !response || items?.length !== 1 || !this.studioWordFolder(batch, response)) throw new Error("Choose the matching book and check the original Word review in Editorialist.");
 			new EditorResponseModal(this.app, this, batch, response, key).open();
 		},
 		...createStudioBridge({
@@ -2116,6 +2117,10 @@ export default class EditorialistPlugin extends Plugin {
 		return batchResponder([...(session?.suggestions ?? []), ...(session?.memos ?? [])], batchId);
 	}
 
+	private isInExcludedFolder(path: string): boolean {
+		return this.getActiveBookScopeInfo().target?.excludedFolders.some((folder) => isPathInFolderScope(path, folder)) ?? false;
+	}
+
 	// One batch's scenes as they are now, with who made the batch. Null when
 	// the batch is gone from the scenes. Notes `canOpen` refuses are skipped. A
 	// response needs them all: Word's changes are matched in order, so without a
@@ -2158,6 +2163,9 @@ export default class EditorialistPlugin extends Plugin {
 		});
 		const { unlinked } = wordAnswers({ batchId, scenes: batch.scenes, replies });
 		if (unlinked) response.unlinkedReplies = unlinked;
+		response.emptyNotes = batch.scenes
+			.filter(({ suggestions, memos }) => ![...suggestions, ...memos].some((item) => item.source.batchId === batchId))
+			.map((scene) => scene.notePath);
 		return response;
 	}
 
@@ -2568,7 +2576,7 @@ export default class EditorialistPlugin extends Plugin {
 			if (this.getSweepRegistryEntry(batchId)?.status !== "completed") continue;
 			// A note in a folder left out of the manuscript is never opened to ask.
 			const canOpen = (path: string): boolean => (!notePaths || notePaths.includes(path))
-				&& !this.getActiveBookScopeInfo().target?.excludedFolders.some((folder) => isPathInFolderScope(path, folder));
+				&& !this.isInExcludedFolder(path);
 			const scenes = (await this.collectBatchScenes(batchId, canOpen))?.scenes ?? [];
 			if (!batchResponder(scenes.flatMap((scene) => [...scene.suggestions, ...scene.memos]), batchId)) continue;
 			return await openEditorialistChoiceModal(this.app, {

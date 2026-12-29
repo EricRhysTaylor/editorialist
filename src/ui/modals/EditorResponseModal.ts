@@ -31,7 +31,7 @@ export class EditorResponseModal extends Modal {
 	}
 
 	onOpen(): void {
-		this.folder = studioThreads(this.app) ? this.plugin.studioWordFolder(this.batchId, this.response.scenes) : undefined;
+		this.folder = studioThreads(this.app) ? this.plugin.studioWordFolder(this.batchId, this.response) : undefined;
 		this.modalEl.addClass("editorialist-response");
 		const { body: contentEl, footer } = buildDialog(this, `Response to ${this.response.reviewer}`, "large");
 		const wordSource = this.plugin.getBatchWordSource(this.batchId);
@@ -129,7 +129,7 @@ export class EditorResponseModal extends Modal {
 			if (!changes.length) return;
 			const threads = studioThreads(this.app);
 			if (!threads) return;
-			if (folder !== this.plugin.studioWordFolder(this.batchId, this.response.scenes)) throw new Error("The active book changed.");
+			if (folder !== this.plugin.studioWordFolder(this.batchId, this.response)) throw new Error("The active book changed.");
 			await threads.respond(folder, changes);
 			for (const { key, text } of changes) {
 				if (this.studioDrafts.get(key) === text) this.studioDrafts.delete(key);
