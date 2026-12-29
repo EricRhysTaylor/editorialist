@@ -698,5 +698,5 @@ it.each([
 ])("names the line that stops a scene: %s", async (_name, lines, named) => {
 	const scene = { path: "Novel/2.md", title: "2 Arrival", note: "2 Arrival" };
 	await expect(buildReviewFile("Novel", [scene], async () => ["Opening.", "", ...lines, "", "Ending."].join("\n"))).rejects
-		.toThrow(`“2 Arrival” — Change or remove this line. It looks like part of a review block: “${named}”`);
+		.toThrow(`“2 Arrival” — This line looks like part of a review block: “${named}”. Remove the whole block, or reword the line if it is your prose.`);
 });

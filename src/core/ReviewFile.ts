@@ -224,7 +224,7 @@ function extractProse(raw: string, passage: boolean) {
 	if (holdsProperties(text, afterHeader)) throw new Error(UNSURE_PROPERTIES);
 	// Nothing marks where a review without a fence ends, so its text can't be told from the scene's.
 	const reviewLine = findReviewSection(text) ?? findMemoHeading(text) ?? /^[ \t]*ImportedBy:\s*Editorialist.*/im.exec(text)?.[0];
-	if (reviewLine !== undefined) throw new Error(`Change or remove this line. It looks like part of a review block: “${shorten(reviewLine.trim())}”`);
+	if (reviewLine !== undefined) throw new Error(`This line looks like part of a review block: “${shorten(reviewLine.trim())}”. Remove the whole block, or reword the line if it is your prose.`);
 	if (/^[ \t]*(?:\x60{3,}|~{3,})/m.test(text)) throw new Error(UNPAIRED_FENCE);
 	return { text: text.replace(/\n{3,}/g, "\n\n").trim(), omittedBlocks, questions: questions.filter(({ at }) => at !== -1).map((question) => question.text) };
 }
