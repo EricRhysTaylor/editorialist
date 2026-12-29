@@ -27,7 +27,7 @@ export const HOST_OPS = [
 	"canAcceptSuggestion",
 	"canRejectSuggestion",
 	"canMarkSuggestionRewritten",
-	"hasActiveReviewSession",
+	"canDeferSuggestion",
 	"hasReviewSessionContext",
 	"getReviewSession",
 	"getSuggestionById",

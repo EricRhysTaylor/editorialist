@@ -69,8 +69,8 @@ export interface ReviewStateMachineHost {
 	// — guards / resolvers (atomic adapter methods) —
 	canAcceptSuggestion(id: string): boolean;
 	canRejectSuggestion(id: string): boolean;
+	canDeferSuggestion(id: string): boolean;
 	canMarkSuggestionRewritten(id: string): boolean;
-	hasActiveReviewSession(): boolean;
 	hasReviewSessionContext(): boolean;
 	getReviewSession(): ReviewSession | null;
 	getSuggestionById(id: string): ReviewSuggestion | null;

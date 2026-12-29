@@ -98,8 +98,8 @@ class TextHost implements ReviewStateMachineHost {
 	notify(message: string): void { this.notices.push(message); }
 	canAcceptSuggestion(): boolean { return true; }
 	canRejectSuggestion(): boolean { return true; }
+	canDeferSuggestion(): boolean { return true; }
 	canMarkSuggestionRewritten(): boolean { return true; }
-	hasActiveReviewSession(): boolean { return true; }
 	hasReviewSessionContext(): boolean { return true; }
 	getReviewSession(): ReviewSession | null { return this.session(); }
 	getCurrentSessionTrackingContext() { return {}; }

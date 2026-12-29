@@ -2377,8 +2377,8 @@ export default class EditorialistPlugin extends Plugin {
 			},
 			canAcceptSuggestion: (suggestionId) => this.canAcceptSuggestion(suggestionId),
 			canRejectSuggestion: (suggestionId) => this.canRejectSuggestion(suggestionId),
+			canDeferSuggestion: (suggestionId) => this.canDeferSuggestion(suggestionId),
 			canMarkSuggestionRewritten: (suggestionId) => this.canMarkSuggestionRewritten(suggestionId),
-			hasActiveReviewSession: () => this.hasActiveReviewSession(),
 			hasReviewSessionContext: () => this.hasReviewSessionContext(),
 			getReviewSession: () => this.getReviewSession(),
 			getSuggestionById: (suggestionId) => this.getSuggestionById(suggestionId),
@@ -3113,21 +3113,22 @@ export default class EditorialistPlugin extends Plugin {
 		};
 	}
 
-	canAcceptSuggestion(id: string): boolean {
-		if (!this.hasReviewSessionContext()) {
-			return false;
-		}
-
-		const suggestion = this.getSuggestionById(id);
-		if (!suggestion || suggestion.status !== "pending") {
-			return false;
-		}
-		// The open session was built earlier. The review can have been held, or have lost this note, since.
+	/**
+	 * The suggestion, when a decision about it can be recorded now. The open
+	 * session was built earlier: its review can have been held, or have lost
+	 * this note, since. Every decision asks here first.
+	 */
+	private getOpenSuggestion(id: string): ReviewSuggestion | null {
+		const suggestion = this.hasReviewSessionContext() ? this.getSuggestionById(id) : null;
+		if (!suggestion || suggestion.status === "accepted" || suggestion.status === "rejected" || suggestion.status === "rewritten") return null;
 		const { batchId } = suggestion.source, path = this.store.getSession()?.notePath;
-		if (batchId && path && this.registry.isSeparateReviewPass(batchId)
-			&& !this.importEngine.externalReviews?.hasBlockFor(batchId, path, this.registry.getSceneIdForNotePath(path))) return false;
+		return batchId && path && this.registry.isSeparateReviewPass(batchId)
+			&& !this.importEngine.externalReviews?.hasBlockFor(batchId, path, this.registry.getSceneIdForNotePath(path)) ? null : suggestion;
+	}
 
-		return canApplySuggestionDirectly(suggestion);
+	canAcceptSuggestion(id: string): boolean {
+		const suggestion = this.getOpenSuggestion(id);
+		return suggestion?.status === "pending" && canApplySuggestionDirectly(suggestion);
 	}
 
 	canAcceptSelectedSuggestion(): boolean {
@@ -3136,17 +3137,7 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	canRejectSuggestion(id: string): boolean {
-		if (!this.hasReviewSessionContext()) {
-			return false;
-		}
-
-		const suggestion = this.getSuggestionById(id);
-		return Boolean(
-			suggestion &&
-			suggestion.status !== "accepted" &&
-			suggestion.status !== "rejected" &&
-			suggestion.status !== "rewritten",
-		);
+		return this.getOpenSuggestion(id) !== null;
 	}
 
 	canRejectSelectedSuggestion(): boolean {
@@ -3155,31 +3146,11 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	canDeferSuggestion(id: string): boolean {
-		if (!this.hasReviewSessionContext()) {
-			return false;
-		}
-
-		const suggestion = this.getSuggestionById(id);
-		return Boolean(
-			suggestion &&
-			suggestion.status !== "accepted" &&
-			suggestion.status !== "rejected" &&
-			suggestion.status !== "rewritten",
-		);
+		return this.getOpenSuggestion(id) !== null;
 	}
 
 	canMarkSuggestionRewritten(id: string): boolean {
-		if (!this.hasReviewSessionContext()) {
-			return false;
-		}
-
-		const suggestion = this.getSuggestionById(id);
-		return Boolean(
-			suggestion &&
-			suggestion.status !== "accepted" &&
-			suggestion.status !== "rejected" &&
-			suggestion.status !== "rewritten",
-		);
+		return this.getOpenSuggestion(id) !== null;
 	}
 
 	canRewriteSelectedSuggestion(): boolean {
