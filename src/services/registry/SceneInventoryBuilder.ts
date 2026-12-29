@@ -35,8 +35,6 @@ export interface SceneInventoryBuilderDeps {
 	getSceneReviewIndex(): Record<string, SceneReviewRecord>;
 	getFile(notePath: string): TFile | null;
 	isCutFile?(file: TFile): boolean;
-	/** Notes of a partly tracked separate review that the inventory has no record of. */
-	getUntrackedReviewNotes?(): string[];
 	preserveMissingRecord?(notePath: string): boolean;
 	now?: () => number;
 }
@@ -144,8 +142,6 @@ export class SceneInventoryBuilder {
 	// `includeTracked` also reads tracked notes outside the current target. A
 	// tracked scene that was cut is always read: a review kept beside the scenes
 	// has no feedback for it any more, and its old counts would stay forever.
-	// So is a scene that came back to a review of another manuscript: without its
-	// record, a finished review would look unfinished until that one is opened.
 	async buildFullInventory(options?: { includeTracked?: boolean }): Promise<FullInventoryResult> {
 		const nextIndex: Record<string, SceneReviewRecord> = {};
 		const batchPresence = new Map<string, Set<string>>();
@@ -163,12 +159,8 @@ export class SceneInventoryBuilder {
 			.filter((record) => record.batchCount > 0 && !scopedPaths.has(record.notePath))
 			.map((record) => this.deps.getFile(record.notePath))
 			.filter((file): file is TFile => file !== null && (options?.includeTracked === true || this.deps.isCutFile?.(file) === true));
-		const returned = (this.deps.getUntrackedReviewNotes?.() ?? [])
-			.filter((path) => !scopedPaths.has(path) && (this.deps.externalBlocks?.(path).length ?? 0) > 0)
-			.map((path) => this.deps.getFile(path))
-			.filter((file): file is TFile => file !== null);
 
-		for (const file of new Set([...scoped, ...outside, ...returned])) {
+		for (const file of [...scoped, ...outside]) {
 			scannedPaths.add(file.path);
 			const noteText = await this.deps.resolveNoteText(file);
 			const importedBlocks = findSceneReviewBlocks(noteText, this.deps.externalBlocks?.(file.path) ?? []);
@@ -192,11 +184,7 @@ export class SceneInventoryBuilder {
 			);
 			const record = this.composeRecord(file, file.path, session.suggestions, batchIds);
 			// The book hint describes the current target, so a note outside it keeps its own.
-			// One without a record takes it from another scene of its review.
-			if (!scopedPaths.has(file.path)) {
-				const index = this.deps.getSceneReviewIndex();
-				record.bookLabel = (index[file.path] ?? Object.values(index).find((other) => other.batchIds.some((id) => batchIds.includes(id))))?.bookLabel;
-			}
+			if (!scopedPaths.has(file.path)) record.bookLabel = this.deps.getSceneReviewIndex()[file.path]?.bookLabel;
 			nextIndex[file.path] = this.keepUnavailablePasses(record, file.path) ?? record;
 		}
 

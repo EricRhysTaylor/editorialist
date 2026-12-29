@@ -824,6 +824,24 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		expect(store.liveSceneCount("batch-a")).toBe(1);
 	});
 
+	it("never takes a copy in a folder the author left out of the manuscript for the scene", async () => {
+		const { vault, setId } = await two();
+		const target = { ...createManuscriptTarget("folder", "Book"), excludedFolders: ["Book/Backup"] };
+		const store = new ExternalReviewStore(vault.app, () => "", () => ({ label: "Book", sourceFolder: "Book", structured: false, target }));
+		await store.load();
+		vault.scene("Book/Backup/Two.md", "scn-2");
+		expect(store.hiddenScenes()).toEqual([]);
+		vault.remove(SCENE);
+		vault.ids.delete(SCENE);
+		setId(TWO, "scn-1");
+		expect(store.blocksFor(TWO, "scn-1")).toEqual([]);
+		expect(store.hasBlockFor("batch-a", TWO, "scn-1")).toBe(false);
+		expect(store.hiddenScenes()).toEqual([{ path: TWO, sceneId: "scn-2", reason: "id", notes: [] }]);
+		setId(TWO, "scn-2");
+		expect(store.blocksFor(TWO, "scn-2")).toHaveLength(1);
+		expect(store.hiddenScenes()).toEqual([]);
+	});
+
 	it.each([false, true])("never settles conflicting moves on another reviewed scene that was given the id, itself moved twice: %s", async (isMoved) => {
 		const { vault, store, setId } = await two();
 		const other = await reload(vault.app);
@@ -919,13 +937,13 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		expect(store.blocksFor(SCENE, "scn-2")).toHaveLength(1);
 	});
 
-	it("says nothing and can't count the scenes until Obsidian has read the book's notes", async () => {
+	it("says nothing and counts every scene until Obsidian has read the book's notes", async () => {
 		const { vault, store } = await two();
 		vault.remove(SCENE);
 		vault.ids.delete(SCENE);
 		vault.put("Book/New.md", "Not read yet.");
 		expect(store.hiddenScenes()).toEqual([]);
-		expect(store.liveSceneCount("batch-a")).toBeUndefined();
+		expect(store.liveSceneCount("batch-a")).toBe(2);
 	});
 
 	it("isn't held up by an empty note, which Obsidian never reads", async () => {
@@ -1038,54 +1056,41 @@ describe("a guided pass over a separate review", () => {
 		expect(session(SCENE).suggestions).toMatchObject([{ status: "pending" }]);
 	});
 
-	it.each([[false, "completed"], [true, "in_progress"]])("knows a review of another book when its deleted scene comes back, undecided %s", async (isUndecided, expected) => {
-		const { vault, registry, remove, reject, status } = await pass([undefined, undefined]);
-		await reject(TWO);
-		if (!isUndecided) await reject(SCENE);
-		remove(SCENE);
-		expect(await status()).toBe("completed");
-		vault.scene("Other/One.md", "scn-7");
-		registry.setBookFolderOverride("Other");
-		expect(await status()).toBe("completed");
-		vault.put(SCENE, "Alpha rain fell.");
-		vault.ids.set(SCENE, "");
-		expect(await status()).toBe(expected);
-		expect(registry.getSceneReviewRecords().map(({ bookLabel }) => bookLabel)).toEqual(["Book", "Book"]);
-		registry.setBookFolderOverride("Book");
-		expect(await status()).toBe(expected);
-	});
-
-	it("stays complete while Obsidian has not read a new note", async () => {
-		const { vault, remove, reject, status } = await pass();
-		await reject(SCENE);
-		await reject(TWO);
-		remove(SCENE);
-		expect(await status()).toBe("completed");
-		vault.put("Book/New.md", "Not read yet.");
-		expect(await status()).toBe("completed");
-		vault.ids.set("Book/New.md", "scn-9");
-		expect(await status()).toBe("completed");
-	});
-
-	it("counts the decided edits and their scenes, deleted ones included", async () => {
-		const { registry, remove, reject } = await pass([undefined, "scn-2"]);
-		await reject(SCENE);
-		remove(SCENE);
-		await registry.syncSceneInventory();
-		expect(registry.getDecidedCounts(ID)).toEqual({ edits: 1, scenes: 1 });
-		await reject(TWO);
-		expect(registry.getDecidedCounts(ID)).toEqual({ edits: 2, scenes: 2 });
-	});
-
 	it.each(["one", "all"])("does not reset %s when a review's folder went away a moment ago", async (mode) => {
 		const { vault, store, registry, reject } = await pass();
 		await reject(SCENE);
 		registry.isReviewFolderMissing = (id) => store.isFolderMissing(id);
-		registry.readReviewFiles = () => store.load();
+		registry.readReviewFiles = () => store.reread();
 		const before = structuredClone(registry.buildPluginData([]));
 		vault.remove(`${ROOT}/${ID}`);
 		await expect(mode === "one" ? registry.resetBatchHistory(ID) : registry.resetAllRevisionHistory([])).rejects.toThrow(/sync/);
 		expect(registry.buildPluginData([])).toEqual(before);
+	});
+
+	it.each([["one", "removes"], ["all", "removes"], ["one", "changes"], ["all", "changes"]])("does not reset %s when sync %s a review while the files are read", async (mode, how) => {
+		const { vault, store, registry, reject } = await pass();
+		await store.create({ ...withoutId("zz-later"), importedAt: 20 });
+		await reject(SCENE);
+		registry.isReviewFolderMissing = (id) => store.isFolderMissing(id);
+		registry.readReviewFiles = () => store.reread();
+		const before = structuredClone(registry.buildPluginData([])), read = vault.app.vault.read.bind(vault.app.vault);
+		const reset = () => mode === "one" ? registry.resetBatchHistory(ID) : registry.resetAllRevisionHistory([]);
+		const text = vault.texts.get(reviewFile(ID))!;
+		vault.app.vault.read = async (file) => {
+			// Reviews are read by name, so the first one was read already.
+			if (file.path === reviewFile("zz-later")) {
+				if (how === "removes") vault.remove(`${ROOT}/${ID}`);
+				else vault.put(reviewFile(ID), text + " ");
+			}
+			return read(file);
+		};
+		await expect(reset()).rejects.toThrow(/sync/);
+		expect(registry.buildPluginData([])).toEqual(before);
+		// Once the files are at rest again, it works.
+		vault.app.vault.read = read;
+		vault.put(reviewFile(ID), text);
+		await reset();
+		expect(registry.buildPluginData([]).reviewDecisionIndex).toEqual({});
 	});
 
 	it.each([["without an ID", undefined], ["with a copy outside the book", "scn-1"]])("stays complete after a deleted scene %s", async (_kind, id) => {

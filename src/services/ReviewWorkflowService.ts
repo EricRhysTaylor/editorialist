@@ -183,7 +183,7 @@ export class ReviewWorkflowService {
 		return notePaths.findIndex((path, index) => index > from && this.exists(path) && (this.host.isReviewTargetPath?.(path) ?? true));
 	}
 
-	exists(path: string): boolean {
+	private exists(path: string): boolean {
 		return this.host.noteExists?.(path) ?? true;
 	}
 

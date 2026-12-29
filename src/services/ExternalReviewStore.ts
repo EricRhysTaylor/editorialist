@@ -22,7 +22,7 @@ import {
 	type ExternalReviewScene,
 } from "../core/review/ExternalReviewPackage";
 import { ensureVaultFolderPath } from "../core/VaultFolders";
-import { getSceneIdForFile, getSceneIdsForFile, hasSceneId, isCutArchivePath, isCutClassFile, isCutNote, isPathInFolderScope, isPathInManuscriptScope, type ActiveBookScopeInfo } from "../core/VaultScope";
+import { getSceneIdForFile, getSceneIdsForFile, hasSceneId, isCutArchivePath, isCutClassFile, isCutNote, isPathInFolderScope, isPathInManuscriptScope, isSceneNoteForScope, type ActiveBookScopeInfo } from "../core/VaultScope";
 
 const REVIEW_FILE = "review.json";
 const EVENTS_FOLDER = "events";
@@ -75,7 +75,7 @@ export interface HiddenScene {
 	notes: string[];
 }
 
-type SceneStanding = "shown" | "deleted" | "unread" | "elsewhere" | HiddenScene;
+type SceneStanding = "shown" | "deleted" | "unknown" | HiddenScene;
 
 interface StoredReview {
 	bookFolder: string;
@@ -108,7 +108,7 @@ export class ExternalReviewStore {
 	private tail: Promise<unknown> = Promise.resolve();
 	private readonly createdTexts = new WeakMap<ExternalReviewReceipt, string>();
 
-	constructor(private readonly app: App, private readonly cutFolder: () => string = () => "") {}
+	constructor(private readonly app: App, private readonly cutFolder: () => string = () => "", private readonly bookScope?: () => ActiveBookScopeInfo) {}
 
 	get loaded(): boolean {
 		return this.isLoaded;
@@ -156,6 +156,15 @@ export class ExternalReviewStore {
 	/** Rebuilds the cache from the vault. One damaged package never hides the rest. */
 	load(): Promise<void> {
 		return this.run(() => this.loadNow());
+	}
+
+	/** Loads again. False when a file came, went or changed meanwhile, so what was read may already be old. */
+	reread(): Promise<boolean> {
+		return this.run(async () => {
+			const before = this.fingerprint(EXTERNAL_REVIEWS_FOLDER);
+			await this.loadNow();
+			return this.fingerprint(EXTERNAL_REVIEWS_FOLDER) === before;
+		});
 	}
 
 	/** Writes a new package, or recognises the identical one. Never overwrites. */
@@ -252,17 +261,17 @@ export class ExternalReviewStore {
 	}
 
 	/**
-	 * Scenes of a review that still have a note. Undefined when that can't be told now,
-	 * also while Obsidian has not read every note that could be a missing scene.
+	 * Scenes of a review that still have a note. Undefined when that can't be told now.
 	 * One with no note at its place can't be decided, so it doesn't keep the review open.
 	 */
 	liveSceneCount(batchId: string): number | undefined {
 		const record = this.records.get(batchId);
 		if (!record || record.paths.includes(null)) return undefined;
 		const notes = this.notesById();
-		const standings = record.review.scenes.map((_, index) => this.standingOf(record, index, notes));
-		if (standings.includes("unread")) return undefined;
-		return standings.filter((standing) => standing !== "deleted" && (typeof standing === "string" || standing.reason !== "missing")).length;
+		return record.review.scenes.filter((_, index) => {
+			const standing = this.standingOf(record, index, notes);
+			return standing !== "deleted" && (typeof standing === "string" || standing.reason !== "missing");
+		}).length;
 	}
 
 	/** Whether an open review has feedback saved for this place. */
@@ -691,18 +700,24 @@ export class ExternalReviewStore {
 		return review.scenes.some(({ sceneId }, index) => normalizePath(paths[index] ?? "") === notePath && this.isIdGone(sceneId, bookFolder));
 	}
 
-	/** Whether no note of the book has this scene's id. A copy outside it, such as a backup, does not say where the scene is. */
+	/** Whether no note of the manuscript has this scene's id. A copy outside it, such as a backup, does not say where the scene is. */
 	private isIdGone(sceneId: string | undefined, bookFolder: string): boolean {
 		const id = idKey(sceneId);
-		return id !== "" && !this.app.vault.getMarkdownFiles().some((file) =>
-			(!bookFolder || isPathInFolderScope(file.path, bookFolder)) && hasSceneId(this.app, file, id) && !this.isCutFile(file));
+		return id !== "" && !this.app.vault.getMarkdownFiles().some((file) => hasSceneId(this.app, file, id) && this.isManuscriptNote(file, bookFolder));
+	}
+
+	/** The manuscript's own rules, exclusions included, for the open book. Another book's are not known, so its folder decides. */
+	private isManuscriptNote(file: TFile, bookFolder: string): boolean {
+		const scope = this.bookScope?.();
+		const isOpen = scope && !scope.unavailableReason && (scope.sourceFolder ?? "") === bookFolder;
+		return isSceneNoteForScope(this.app, file, isOpen ? scope : { sourceFolder: bookFolder, structured: false }, this.cutFolder());
 	}
 
 	private standingOf(record: StoredReview, index: number, notes: ReadonlyMap<string, TFile[]>): SceneStanding {
 		const { review, bookFolder } = record, path = normalizePath(record.paths[index] ?? ""), sceneId = review.scenes[index]?.sceneId;
 		const isInBook = (file: { path: string }): boolean => !bookFolder || isPathInFolderScope(file.path, bookFolder);
 		// The author moved it out of the book.
-		if (!isInBook({ path })) return "elsewhere";
+		if (!isInBook({ path })) return "unknown";
 		const hidden = (reason: HiddenScene["reason"], among: TFile[] = []): HiddenScene => ({ path, sceneId, reason, notes: among.map((file) => file.path).sort() });
 		const node = this.app.vault.getAbstractFileByPath(path);
 		const id = idKey(sceneId);
@@ -710,12 +725,13 @@ export class ExternalReviewStore {
 		const withId = notes.get(id) ?? [];
 		if (node instanceof TFile && withId.includes(node)) return "shown";
 		// A note whose id Obsidian has not read yet can be the scene. An empty one is never read.
-		if (this.app.vault.getMarkdownFiles().some((file) => file.stat.size > 0 && isInBook(file) && !this.isCutFile(file) && !this.app.metadataCache.getFileCache(file))) return "unread";
+		if (this.app.vault.getMarkdownFiles().some((file) => file.stat.size > 0 && isInBook(file) && !this.isCutFile(file) && !this.app.metadataCache.getFileCache(file))) return "unknown";
 		const occupant = node instanceof TFile && !this.isCutFile(node) ? node : null;
 		const elsewhere = withId.filter((file) => isInBook(file) && !this.isUnsettledPlace(record, file.path));
 		const [only] = elsewhere;
 		if (elsewhere.length > 1) return hidden("copies", elsewhere);
-		if (only && this.belongsTo(review.scenes[index]!, path, only.path, idKey(getSceneIdForFile(this.app, only)), bookFolder)) return "shown";
+		// A copy the author left out of the manuscript is not a scene that changed its id.
+		if (only && (!occupant || this.isManuscriptNote(only, bookFolder)) && this.belongsTo(review.scenes[index]!, path, only.path, idKey(getSceneIdForFile(this.app, only)), bookFolder)) return "shown";
 		// A reviewed scene renamed onto a deleted one's place is still itself.
 		const isOtherScene = occupant && review.scenes.some((scene, other) => other !== index && idKey(scene.sceneId) !== ""
 			&& normalizePath(record.paths[other] ?? "") === path && hasSceneId(this.app, occupant, idKey(scene.sceneId)));
@@ -813,6 +829,11 @@ export class ExternalReviewStore {
 	private childPaths(folderPath: string): string[] {
 		const folder = this.app.vault.getAbstractFileByPath(folderPath);
 		return folder instanceof TFolder ? folder.children.map((child) => child.path).sort() : [];
+	}
+
+	private fingerprint(path: string): string {
+		const node = this.app.vault.getAbstractFileByPath(path);
+		return node instanceof TFile ? `${path}|${node.stat.mtime}|${node.stat.size}` : [path, ...this.childPaths(path).map((child) => this.fingerprint(child))].join("\n");
 	}
 
 	private sorted(): StoredReview[] {
