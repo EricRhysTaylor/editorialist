@@ -96,6 +96,26 @@ interface SeenNote {
 	words: string;
 }
 
+/** Keeps, in the plugin's own data, the moves being added to a review until all are. */
+export interface PendingMoveStore {
+	read(): Readonly<Record<string, string[]>>;
+	/** Null when every move is in the review. */
+	save(batchId: string, events: string[] | null): Promise<void>;
+}
+
+/** The notes behind a review as last read. Obsidian keeps one object per note through every rename. */
+interface FollowedReview {
+	record: StoredReview;
+	root: TFolder | null;
+	notes: Array<TFile | null>;
+	/** The review can't be read now. */
+	unreadable: boolean;
+	/** Events this follower added itself. They are not another device's news. */
+	own: Set<string>;
+	/** Moves were added here, so a rename still waiting to be recorded can be an old one. */
+	settled: boolean;
+}
+
 const batchFolder = (batchId: string): string => `${EXTERNAL_REVIEWS_FOLDER}/${batchId}`;
 const reviewPath = (batchId: string): string => `${batchFolder(batchId)}/${REVIEW_FILE}`;
 const eventPath = (batchId: string, id: string): string => `${batchFolder(batchId)}/${EVENTS_FOLDER}/${id}.json`;
@@ -119,6 +139,9 @@ export class ExternalReviewStore {
 	private readonly seen = new WeakMap<TFile, SeenNote>();
 	/** Without it, a scene whose id changes is not followed. */
 	links?: SceneLinkStore;
+	private readonly followed = new Map<string, FollowedReview>();
+	/** Without it, a rename made while a review can't be read is not added to the review. */
+	moves?: PendingMoveStore;
 
 	constructor(private readonly app: App, private readonly cutFolder: () => string = () => "") {}
 
@@ -157,6 +180,9 @@ export class ExternalReviewStore {
 			await this.ensureLoaded();
 			const text = serializeReview(review);
 			const created = await this.putReview(review, text);
+			// A review imported again starts from where its scenes are now.
+			if (created) this.followed.delete(review.batchId);
+			if (created && this.moves?.read()[review.batchId]) await this.moves.save(review.batchId, null);
 			await this.refresh(review.batchId);
 			if (!this.records.has(review.batchId)) throw new ExternalReviewError("unavailable", "The review was saved but could not be read back.");
 			const receipt: ExternalReviewReceipt = Object.freeze({ batchId: review.batchId, checksum: review.checksum, created });
@@ -306,7 +332,9 @@ export class ExternalReviewStore {
 	/** The reviewed scenes last known at a path, or anywhere in it. */
 	private scenesAt(path: string, inside = false): Array<{ record: StoredReview; index: number }> {
 		const at = normalizePath(path);
-		return [...this.records.values()].flatMap((record) => record.paths.flatMap((scenePath, index) =>
+		const unreadable = [...this.followed.values()].filter((each) => each.unreadable)
+			.map(({ record, notes }) => ({ record, paths: notes.map((note) => note?.path ?? null) }));
+		return [...[...this.records.values()].map((record) => ({ record, paths: record.paths })), ...unreadable].flatMap(({ record, paths }) => paths.flatMap((scenePath, index) =>
 			scenePath !== null && (normalizePath(scenePath) === at || (inside && normalizePath(scenePath).startsWith(at + "/"))) ? [{ record, index }] : []));
 	}
 
@@ -464,9 +492,14 @@ export class ExternalReviewStore {
 			};
 			for (const record of this.sorted()) {
 				const root = record.bookFolder;
+				// Moves added after the review could be read again are the newest.
+				// An older rename still in the queue must not be applied on top.
+				const followed = this.followed.get(record.review.batchId);
+				const isCurrent = (node: TAbstractFile | null | undefined, path: string): boolean =>
+					followed?.settled === true && this.isInVault(node) && node.path === normalizePath(path);
 				// A conflict can have several current roots. A rename of any
 				// one must report the conflict before choosing a destination.
-				const matchingRoot = folder && this.bookRoots(record).find(candidate =>
+				const matchingRoot = folder && !isCurrent(followed?.root, root) && this.bookRoots(record).find(candidate =>
 					candidate === from || candidate.startsWith(from + "/"));
 				if (matchingRoot) {
 					const rebased = record.paths.filter(path => path && isPathInFolderScope(path, matchingRoot)).length;
@@ -498,7 +531,7 @@ export class ExternalReviewStore {
 						continue;
 					}
 					const destination = movedDestination(path);
-					if (!destination || this.isGone(record, index)) continue;
+					if (!destination || this.isGone(record, index) || isCurrent(followed?.notes[index], path)) continue;
 					// Store a scene move in original book coordinates. One folder event
 					// can then rebase the whole pass, including any earlier moves.
 					// A leading slash tags a vault-relative move outside the book. It
@@ -517,6 +550,124 @@ export class ExternalReviewStore {
 			await this.readNotes();
 			return moved;
 		});
+	}
+
+	private isInVault<T extends TAbstractFile>(node: T | null | undefined): node is T {
+		return node !== null && node !== undefined && this.app.vault.getAbstractFileByPath(node.path) === node;
+	}
+
+	/** Remembers the notes behind a review that was just read. */
+	private follow(record: StoredReview): void {
+		const { review: { batchId, checksum }, bookFolder, paths } = record;
+		const last = this.followed.get(batchId);
+		const before = last?.record.review.checksum === checksum ? last : undefined;
+		// A rename can be waiting to be recorded, with another note already at the
+		// old path. The note known until now is the scene while its place is the same.
+		const keep = <T extends TAbstractFile>(node: T | null | undefined, was: string | null | undefined, path: string | null): T | null =>
+			this.isInVault(node) && path !== null && (was === path || node.path === normalizePath(path)) ? node : null;
+		const at = (path: string | null): TAbstractFile | null => path ? this.app.vault.getAbstractFileByPath(normalizePath(path)) : null;
+		const folder = at(bookFolder);
+		this.followed.set(batchId, {
+			record,
+			root: keep(before?.root, before?.record.bookFolder, bookFolder) ?? (folder instanceof TFolder ? folder : null),
+			notes: paths.map((path, index) => {
+				const node = at(path);
+				return keep(before?.notes[index], before?.record.paths[index], path) ?? (node instanceof TFile ? node : null);
+			}),
+			unreadable: false, own: before?.own ?? new Set(), settled: before?.settled ?? false,
+		});
+	}
+
+	/**
+	 * After each read of a review. One that can't be read now keeps the notes it
+	 * had. Once it can, the places its notes were moved to meanwhile are added to
+	 * it. Until they all are, it stays unavailable: a part of them could show one
+	 * scene's feedback on another.
+	 */
+	private async settle(batchId: string): Promise<void> {
+		if (!this.moves) return;
+		const followed = this.followed.get(batchId);
+		const read = this.records.get(batchId);
+		if (!read) {
+			if (!this.problems.some((issue) => issue.batchId === batchId)) this.followed.delete(batchId);
+			else if (followed) followed.unreadable = true;
+			return;
+		}
+		try {
+			const pending = this.moves.read()[batchId] ?? [];
+			const left = await Promise.all(pending.map((text) => parseEvent(text).catch(() => null)));
+			await this.addMoves(batchId, left.filter((event): event is ExternalReviewEvent => event !== null && eventBelongsTo(event, read.review)), pending.length > 0);
+			if (followed?.unreadable) {
+				const events = this.missedMoves(followed, this.records.get(batchId) ?? read);
+				if (events.length > 0) {
+					for (const event of events) followed.own.add(event.id);
+					await this.moves.save(batchId, await Promise.all(events.map((event) => serializeEvent(event))));
+					await this.addMoves(batchId, events, true);
+					followed.settled = true;
+				}
+			}
+			this.follow(this.records.get(batchId) ?? read);
+		} catch (error) {
+			console.warn("Editorialist: a renamed scene could not be added to its review.", error);
+			this.forget(batchId);
+			this.problems.push({ path: batchFolder(batchId), batchId, code: "unavailable", message: "A renamed scene could not be saved." });
+			if (followed) followed.unreadable = true;
+		}
+	}
+
+	private async addMoves(batchId: string, events: ExternalReviewEvent[], pending: boolean): Promise<void> {
+		const record = this.records.get(batchId);
+		if (!record || !pending) return;
+		const added = events.filter((event) => !record.events.some(({ id }) => id === event.id));
+		for (const event of added) await this.putEvent(event);
+		if (added.length > 0) this.records.set(batchId, this.project(record.review, [...record.events, ...added]));
+		// Adding them again changes nothing, so a list that could not be cleared does no harm.
+		await this.moves?.save(batchId, null).catch((error: unknown) => console.warn("Editorialist: finished moves are still listed.", error));
+	}
+
+	/**
+	 * The moves a review missed while it could not be read. Only for a note that
+	 * is certainly the same one, and only where the review has no other news.
+	 */
+	private missedMoves(followed: FollowedReview, record: StoredReview): ExternalReviewEvent[] {
+		const { review, events, bookFolder, places } = record;
+		if (followed.record.review.checksum !== review.checksum) return [];
+		const known = new Set([...followed.record.events.map(({ id }) => id), ...followed.own]);
+		const noNews = (type: "folder" | "move", subject: string): boolean => {
+			const current = currentEvents(events, type, subject);
+			return !hasConflict(current) && current.every(({ id }) => known.has(id));
+		};
+		const root = !bookFolder ? "" : this.isInVault(followed.root) ? followed.root.path : null;
+		if (root === null || (root !== bookFolder && !noNews("folder", ""))) return [];
+		if (root && (!isVaultPath(root) || isPathInFolderScope(root, EXTERNAL_REVIEWS_FOLDER) || isCutArchivePath(root + "/scene.md", this.cutFolder()))) return [];
+
+		const missed: ExternalReviewEvent[] = [];
+		const add = (type: "folder" | "move", subject: string, value: string): void => void missed.push({
+			id: crypto.randomUUID(), batchId: review.batchId, review: review.checksum, at: Date.now(), type, subject, value,
+			replaces: currentEvents(events, type, subject).map(({ id }) => id),
+		});
+		const left: Record<string, SceneLink | null> = {};
+		for (const [index, scene] of review.scenes.entries()) {
+			const note = followed.notes[index], place = places[index];
+			if (place === undefined || record.paths[index] === null || this.isGone(record, index)) continue;
+			const carried = this.projectPath(place, review.bookFolder, root);
+			const isMovable = this.isInVault(note) && isScenePath(note.path) && !this.isCutDestination(note.path);
+			if (isMovable && note.path === normalizePath(carried)) continue;
+			if (noNews("move", String(index)) && isMovable) {
+				// The same coordinates recordRename() saves.
+				add("move", String(index), !root ? note.path : note.path.startsWith(root + "/") ? review.bookFolder + note.path.slice(root.length) : "/" + note.path);
+			} else if (!scene.sceneId && this.app.vault.getAbstractFileByPath(carried)) {
+				// Without an id, a moved book would carry this feedback to a note
+				// that may be another scene.
+				if (root !== bookFolder) return [];
+				if (this.isInVault(note) && noNews("move", String(index))) {
+					left[sceneLinkKey(review.checksum, index)] = { ...this.linkOf(record, index), gone: { place, text: wordsPrint(this.seen.get(note)?.words ?? "") } };
+				}
+			}
+		}
+		if (Object.keys(left).length > 0) this.links?.save(left);
+		if (root !== bookFolder) add("folder", "", root);
+		return missed;
 	}
 
 	/** Every loaded package and its history, for a backup. Check `issues` first. */
@@ -584,6 +735,7 @@ export class ExternalReviewStore {
 		this.records = records;
 		this.problems = problems;
 		this.isLoaded = true;
+		for (const batchId of new Set([...records.keys(), ...this.followed.keys()])) await this.settle(batchId);
 	}
 
 	private async refresh(batchId: string): Promise<void> {
@@ -592,6 +744,7 @@ export class ExternalReviewStore {
 		this.forget(batchId);
 		this.problems.push(...problems);
 		if (record) this.records.set(batchId, record);
+		await this.settle(batchId);
 	}
 
 	private forget(batchId: string): void {
@@ -734,7 +887,9 @@ export class ExternalReviewStore {
 			id: crypto.randomUUID(), batchId, review: record.review.checksum, at, type, subject, value, replaces: current.map((item) => item.id),
 		};
 		await this.putEvent(event);
-		this.records.set(batchId, this.project(record.review, [...record.events, event]));
+		const next = this.project(record.review, [...record.events, event]);
+		this.records.set(batchId, next);
+		if (this.moves) this.follow(next);
 		return event;
 	}
 

@@ -1,5 +1,5 @@
 import { createManuscriptTarget, normalizeManuscriptTarget } from "../core/ManuscriptTarget";
-import { normalizeSceneLinks } from "../core/review/SceneLinks";
+import { normalizePendingMoves, normalizeSceneLinks } from "../core/review/SceneLinks";
 import { normalizeEditLedger } from "../core/review/EditLedger";
 import { normalizeEditorialDeliveries } from "../core/EditorialDeliveries";
 import { normalizeRevisionPlans } from "../core/planning/RevisionPlan";
@@ -199,6 +199,7 @@ function normalizeIntoCurrent(raw: Record<string, unknown>): EditorialistPluginD
 				| undefined,
 		),
 		...(raw.sceneLinks === undefined ? {} : { sceneLinks: normalizeSceneLinks(raw.sceneLinks) }),
+		...(raw.pendingSceneMoves === undefined ? {} : { pendingSceneMoves: normalizePendingMoves(raw.pendingSceneMoves) }),
 		settings: normalizeEditorialistSettings(raw.settings),
 	};
 }

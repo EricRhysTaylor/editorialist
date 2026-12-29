@@ -62,7 +62,7 @@ export type PersistedEditorialistData = Omit<
 	sweepRegistry?: Parameters<typeof normalizeSweepRegistry>[0];
 };
 import { authorQueryKey } from "../core/AuthorQueryMarker";
-import { normalizeSceneLinks, type SceneLink, type SceneLinks } from "../core/review/SceneLinks";
+import { normalizePendingMoves, normalizeSceneLinks, type SceneLink, type SceneLinks } from "../core/review/SceneLinks";
 import type { SceneIdChange } from "./ExternalReviewStore";
 import { SweepRegistryManager } from "./registry/SweepRegistryManager";
 import { SceneInventoryBuilder } from "./registry/SceneInventoryBuilder";
@@ -138,6 +138,7 @@ export class ReviewRegistryService {
 	private sceneReviewIndex: Record<string, SceneReviewRecord> = {};
 	private sweepRegistry: Record<string, ReviewSweepRegistryEntry> = {};
 	private sceneLinks: SceneLinks = {};
+	private pendingSceneMoves: Record<string, string[]> = {};
 	private batchAttributionVersion = 0;
 	private editorialDeliveries = normalizeEditorialDeliveries(undefined);
 	private revisionPlans: RevisionPlanStore = normalizeRevisionPlans(undefined);
@@ -318,6 +319,16 @@ export class ReviewRegistryService {
 		await this.persistData();
 	}
 
+	getPendingSceneMoves(): Readonly<Record<string, string[]>> { return this.pendingSceneMoves; }
+
+	async savePendingSceneMoves(batchId: string, events: string[] | null): Promise<void> {
+		const before = this.pendingSceneMoves;
+		const { [batchId]: _done, ...rest } = before;
+		const next = this.pendingSceneMoves = events ? { ...rest, [batchId]: events } : rest;
+		try { await this.persistData(); }
+		catch (error) { if (this.pendingSceneMoves === next) this.pendingSceneMoves = before; throw error; }
+	}
+
 	private followSceneId({ path, from, to }: SceneIdChange): void {
 		const oldHead = `scene:${from}::`, newHead = to ? `scene:${to}::` : `${path}::`;
 		// Another note with the old id, such as a copy, still finds its decisions there.
@@ -382,6 +393,7 @@ export class ReviewRegistryService {
 		this.editorialDeliveries = normalizeEditorialDeliveries(savedData?.editorialDeliveries);
 		this.editLedger = normalizeEditLedger(savedData?.editLedger);
 		this.sceneLinks = normalizeSceneLinks(savedData?.sceneLinks);
+		this.pendingSceneMoves = normalizePendingMoves(savedData?.pendingSceneMoves);
 	}
 
 	associationSnapshot(): EditorialistPluginData { return structuredClone(this.buildPluginData([])); }
@@ -523,6 +535,7 @@ export class ReviewRegistryService {
 			sceneReviewIndex: this.sceneReviewIndex,
 			sweepRegistry: this.sweepRegistry,
 			...(Object.keys(this.sceneLinks).length > 0 ? { sceneLinks: this.sceneLinks } : {}),
+			...(Object.keys(this.pendingSceneMoves).length > 0 ? { pendingSceneMoves: this.pendingSceneMoves } : {}),
 			settings: { ...this.settings },
 		};
 	}

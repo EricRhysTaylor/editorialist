@@ -209,5 +209,7 @@ export interface EditorialistPluginData {
 	sweepRegistry: Record<string, ReviewSweepRegistryEntry>;
 	// Absent until a reviewed note's id changes or the note is deleted.
 	sceneLinks?: SceneLinks;
+	// By review: moves being added to its files. Absent once all are there.
+	pendingSceneMoves?: Record<string, string[]>;
 	settings: EditorialistSettings;
 }

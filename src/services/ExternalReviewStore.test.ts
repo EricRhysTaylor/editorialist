@@ -9,10 +9,10 @@ import { ContributorDirectory } from "../state/ContributorDirectory";
 import { getEndableRoundBatches } from "../orchestrators/EndReviewRound";
 import { buildCompletedSweepNextSteps, isBatchFinished, isBatchReadyToClean } from "../core/review/SweepCompletion";
 import { TFile, TFolder, type App } from "obsidian";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createReviewBlock } from "../core/ReviewBlockFormat";
 import type { ExternalReviewInput } from "../core/review/ExternalReviewPackage";
-import { normalizeSceneLinks } from "../core/review/SceneLinks";
+import { normalizePendingMoves, normalizeSceneLinks, type SceneLinks } from "../core/review/SceneLinks";
 import { ExternalReviewStore, type SceneIdChange } from "./ExternalReviewStore";
 
 const ROOT = "Editorialist/Reviews";
@@ -604,6 +604,311 @@ describe("ExternalReviewStore when a scene's note changes id or is deleted", () 
 		vault.scene("Book/Cut/Two.md", "scn-2");
 		vault.scene("Backup/Two.md", "scn-2");
 		expect(app.store.liveSceneCount("batch-a")).toBe(1);
+	});
+});
+
+describe("ExternalReviewStore renames made while a review can't be read", () => {
+	const ONE = "Book/One.md", TWO = "Book/Two.md", THREE = "Book/Three.md";
+	const pass = (...paths: string[]): ExternalReviewInput => ({
+		batchId: "batch-a", importedAt: 10, bookFolder: "Book", scenes: paths.map((path) => ({ path, block: block("batch-a", `About ${path}`) })),
+	});
+	const about = (path: string): string[] => [block("batch-a", `About ${path}`)];
+
+	// The plugin's own data, which outlives a restart.
+	function ownData() {
+		const data = { links: {} as SceneLinks, moves: {} as Record<string, string[]> };
+		const connect = (store: ExternalReviewStore): ExternalReviewStore => {
+			store.links = {
+				read: () => data.links,
+				save: (changes) => { data.links = normalizeSceneLinks({ ...data.links, ...changes }); },
+			};
+			store.moves = {
+				read: () => data.moves,
+				save: async (batchId, events) => { data.moves = normalizePendingMoves({ ...data.moves, [batchId]: events }); },
+			};
+			return store;
+		};
+		return { data, connect };
+	}
+
+	// A pass over notes without ids, read once and then damaged.
+	async function damaged(...paths: string[]) {
+		const vault = makeVault();
+		for (const path of paths) vault.scene(path);
+		const { data, connect } = ownData();
+		const store = connect(new ExternalReviewStore(vault.app));
+		await store.create(pass(...paths));
+		const other = await reload(vault.app);
+		vault.unreadable.add(reviewFile());
+		await store.load();
+		expect(store.status("batch-a")).toBe("unavailable");
+		const rename = async (from: string, to: string, folder = false): Promise<void> => {
+			vault.rename(from, to);
+			await store.recordRename(from, to, folder);
+		};
+		const readable = async (): Promise<void> => { vault.unreadable.clear(); await store.load(); };
+		const eventCount = (): number => [...vault.texts.keys()].filter((path) => path.includes("/events/")).length;
+		const restart = async (): Promise<ExternalReviewStore> => {
+			const next = connect(new ExternalReviewStore(vault.app));
+			await next.load();
+			return next;
+		};
+		return { vault, store, other, rename, readable, eventCount, restart, data };
+	}
+
+	// Runs with every save failing.
+	async function withFullDisk(vault: ReturnType<typeof makeVault>, run: () => Promise<void>): Promise<void> {
+		const create = vault.app.vault.create;
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		vault.app.vault.create = async () => { throw new Error("disk full"); };
+		try { await run(); } finally {
+			vault.app.vault.create = create;
+			warn.mockRestore();
+		}
+	}
+
+	it.each([
+		["a scene twice", [[ONE, TWO], [TWO, THREE]], THREE],
+		["the book folder", [["Book", "Novel"]], "Novel/One.md"],
+		["the scene and then the book folder", [[ONE, TWO], ["Book", "Novel"]], "Novel/Two.md"],
+		["the scene out of the book", [[ONE, "Other/One.md"]], "Other/One.md"],
+	] as const)("follows %s and saves it once", async (_name, renames, now) => {
+		const { vault, store, rename, readable, eventCount } = await damaged(ONE);
+		for (const [from, to] of renames) await rename(from, to, !from.endsWith(".md"));
+		await readable();
+		const listed = store.list()[0]?.scenePaths;
+		expect(listed).toEqual([now]);
+		const events = eventCount();
+		await store.load();
+		expect(eventCount()).toBe(events);
+		expect((await reload(vault.app)).list()[0]?.scenePaths).toEqual([now]);
+	});
+
+	it("follows two scenes that swapped names", async () => {
+		const { store, rename, readable } = await damaged(ONE, TWO);
+		await rename(ONE, "Book/Temp.md");
+		await rename(TWO, ONE);
+		await rename("Book/Temp.md", TWO);
+		await readable();
+		expect(store.blocksFor(TWO)).toEqual(about(ONE));
+		expect(store.blocksFor(ONE)).toEqual(about(TWO));
+	});
+
+	it("follows a second rename made after the first could not be saved", async () => {
+		const { vault, store, rename, readable } = await damaged(ONE);
+		await rename(ONE, TWO);
+		await withFullDisk(vault, async () => {
+			await readable();
+			// Still held back, so nothing shows at a path that is out of date.
+			expect(store.blocksFor(ONE)).toEqual([]);
+			await rename(TWO, THREE);
+		});
+		await store.load();
+		expect(store.blocksFor(THREE)).toEqual(about(ONE));
+		expect(store.blocksFor(TWO)).toEqual([]);
+	});
+
+	it.each([
+		["renumbered", [ONE], [[TWO, THREE], [ONE, TWO]], { [TWO]: about(ONE), [THREE]: [] }],
+		["renumbered together", [ONE, TWO], [[TWO, THREE], [ONE, TWO]], { [TWO]: about(ONE), [THREE]: about(TWO) }],
+		["swapped", [ONE, TWO], [[ONE, "Book/Temp.md"], [TWO, ONE], ["Book/Temp.md", TWO]], { [ONE]: about(TWO), [TWO]: about(ONE) }],
+	] as const)("saves nothing when another device already recorded scenes that were %s", async (_name, reviewed, renames, expected) => {
+		const { vault, store, other, rename, readable, eventCount } = await damaged(...reviewed);
+		if (!vault.texts.has(TWO)) vault.scene(TWO);
+		for (const [from, to] of renames) {
+			await rename(from, to);
+			await other.recordRename(from, to);
+		}
+		const events = eventCount();
+		await readable();
+		expect(eventCount()).toBe(events);
+		for (const [path, blocks] of Object.entries(expected)) expect(store.blocksFor(path)).toEqual(blocks);
+	});
+
+	it("leaves another device's different move alone", async () => {
+		const { store, other, rename, readable, eventCount } = await damaged(ONE);
+		await rename(ONE, TWO);
+		await other.recordRename(ONE, THREE);
+		await readable();
+		expect(eventCount()).toBe(1);
+		expect(store.list()[0]?.scenePaths).toEqual([THREE]);
+	});
+
+	it.each([["a part of the book", "Book/Part", "Book/Act"], ["the book", "Book", "Novel"]])("keeps a rename of %s when one scene is disputed and another could not be saved", async (_name, from, to) => {
+		const left = "Book/Part/Left.md", right = "Book/Part/Right.md";
+		const vault = makeVault();
+		vault.scene(left);
+		vault.scene(right);
+		const store = ownData().connect(new ExternalReviewStore(vault.app));
+		await store.create(pass(left, right));
+		const [first, second] = [await reload(vault.app), await reload(vault.app)];
+		await first.recordRename(left, "Book/Part/Left A.md");
+		await second.recordRename(left, "Book/Part/Left B.md");
+		await store.load();
+		expect(store.status("batch-a")).toBe("conflict");
+		vault.unreadable.add(reviewFile());
+		await store.load();
+		vault.rename(from, to);
+		await store.recordRename(from, to, true);
+		vault.unreadable.clear();
+		await withFullDisk(vault, () => store.load());
+		await store.load();
+		expect(store.list()[0]?.scenePaths).toEqual([null, right.replace(from, to)]);
+		expect(store.status("batch-a")).toBe("conflict");
+	});
+
+	it.each([true, false])("does not carry a rename over to a review imported again under the same id (read in between: %s)", async (readBetween) => {
+		const { vault, store, rename, eventCount } = await damaged(ONE);
+		await rename(ONE, TWO);
+		vault.scene(ONE);
+		vault.unreadable.clear();
+		vault.remove(`${ROOT}/batch-a`);
+		if (readBetween) await store.load();
+		await store.create(pass(ONE));
+		await store.load();
+		expect(eventCount()).toBe(0);
+		expect(store.blocksFor(ONE)).toEqual(about(ONE));
+		expect(store.blocksFor(TWO)).toEqual([]);
+	});
+
+	it("saves nothing for a different note that took the scene's place", async () => {
+		const { vault, store, rename, readable, eventCount } = await damaged(ONE);
+		vault.remove(ONE);
+		vault.scene(ONE);
+		await rename(ONE, TWO);
+		await readable();
+		expect(eventCount()).toBe(0);
+		expect(store.blocksFor(TWO)).toEqual([]);
+	});
+
+	it.each([[true, 0], [false, 1]])("follows the book folder unless it would bring feedback to a different note (replaced: %s)", async (replaced, events) => {
+		const { vault, rename, readable, eventCount } = await damaged(ONE, TWO);
+		vault.remove(ONE);
+		if (replaced) vault.scene(ONE);
+		await rename("Book", "Novel", true);
+		await readable();
+		expect(eventCount()).toBe(events);
+	});
+
+	it("follows a scene that was cut and put back", async () => {
+		const { store, rename, readable } = await damaged(ONE);
+		await rename(ONE, "Book/Cut/One.md");
+		await rename("Book/Cut/One.md", TWO);
+		await readable();
+		expect(store.blocksFor(TWO)).toEqual(about(ONE));
+	});
+
+	it("gives a new note in a cut scene's place nothing", async () => {
+		const { vault, store, rename, readable, eventCount } = await damaged(ONE);
+		await rename(ONE, "Book/Cut/One.md");
+		vault.put(ONE, "Another scene.");
+		await readable();
+		expect(eventCount()).toBe(0);
+		expect(store.blocksFor(ONE)).toEqual([]);
+		vault.unreadable.add(reviewFile());
+		await store.load();
+		await rename("Book/Cut/One.md", TWO);
+		await readable();
+		expect(store.blocksFor(ONE)).toEqual([]);
+	});
+
+	it("gives nothing to a new note in the place of a scene deleted meanwhile", async () => {
+		const { vault, store, rename, readable } = await damaged(ONE);
+		await rename(ONE, TWO);
+		const file = vault.app.vault.getAbstractFileByPath(TWO) as TFile;
+		vault.remove(TWO);
+		store.noteDeleted(TWO, file);
+		vault.put(ONE, "Another scene.");
+		vault.put(TWO, "A third scene.");
+		await readable();
+		expect(store.blocksFor(ONE)).toEqual([]);
+		expect(store.blocksFor(TWO)).toEqual([]);
+	});
+
+	it("reaches the same place when renames are still waiting to be recorded", async () => {
+		const { vault, store, readable, rename, restart } = await damaged(ONE, TWO);
+		await rename(ONE, THREE);
+		// Obsidian has renamed the notes, but the plugin's queue has not reached these yet.
+		const waiting = [[THREE, "Book/Four.md"], [TWO, ONE], ["Book/Four.md", TWO]] as const;
+		for (const [from, to] of waiting) vault.rename(from, to);
+		await readable();
+		for (const [from, to] of waiting) await store.recordRename(from, to);
+		for (const each of [store, await restart()]) {
+			expect(each.blocksFor(TWO)).toEqual(about(ONE));
+			expect(each.blocksFor(ONE)).toEqual(about(TWO));
+		}
+		await rename(TWO, THREE);
+		expect(store.blocksFor(THREE)).toEqual(about(ONE));
+	});
+
+	it("follows a rename that was waiting when the review became unreadable", async () => {
+		const { vault, store, readable } = await damaged(ONE);
+		await readable();
+		vault.rename(ONE, TWO);
+		vault.scene(ONE);
+		vault.unreadable.add(reviewFile());
+		await store.load();
+		await store.recordRename(ONE, TWO);
+		await readable();
+		expect(store.blocksFor(TWO)).toEqual(about(ONE));
+		expect(store.blocksFor(ONE)).toEqual([]);
+	});
+
+	it("saves a scene's rename when another device recorded the same rename of the book", async () => {
+		const { store, other, rename, readable, eventCount } = await damaged(ONE);
+		await rename(ONE, TWO);
+		await rename("Book", "Novel", true);
+		await other.recordRename("Book", "Novel", true);
+		await readable();
+		expect(eventCount()).toBe(2);
+		expect(store.blocksFor("Novel/Two.md")).toEqual(about(ONE));
+	});
+
+	it("never shows part of a rotation, even when Obsidian restarts halfway through saving it", async () => {
+		const { vault, rename, readable, restart, store, eventCount, data } = await damaged(ONE, TWO, THREE);
+		for (const [from, to] of [[THREE, "Book/Temp.md"], [TWO, THREE], [ONE, TWO], ["Book/Temp.md", ONE]] as const) await rename(from, to);
+		const create = vault.app.vault.create;
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		let left = 1;
+		vault.app.vault.create = async (path, text) => {
+			if (left-- <= 0) throw new Error("disk full");
+			return create(path, text);
+		};
+		await readable();
+		const reopened = await restart();
+		expect(eventCount()).toBe(1);
+		for (const each of [store, reopened]) for (const path of [ONE, TWO, THREE]) expect(each.blocksFor(path)).toEqual([]);
+		vault.app.vault.create = create;
+		warn.mockRestore();
+		const next = await restart();
+		expect(eventCount()).toBe(3);
+		expect([ONE, TWO, THREE].map((path) => next.blocksFor(path))).toEqual([about(THREE), about(ONE), about(TWO)]);
+		expect(data.moves).toEqual({});
+	});
+
+	it("writes nothing when the list of moves can't be saved first", async () => {
+		const { store, rename, readable, eventCount } = await damaged(ONE);
+		await rename(ONE, TWO);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const save = store.moves!.save;
+		store.moves!.save = async () => { throw new Error("disk full"); };
+		await readable();
+		expect(eventCount()).toBe(0);
+		expect(store.status("batch-a")).toBe("unavailable");
+		store.moves!.save = save;
+		await store.load();
+		warn.mockRestore();
+		expect(store.blocksFor(TWO)).toEqual(about(ONE));
+	});
+
+	it("saves nothing for a review it had not read before the rename", async () => {
+		const { vault, eventCount } = await damaged(ONE);
+		const fresh = await reload(vault.app);
+		vault.rename(ONE, TWO);
+		await fresh.recordRename(ONE, TWO);
+		vault.unreadable.clear();
+		await fresh.load();
+		expect(eventCount()).toBe(0);
 	});
 });
 

@@ -1650,6 +1650,19 @@ describe("decisions in a scene whose id changes", () => {
 		expect(second.applyPersistedReviewState(session("Copy.md", items)).suggestions[0]?.status).toBe("rejected");
 	});
 
+	it("keeps the moves being added to a review across a restart, and forgets a list that could not be saved", async () => {
+		let fail = false;
+		const { service } = makeService({ save: async () => { if (fail) throw new Error("disk full"); } });
+		await service.savePendingSceneMoves("batch-a", ["one", "two"]);
+		fail = true;
+		await expect(service.savePendingSceneMoves("batch-b", ["three"])).rejects.toThrow("disk full");
+		const next = makeService().service;
+		next.load(migratePluginData(JSON.parse(JSON.stringify(service.buildPluginData([])))));
+		expect(next.getPendingSceneMoves()).toEqual({ "batch-a": ["one", "two"] });
+		await next.savePendingSceneMoves("batch-a", null);
+		expect(next.buildPluginData([]).pendingSceneMoves).toBeUndefined();
+	});
+
 	it("keeps scene links across a restart and drops damaged ones", async () => {
 		const { service } = makeService();
 		expect(service.buildPluginData([]).sceneLinks).toBeUndefined();

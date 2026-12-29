@@ -35,6 +35,12 @@ export function wordsPrint(words: string): string {
 	return [words.length, one >>> 0, two >>> 0].map((part) => part.toString(36)).join("-");
 }
 
+export function normalizePendingMoves(raw: unknown): Record<string, string[]> {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+	return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((entry): entry is [string, string[]] =>
+		Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every((text) => typeof text === "string")));
+}
+
 export function normalizeSceneLinks(raw: unknown): SceneLinks {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
 	const links: SceneLinks = {};

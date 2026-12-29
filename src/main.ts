@@ -604,6 +604,10 @@ export default class EditorialistPlugin extends Plugin {
 						.catch((error: unknown) => console.error("Editorialist: a scene's changed note could not be saved", error));
 				},
 			};
+			packages.moves = {
+				read: () => this.registry.getPendingSceneMoves(),
+				save: (batchId, events) => this.registry.savePendingSceneMoves(batchId, events),
+			};
 			this.registerEvent(this.app.metadataCache.on("changed", (file, text) => packages.noteChanged(file, text)));
 			this.registerEvent(this.app.vault.on("delete", file => packages.noteDeleted(file.path, file)));
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
