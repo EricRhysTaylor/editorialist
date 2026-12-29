@@ -16,7 +16,7 @@
 
 ## What it does
 
-Editorialist turns outside feedback into a controlled revision workflow inside Obsidian. An editor's Word file with tracked changes and comments comes in directly, with no AI. Other feedback arrives as passes in Editorialist's format, packaged by an AI: either the AI's own review, or a human editor's or beta reader's notes that an AI has converted. Editorialist imports each pass into the scene notes you are already editing, matches suggestions conservatively against note content, and lets you accept, reject, rewrite, defer, or archive each change. Long-form editorial agendas become Editorialisms, checklists pinned to the passages they concern, and **Editor engagement** schedules all of it, along with your own pending edits, against your deadline while tracking progress across the whole book.
+Editorialist turns outside feedback into a controlled revision workflow inside Obsidian. An editor's Word file with tracked changes and comments comes in directly, with no AI. Other feedback arrives as passes in Editorialist's format, packaged by an AI: either the AI's own review, or a human editor's or beta reader's notes that an AI has converted. Editorialist saves each pass in its own review file, matches suggestions conservatively against your scenes, and lets you accept, reject, rewrite, defer, or archive each change. Long-form editorial agendas become Editorialisms, checklists pinned to the passages they concern, and **Editor engagement** schedules all of it, along with your own pending edits, against your deadline while tracking progress across the whole book.
 
 Version **3.8.0** works with Radial Timeline’s Writing Studio. Notes you mark in a review pass arrive as an Editorialism, each on its scene, and an editor’s Word replies come in beside the notes they answer.
 
@@ -83,7 +83,7 @@ From there, Editorialist runs the workflow: it matches each suggestion to its pa
 - `Open editorial project in sidebar` — opens the active book's engagement in the sidebar. Use **Create engagement** to record agreed dates, the documents you send, tasks, shared milestones, and editorial activity history.
 - `Open pending edits` — opens the Pending edits panel for author notes and Inquiry follow-ups.
 - `Review pending edits in active book` — starts the pending-edits review flow across the active book.
-- `Clear feedback from scenes` — removes the review blocks of the current pass, or of all remaining passes in the book, from their scenes, keeping your manuscript edits and decisions. Unfinished feedback is marked ended early; the round itself carries on, and no archive is created.
+- `Clear feedback from scenes` — for earlier imports still in your scenes. It removes the feedback of the current pass, or of all remaining passes in the book, and keeps your manuscript edits and decisions. If a finished pass came from a person, Editorialist asks once more before clearing it. Unfinished feedback is marked ended early; the round itself carries on, and no archive is created.
 - `Rescan review blocks for cleanup` — re-scans scene notes for review blocks ready to be cleaned.
 - `Copy selection to cut file` — copies the selected text into the scene's cut file without changing the manuscript. Also available from the editor right-click menu when text is selected.
 - `Write your response to the editor` — opens the response window for a pass from a person: reply to their comments, say why you kept changes, then save it into a copy of their Word file or as a letter.
