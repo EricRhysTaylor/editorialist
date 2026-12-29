@@ -99,7 +99,7 @@ export class ReviewWorkflowService {
 		}
 
 		if (!this.checkTarget(guidedSweep.notePaths.filter((path) => this.exists(path)))) return;
-		const nextNoteIndex = guidedSweep.notePaths.findIndex((path, index) => index > guidedSweep.currentNoteIndex && this.exists(path));
+		const nextNoteIndex = this.nextNoteIndex(guidedSweep.notePaths, guidedSweep.currentNoteIndex);
 		const nextNotePath = guidedSweep.notePaths[nextNoteIndex];
 		if (!nextNotePath) {
 			await this.finishGuidedSweep();
@@ -173,6 +173,11 @@ export class ReviewWorkflowService {
 		this.store.setGuidedSweep(null);
 		await this.host.enterCompletedSweepAudit();
 		this.host.notify("Pass complete.");
+	}
+
+	/** The next scene of a pass that was not deleted, or -1. */
+	nextNoteIndex(notePaths: readonly string[], from: number): number {
+		return notePaths.findIndex((path, index) => index > from && this.exists(path));
 	}
 
 	private exists(path: string): boolean {

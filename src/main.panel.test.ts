@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import EditorialistPlugin from "./main";
+import { ReviewWorkflowService } from "./services/ReviewWorkflowService";
 import { renderPanelHeader } from "./ui/primitives/PanelHeader";
 
 const menuItems = vi.hoisted(() => new Map<string, () => void>());
@@ -148,4 +149,23 @@ it("does not offer Clean for a pass that reopened, whatever its decision counts 
 		manuscriptPathSet: () => new Set(["1.md"]),
 	});
 	expect(plugin.getCleanableBatchIds()).toEqual(["completed"]);
+});
+
+it("names the next scene that is left, never a deleted one, on the handoff card and as next in this pass", () => {
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+	const exists = new Set(["1.md", "3.md"]), notePaths = ["1.md", "2.md", "3.md"], session = { notePath: "1.md", suggestions: [], hasReviewBlock: true };
+	Object.assign(plugin, {
+		workflow: new ReviewWorkflowService({} as never, {} as never, { noteExists: (path: string) => exists.has(path) } as never),
+		getGuidedSweep: () => ({ batchId: "a", currentNoteIndex: 0, notePaths, startedAt: 1 }),
+		getReviewSession: () => session, shouldShowGuidedSweepHandoff: () => true, getNoteDisplayLabel: (path: string) => path,
+		getPostCompletionIdleState: () => null, getActiveNoteContext: () => ({ filePath: "1.md", text: "" }), isManuscriptTargetPath: () => true,
+		store: { getSession: () => session, getGuidedSweep: () => null }, reviewEngine: { buildSession: () => session },
+		hasLiveActionableSuggestions: () => false, getSceneReviewRecords: () => [{ batchCount: 1 }], getSceneReviewRecordByPath: () => null, isSweepableSceneRecord: () => false,
+		registry: { usesSceneTerminology: () => true, applyPersistedReviewState: (value: unknown) => value, resolveCurrentBatchId: () => "a",
+			getSweepRegistryEntry: () => ({ sceneOrder: notePaths, importedNotePaths: ["1.md", "3.md"] }) },
+	});
+	expect(plugin.getGuidedSweepHandoffState()).toMatchObject({ nextPath: "3.md", isFinal: false, primaryActionLabel: "Next scene" });
+	expect(plugin.getNextLogicalReviewLaunchTarget()).toMatchObject({ intent: "next", notePath: "3.md" });
+	exists.delete("3.md");
+	expect(plugin.getGuidedSweepHandoffState()).toMatchObject({ nextPath: undefined, isFinal: true, primaryActionLabel: "Finish pass" });
 });

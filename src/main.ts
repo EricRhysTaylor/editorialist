@@ -596,7 +596,7 @@ export default class EditorialistPlugin extends Plugin {
 			const packages = new ExternalReviewStore(this.app, () => this.getCutFolderOverride());
 			this.importEngine.externalReviews = packages;
 			this.registry.hasReviewFiles = id => packages.hasReviewFiles(id);
-			this.registry.liveSceneCount = id => packages.liveSceneCount(id);
+			this.registry.liveSceneCount = (id, countMissing) => packages.liveSceneCount(id, countMissing);
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
 			this.reportHiddenFeedback = hiddenFeedbackReporter(() => packages.loaded ? packages.hiddenScenes() : null, (notice) => new Notice(notice, 12000));
@@ -2898,7 +2898,7 @@ export default class EditorialistPlugin extends Plugin {
 		}
 
 		const currentPath = guidedSweep.notePaths[guidedSweep.currentNoteIndex] ?? session.notePath;
-		const nextPath = guidedSweep.notePaths[guidedSweep.currentNoteIndex + 1];
+		const nextPath = guidedSweep.notePaths[this.workflow.nextNoteIndex(guidedSweep.notePaths, guidedSweep.currentNoteIndex)];
 		const isFinal = !nextPath;
 		const unitLabel = this.registry.usesSceneTerminology(currentPath) ? "scene" : "note";
 		const unitTitle = this.toTitleCase(unitLabel);
@@ -3408,7 +3408,7 @@ export default class EditorialistPlugin extends Plugin {
 		const notePaths = entry ? (entry.sceneOrder.length > 0 ? entry.sceneOrder : entry.importedNotePaths) : [];
 		const currentIndex = notePaths.findIndex((path) => path === context.filePath);
 		const nextNotePath =
-			hasActiveTrackedBatches && currentIndex !== -1 ? notePaths[currentIndex + 1] : undefined;
+			hasActiveTrackedBatches && currentIndex !== -1 ? notePaths[this.workflow.nextNoteIndex(notePaths, currentIndex)] : undefined;
 
 		return {
 			currentNoteHasReviewBlock: true,
