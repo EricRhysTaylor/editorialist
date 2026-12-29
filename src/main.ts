@@ -4362,14 +4362,11 @@ export default class EditorialistPlugin extends Plugin {
 		);
 	}
 
-	// `confirm` asks Settings' own question. Null when the author chose to keep the feedback.
+	// `confirm` asks Settings' own question, and only when there is feedback to
+	// clear. Null when the author chose to keep it.
 	private async cleanupSceneReviewNotes(candidates: () => readonly SceneReviewRecord[], confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
-		let asked = false;
 		const notePaths = await this.confirmSceneCleanup(() => candidates().filter(record => this.canCleanScene(record.notePath)), async (scenes) => {
-			// Every scene dropped out after the first answer: nothing is left to ask about.
-			if (asked && scenes.length === 0) return true;
-			asked = true;
-			return confirm();
+			return scenes.length === 0 || confirm();
 		});
 		if (!notePaths) return null;
 		let removedCount = 0;
@@ -4406,13 +4403,15 @@ export default class EditorialistPlugin extends Plugin {
 		return { removedCount, skippedUnfencedCount };
 	}
 
-	async cleanupCompletedSceneReviewNotes(activeBookOnly: boolean, confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
-		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly }).filter((record) => record.status === "completed"), confirm);
+	// Settings' two clean-ups work on the active book, whichever books its Core tab
+	// lists: only that book's decisions can be recorded before feedback goes.
+	async cleanupCompletedSceneReviewNotes(confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
+		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly: true }).filter((record) => record.status === "completed"), confirm);
 	}
 
 	// Clears every tracked scene, finished or not, as its question says.
-	async cleanupAllSceneReviewNotes(activeBookOnly: boolean, confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
-		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly }).filter((record) => record.batchCount > 0), confirm);
+	async cleanupAllSceneReviewNotes(confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
+		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly: true }).filter((record) => record.batchCount > 0), confirm);
 	}
 
 	// A contributor's imported passes, newest first, labelled for choosing one.

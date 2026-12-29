@@ -36,8 +36,8 @@ const COMMANDS = {
 	"Clean resolved passes": (plugin: EditorialistPlugin) => plugin.cleanReadyBatches(),
 	"Clean in Recent Reviews": (plugin: EditorialistPlugin, ids: string[]) => plugin.cleanupReviewBatchesById(ids),
 	"Clean on one scene": (plugin: EditorialistPlugin) => plugin.cleanSceneReviewNote("Book/1.md"),
-	"Clean all scenes in Settings": (plugin: EditorialistPlugin) => plugin.cleanupAllSceneReviewNotes(false, () => settingsQuestion()),
-	"Clean completed scenes in Settings": (plugin: EditorialistPlugin) => plugin.cleanupCompletedSceneReviewNotes(false, () => settingsQuestion()),
+	"Clean all scenes in Settings": (plugin: EditorialistPlugin) => plugin.cleanupAllSceneReviewNotes(() => settingsQuestion()),
+	"Clean completed scenes in Settings": (plugin: EditorialistPlugin) => plugin.cleanupCompletedSceneReviewNotes(() => settingsQuestion()),
 };
 type Command = keyof typeof COMMANDS;
 const EVERY_COMMAND = Object.keys(COMMANDS) as Command[];
@@ -233,8 +233,15 @@ describe("a scene that changes while the question is open", () => {
 		expect(titles).toEqual(["Clean review blocks?", "Clean review blocks?"]);
 	});
 
-	it.each(["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("%s leaves both books intact when only one grid can be saved", async command => {
-		const { untouched } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL, folder: "Other" }]);
+	it.each(["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("%s cleans the active book only", async command => {
+		const { stillHeld } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL, folder: "Other" }]);
+		expect(settingsQuestion).toHaveBeenCalledOnce();
+		expect(stillHeld).toEqual(["Other/2.md"]);
+	});
+
+	it.each(["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("%s asks nothing when the active book has no feedback", async command => {
+		const { untouched } = await run(command, [{ reviewer: MODEL, folder: "Other" }]);
+		expect(settingsQuestion).not.toHaveBeenCalled();
 		expect(untouched).toBe(true);
 	});
 
