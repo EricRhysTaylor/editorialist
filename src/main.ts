@@ -2,8 +2,9 @@ import { ManuscriptReconnectModal } from "./ui/ManuscriptReconnectModal";
 import { ManuscriptReassociationService } from "./services/ManuscriptReassociationService";
 import { folderPlanKey } from "./core/ManuscriptReassociation";
 import { BackupOrchestrator } from "./orchestrators/BackupOrchestrator";
-import { ManuscriptReconnectionOrchestrator } from "./orchestrators/ManuscriptReconnectionOrchestrator";
+import { folderRenameNotice, ManuscriptReconnectionOrchestrator } from "./orchestrators/ManuscriptReconnectionOrchestrator";
 import { radialBookChoices, type RadialBookChoice } from "./core/RadialBookChoices";
+import { hiddenFeedbackReporter, withoutToldCopies } from "./core/review/HiddenFeedbackNotices";
 import { manuscriptScopeKey, createManuscriptTarget, normalizeManuscriptTarget, type ManuscriptTarget } from "./core/ManuscriptTarget";
 import { ManuscriptTargetModal } from "./ui/ManuscriptTargetModal";
 import { t } from "./i18n";
@@ -65,9 +66,8 @@ import { ReviewStateMachine } from "./core/review/ReviewStateMachine";
 import { runEditorUndo } from "./core/review/EditorUndo";
 import type { ReviewStateMachineHost } from "./core/review/ReviewStateMachineHost";
 import {
-	classifyNoteReviewBlocks,
+	removableReviewBlockTexts,
 	removeImportedReviewBlocks,
-	type NoteReviewBlockState,
 } from "./core/ReviewBlockFormat";
 import { writeOpenNote } from "./core/OpenNoteText";
 import { ReviewEngine } from "./core/ReviewEngine";
@@ -77,6 +77,7 @@ import { buildReviewTemplate, type ReviewTemplateContext } from "./core/ReviewTe
 import {
 	getFrontmatterStringValues,
 	getSceneIdForFile,
+	isCutNote,
 	isSceneNoteForScope,
 	noteRouteName,
 	type ActiveBookScopeInfo,
@@ -89,7 +90,7 @@ import {
 	type ReviewImportNoteGroup,
 	type ReviewSweepRegistryEntry,
 } from "./models/ReviewImport";
-import type { ReviewContributor, ReviewSession, ReviewSuggestion, ReviewTargetRef } from "./models/ReviewSuggestion";
+import type { ReviewContributor, ReviewSession, ReviewSourceRef, ReviewSuggestion, ReviewTargetRef } from "./models/ReviewSuggestion";
 import type {
 	ContributorProfile,
 	EditorialistEffortSettings,
@@ -147,6 +148,7 @@ import { createReviewToolbarElement, type ToolbarState } from "./ui/Toolbar";
 import { ToolbarKeyTracker } from "./ui/toolbar/ToolbarKeyTracker";
 import { ToolbarOverlayController } from "./orchestrators/ToolbarOverlayController";
 import { ReviewBatchProcessor,
+	describeStoppedCleanup,
 	describeUnremovedBlocksSuffix,
 	type CleanupOutcome,
 } from "./orchestrators/ReviewBatchProcessor";
@@ -193,11 +195,6 @@ interface GuidedSweepHandoffState {
 
 interface EditorialistLaunchState {
 	currentNoteHasReviewBlock: boolean;
-	// Stamp-based classification of the review block(s) in the active note. Drives
-	// the launcher's AI-direct-write affordance: only `unimported` offers an
-	// in-place formalize. Independent of currentNoteHasReviewBlock, which a
-	// registered (already-imported) block also sets.
-	currentNoteReviewBlockState: NoteReviewBlockState;
 	currentNoteStatus?: "ready" | "completed";
 	nextNoteLabel?: string;
 	nextNotePath?: string;
@@ -292,11 +289,20 @@ function firstNamedReviewer(groups: ReviewImportNoteGroup[]): ReviewContributor 
 }
 
 import { migrationNotice, ReviewMigration, ReviewMigrationError } from "./services/ReviewMigration";
+import { reviewFileNotices } from "./core/review/ReviewFileNotices";
 import { ExternalReviewStore } from "./services/ExternalReviewStore";
 import { EXTERNAL_REVIEWS_FOLDER } from "./core/review/ExternalReviewPackage";
 
 const passCount = (n: number) => n + (n === 1 ? " pass" : " passes");
 const sceneCount = (n: number) => n + (n === 1 ? " scene" : " scenes");
+
+/** What the author agreed to clear, carried to each write. */
+interface ConfirmedSceneCleanup {
+	scopeKey: string;
+	/** Clears only scenes whose feedback is still finished at the write. */
+	finishedOnly: boolean;
+	notes: readonly { path: string; blocks: readonly string[] }[];
+}
 
 export default class EditorialistPlugin extends Plugin {
 	moveReviewsOutOfScenes?: () => Promise<void>;
@@ -355,6 +361,10 @@ export default class EditorialistPlugin extends Plugin {
 	});
 	private manuscriptRenameQueue: Promise<void> = Promise.resolve();
 	private readonly workflow = new ReviewWorkflowService(this.store, this.registry, {
+		noteExists: (path) => {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			return file instanceof TFile && !isCutNote(this.app, file, this.getCutFolderOverride());
+		},
 		isReviewTargetPath: (path) => this.isManuscriptTargetPath(path),
 		clearReviewSelection: async () => {
 			this.store.selectSuggestion(null);
@@ -411,7 +421,6 @@ export default class EditorialistPlugin extends Plugin {
 			const contributor = firstNamedReviewer(groups);
 			if (contributor) await this.linkBatchToDelivery(batch.batchId, contributor.displayName, formatReviewerTypeLabel(passReviewerType(contributor)), contributor.kind === "ai");
 		},
-		saveRawAcceptances: (...args) => this.registry.saveRawAcceptances(...args),
 		getSweepRegistryEntry: (batchId) => this.getSweepRegistryEntry(batchId),
 		isSeparateReviewPass: id => this.registry.isSeparateReviewPass(id),
 		updateSweepRegistry: (batchId, updates, options) =>
@@ -472,7 +481,7 @@ export default class EditorialistPlugin extends Plugin {
 		getReviewNoteContext: () => this.getReviewNoteContext(),
 		hasActiveReviewSession: () => this.hasActiveReviewSession(),
 		hasReviewSessionContext: () => this.hasReviewSessionContext(),
-		getBatchSuggestionScenes: async (batchId) => (await this.collectBatchScenes(batchId))?.scenes ?? [],
+		getBatchSuggestionScenes: async (batchId) => (await this.collectBatchScenes(batchId, (file) => this.registry.isInManuscript(file)))?.scenes ?? [],
 		getSuggestionById: (id) => this.getSuggestionById(id),
 		canApplyAndReviewSceneSuggestions: () => this.canApplyAndReviewSceneSuggestions(),
 		canApplySuggestionInReviewAllMode: (s) => this.canApplySuggestionInReviewAllMode(s),
@@ -591,18 +600,32 @@ export default class EditorialistPlugin extends Plugin {
 			() => this.getCutFolderOverride(),
 		);
 		{
-			const packages = new ExternalReviewStore(this.app, () => this.getCutFolderOverride());
+			const packages = new ExternalReviewStore(this.app, () => this.getCutFolderOverride(), () => this.getActiveBookScopeInfo());
 			this.importEngine.externalReviews = packages;
 			this.registry.hasReviewFiles = id => packages.hasReviewFiles(id);
+			this.registry.isReviewFolderMissing = id => packages.isFolderMissing(id);
+			this.registry.liveSceneCount = id => packages.liveSceneCount(id);
+			this.registry.hasSceneLeft = id => packages.hasSceneLeft(id);
+			this.registry.readReviewFiles = () => packages.reread();
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
+			let disputes: string[][] = [];
+			this.reportHiddenFeedback = hiddenFeedbackReporter(() => packages.loaded ? withoutToldCopies(packages.hiddenScenes(), disputes) : null, (notice) => new Notice(notice, 12000));
+			this.registerEvent(this.app.metadataCache.on("changed", (file) => this.handleNotePropertiesChanged(file.path)));
 			const startReviewFiles = async () => {
 				let timer: number | undefined;
+				let shownNotices = new Set<string>();
 				const readFiles = async () => {
 					await packages.load();
 					await this.registry.registerReviewFiles(packages.knownBatchIds());
-					if (packages.list().some(pass => !pass.archived && pass.scenePaths.includes(null))) new Notice("Conflicting scene moves. Check the Reviews folder and sync before continuing.");
-					if (packages.issues.length) new Notice("Some review files could not be opened. Check the Reviews folder and sync.");
+					disputes = packages.disputes();
+					const notices = reviewFileNotices({
+						disputes, extraFiles: packages.extraFiles, hasUnreadableFiles: packages.issues.length > 0,
+					});
+					// Every saved decision reads the files again. Say a thing once, until it changes.
+					for (const notice of notices) if (!shownNotices.has(notice)) new Notice(notice);
+					shownNotices = new Set(notices);
+					this.reportHiddenFeedback();
 					await this.registry.syncSceneInventory();
 					this.store.clearUnavailableSweeps(id => this.registry.isSeparateReviewPass(id) && packages.status(id) !== "ready");
 					this.resyncSessionForActiveNote();
@@ -923,7 +946,7 @@ export default class EditorialistPlugin extends Plugin {
 					if (file instanceof TFolder) {
 						const newPath = file.path;
 						this.manuscriptRenameQueue = this.manuscriptRenameQueue.then(() => this.reconnection.followFolderRename(oldPath, newPath)).catch((error: unknown) => {
-							new Notice(error instanceof Error ? `Manuscript folder moved. ${error.message} Open the manuscript target and choose Reconnect.` : "Manuscript folder moved. Reconnect its saved work from the manuscript target.", 12000);
+							new Notice(folderRenameNotice(error), 12000);
 							this.inventoryRescanDebouncer.schedule();
 						});
 					} else if (file instanceof TFile && file.extension === "md") {
@@ -1010,9 +1033,6 @@ export default class EditorialistPlugin extends Plugin {
 			activeBookLabel: this.registry.getActiveBookScopeInfo().label,
 			activeNoteLabel: context?.view.file?.basename,
 			currentNoteHasReviewBlock: launchState.currentNoteHasReviewBlock,
-			currentNoteReviewBlockState: launchState.currentNoteReviewBlockState,
-			separateReviews: Boolean(this.importEngine.externalReviews),
-			detectFileWrittenReviewBlocks: this.registry.getSettings().detectFileWrittenReviewBlocks,
 			currentNoteStatus: launchState.currentNoteStatus,
 			isReviewPanelOpen: this.isReviewPanelOpen(),
 			nextNoteLabel: launchState.nextNoteLabel,
@@ -1045,7 +1065,7 @@ export default class EditorialistPlugin extends Plugin {
 				if (!threads) return;
 				await this.refreshActiveBookScope();
 				const saved = await this.collectBatchScenes(batchId);
-				const folder = saved && this.studioWordFolder(batchId, saved.scenes);
+				const folder = saved && this.studioWordFolder(batchId, saved);
 				if (!folder || !saved) throw new Error("Check the book for this Word pass.");
 				const rows = wordTurns(batchId, conversion.placements, saved.scenes);
 				const count = rows.length ? await threads.receive(folder, rows) : 0;
@@ -1056,9 +1076,6 @@ export default class EditorialistPlugin extends Plugin {
 			onKeepWordFile: (batchId, fileName, editor, bytes) => this.keepWordFile(batchId, fileName, editor, bytes),
 			onImportRawToActiveNote: async (rawText, startReview) => {
 				return this.batchProcessor.importReviewBatchToActiveNote(rawText, startReview);
-			},
-			onFormalizeAuthoredBlock: async (startReview) => {
-				await this.batchProcessor.formalizeAuthoredReviewBlockInActiveNote(startReview);
 			},
 			onInspectBatch: async (rawText, correctedTargets) =>
 				this.batchProcessor.inspectReviewBatch(rawText, {
@@ -1694,10 +1711,11 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	/** Local, versioned handoff. Writing Studio remains usable without this plugin. */
-	studioWordFolder(batchId: string, scenes: readonly { notePath: string; title: string }[]): string | undefined {
+	// A note the pass no longer has anything in doesn't stop the rest from reaching Writing Studio.
+	studioWordFolder(batchId: string, { scenes, emptyNotes }: { scenes: readonly { notePath: string; title: string }[]; emptyNotes?: readonly string[] }): string | undefined {
 		const entry = this.getSweepRegistryEntry(batchId);
 		if (!entry || entry.status === "cleaned") return;
-		return wordFolder(this.getActiveBookScopeInfo().sourceFolder, entry.importedNotePaths, scenes,
+		return wordFolder(this.getActiveBookScopeInfo().sourceFolder, entry.importedNotePaths.filter((path) => !emptyNotes?.includes(path)), scenes,
 			path => this.isManuscriptTargetPath(path));
 	}
 
@@ -1707,7 +1725,7 @@ export default class EditorialistPlugin extends Plugin {
 			const active = () => folder && this.getActiveBookScopeInfo().sourceFolder?.replace(/\/$/, "") === folder.replace(/\/$/, "");
 			const response = active() ? await this.collectEditorResponse(batch) : null;
 			const items = response?.scenes.flatMap(scene => scene.items).filter(item => item.key === key && item.kind === "comment");
-			if (!active() || !response || items?.length !== 1 || !this.studioWordFolder(batch, response.scenes)) throw new Error("Choose the matching book and check the original Word review in Editorialist.");
+			if (!active() || !response || items?.length !== 1 || !this.studioWordFolder(batch, response)) throw new Error("Choose the matching book and check the original Word review in Editorialist.");
 			new EditorResponseModal(this.app, this, batch, response, key).open();
 		},
 		...createStudioBridge({
@@ -1929,15 +1947,6 @@ export default class EditorialistPlugin extends Plugin {
 		await this.savePluginData();
 	}
 
-	getDetectFileWrittenReviewBlocks(): boolean {
-		return this.registry.getDetectFileWrittenReviewBlocks();
-	}
-
-	async setDetectFileWrittenReviewBlocks(value: boolean): Promise<void> {
-		this.registry.setDetectFileWrittenReviewBlocks(value);
-		await this.savePluginData();
-	}
-
 	private manuscriptPathSet(scope = this.getActiveBookScopeInfo()): Set<string> {
 		return new Set(this.getManuscriptFiles(scope).map((file) => file.path));
 	}
@@ -2109,8 +2118,10 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	// One batch's scenes as they are now, with who made the batch. Null when
-	// the batch is gone from the scenes.
-	private async collectBatchScenes(batchId: string): Promise<{ entry: ReviewSweepRegistryEntry; scenes: EditorResponseSceneInput[]; reviewer: ReviewContributor | null } | null> {
+	// the batch is gone from the scenes. Notes `canOpen` refuses are skipped. A
+	// response needs them all: Word's changes are matched in order, so without a
+	// scene, "Stet." can land on the same change in another one.
+	private async collectBatchScenes(batchId: string, canOpen: (file: TFile) => boolean = () => true): Promise<{ entry: ReviewSweepRegistryEntry; scenes: EditorResponseSceneInput[]; reviewer: ReviewContributor | null } | null> {
 		const entry = this.getSweepRegistryEntry(batchId);
 		if (!entry || entry.status === "cleaned") return null;
 		const paths = [...entry.sceneOrder.filter((path) => entry.importedNotePaths.includes(path)), ...entry.importedNotePaths.filter((path) => !entry.sceneOrder.includes(path))];
@@ -2118,7 +2129,7 @@ export default class EditorialistPlugin extends Plugin {
 		let reviewer: ReviewContributor | null = null;
 		for (const path of paths) {
 			const file = this.app.vault.getAbstractFileByPath(path);
-			if (!(file instanceof TFile)) continue;
+			if (!(file instanceof TFile) || !canOpen(file)) continue;
 			const text = this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
 			const session = this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null));
 			reviewer ??= [...session.suggestions, ...session.memos].find((item) => item.source.batchId === batchId)?.contributor ?? null;
@@ -2148,6 +2159,9 @@ export default class EditorialistPlugin extends Plugin {
 		});
 		const { unlinked } = wordAnswers({ batchId, scenes: batch.scenes, replies });
 		if (unlinked) response.unlinkedReplies = unlinked;
+		response.emptyNotes = batch.scenes
+			.filter(({ suggestions, memos }) => ![...suggestions, ...memos].some((item) => item.source.batchId === batchId))
+			.map((scene) => scene.notePath);
 		return response;
 	}
 
@@ -2269,8 +2283,14 @@ export default class EditorialistPlugin extends Plugin {
 			new Notice("Add your name first. Word shows it on each of your comments.");
 			return null;
 		}
+		// A scene that was cut has no feedback here, but Word still has its changes.
+		// Naming it keeps another scene's answers off them.
+		const { importedNotePaths, sceneOrder } = batch.entry;
+		const withoutFeedback = sceneOrder
+			.filter((path) => !importedNotePaths.includes(path) && this.app.vault.getAbstractFileByPath(path) instanceof TFile)
+			.map((path): EditorResponseSceneInput => ({ notePath: path, sceneId: this.registry.getSceneIdForNotePath(path) ?? undefined, title: "", suggestions: [], memos: [] }));
 		const answers = wordAnswers({
-			batchId, scenes: batch.scenes, replies: this.registry.getEditorReplies(),
+			batchId, scenes: [...batch.scenes, ...withoutFeedback], replies: this.registry.getEditorReplies(),
 		});
 		if (answers.expected === 0) {
 			new Notice("Nothing to write yet. Reply to a comment, or reject a change, first.");
@@ -2310,30 +2330,34 @@ export default class EditorialistPlugin extends Plugin {
 		if (!session || !memo || !memo.question) {
 			return;
 		}
-
-		if (status === "resolved") {
-			await this.stripAuthorQueryMarker(session.notePath, memo.question);
+		const isServing = () => this.isReviewServing(memo.source, session.notePath);
+		if (!isServing() || (status === "resolved" && !(await this.stripAuthorQueryMarker(session.notePath, memo.question, isServing)))) {
+			new Notice("This question can't be resolved or dismissed now, because the scene's feedback is hidden.");
+			return;
 		}
 
 		await this.registry.persistAuthorQueryDecision(session.notePath, memo.question, status);
 		this.store.updateMemoStatus(id, status);
 	}
 
-	private async stripAuthorQueryMarker(notePath: string, question: string): Promise<void> {
+	/** False when the question stopped belonging to the note before the write. Nothing is written then. */
+	private async stripAuthorQueryMarker(notePath: string, question: string, isServing: () => boolean): Promise<boolean> {
 		const file = this.app.vault.getAbstractFileByPath(notePath);
 		if (!(file instanceof TFile)) {
-			return;
+			return true;
 		}
 		// Warn only when the scene actually holds a marker we failed to match — a
 		// reviewer can raise a QUERY the author never asked for, and there is
 		// nothing to strip for one of those. Warning on that case told authors to
 		// go delete a marker that had never existed, which read as the resolve
 		// having failed when it had not.
-		if ((await this.applyAuthorQueryMarkerStrip(file, question)) === "unmatched") {
+		const outcome = await this.applyAuthorQueryMarkerStrip(file, question, isServing);
+		if (outcome === "unmatched") {
 			new Notice(
 				"Query resolved, but its `%%query:…%%` marker was not found in the scene (the review may have reworded the question). Remove the marker manually so it is not re-asked.",
 			);
 		}
+		return outcome !== "not_serving";
 	}
 
 	// Split out so the outcome crosses an annotated boundary: TypeScript narrows a
@@ -2342,10 +2366,15 @@ export default class EditorialistPlugin extends Plugin {
 	private async applyAuthorQueryMarkerStrip(
 		file: TFile,
 		question: string,
-	): Promise<AuthorQueryStripOutcome> {
-		let outcome: AuthorQueryStripOutcome = "no_marker_present";
+		isServing: () => boolean,
+	): Promise<AuthorQueryStripOutcome | "not_serving"> {
+		let outcome: AuthorQueryStripOutcome | "not_serving" = "no_marker_present";
 		await saveOpenEditors(this.app, file.path);
 		await this.app.vault.process(file, (text) => {
+			if (!isServing()) {
+				outcome = "not_serving";
+				return text;
+			}
 			const result = stripAuthorQueryMarkerFromText(text, question);
 			outcome = result.outcome;
 			return result.text;
@@ -2396,8 +2425,8 @@ export default class EditorialistPlugin extends Plugin {
 			},
 			canAcceptSuggestion: (suggestionId) => this.canAcceptSuggestion(suggestionId),
 			canRejectSuggestion: (suggestionId) => this.canRejectSuggestion(suggestionId),
+			canDeferSuggestion: (suggestionId) => this.canDeferSuggestion(suggestionId),
 			canMarkSuggestionRewritten: (suggestionId) => this.canMarkSuggestionRewritten(suggestionId),
-			hasActiveReviewSession: () => this.hasActiveReviewSession(),
 			hasReviewSessionContext: () => this.hasReviewSessionContext(),
 			getReviewSession: () => this.getReviewSession(),
 			getSuggestionById: (suggestionId) => this.getSuggestionById(suggestionId),
@@ -2541,7 +2570,10 @@ export default class EditorialistPlugin extends Plugin {
 	private async confirmClearingAnsweredPass(batchIds: readonly string[], notePaths?: readonly string[]): Promise<boolean> {
 		for (const batchId of batchIds) {
 			if (this.getSweepRegistryEntry(batchId)?.status !== "completed") continue;
-			const scenes = ((await this.collectBatchScenes(batchId))?.scenes ?? []).filter((scene) => !notePaths || notePaths.includes(scene.notePath));
+			// A note left out of the manuscript is never opened to ask.
+			const canOpen = (file: TFile): boolean => (!notePaths || notePaths.includes(file.path))
+				&& this.registry.isInManuscript(file);
+			const scenes = (await this.collectBatchScenes(batchId, canOpen))?.scenes ?? [];
 			if (!batchResponder(scenes.flatMap((scene) => [...scene.suggestions, ...scene.memos]), batchId)) continue;
 			return await openEditorialistChoiceModal(this.app, {
 				title: "Clear feedback from scenes?",
@@ -2589,14 +2621,16 @@ export default class EditorialistPlugin extends Plugin {
 	// again right after the last answer. If what would be cleaned has changed, it
 	// asks again. Null when the author chose to keep the feedback.
 	private async confirmUnchanged<T>(
-		read: () => readonly T[],
+		read: () => readonly T[] | Promise<readonly T[]>,
 		describe: (item: T) => string,
 		ask: (items: readonly T[]) => Promise<boolean>,
-	): Promise<readonly T[] | null> {
+	): Promise<{ items: readonly T[]; scopeKey: string } | null> {
 		const readPlan = async () => {
 			await this.registry.rereadSceneInventory();
-			const items = read();
-			return { items, key: JSON.stringify(items.map(describe).sort()) };
+			const scopeKey = manuscriptScopeKey(this.getActiveBookScopeInfo());
+			const items = await read();
+			// The question names the book, so another book is another question.
+			return { items, scopeKey, key: JSON.stringify([scopeKey, ...items.map(describe).sort()]) };
 		};
 		let plan = await readPlan();
 		for (;;) {
@@ -2608,7 +2642,7 @@ export default class EditorialistPlugin extends Plugin {
 				return null;
 			}
 			const current = await readPlan();
-			if (current.key === plan.key) return current.items;
+			if (current.key === plan.key) return current;
 			plan = current;
 		}
 	}
@@ -2619,7 +2653,7 @@ export default class EditorialistPlugin extends Plugin {
 		ask: (passes: readonly ReviewSweepRegistryEntry[]) => Promise<boolean>,
 		nothingReady: () => string = () => "No resolved passes are ready to clean.",
 	): Promise<string[]> {
-		const passes = await this.confirmUnchanged(
+		const passes = (await this.confirmUnchanged(
 			() => {
 				const ids = new Set(candidates());
 				return this.getSweepRegistryEntries().filter((entry) =>
@@ -2634,33 +2668,114 @@ export default class EditorialistPlugin extends Plugin {
 				}
 				return (await ask(ready)) && (await this.confirmClearingAnsweredPass(ready.map((entry) => entry.batchId)));
 			},
-		);
+		))?.items;
 		if (!passes || !this.cleanupInActiveBook(passes.flatMap(entry => entry.importedNotePaths))) return [];
 		return passes.map(entry => entry.batchId);
 	}
 
 	// The same for clean-ups that work scene by scene. A pass that finishes or
 	// reopens counts as a change, because the warning about an editor's pass depends on it.
+	// What was confirmed goes on to the write: the manuscript, the notes and their blocks.
 	private async confirmSceneCleanup(
 		candidates: () => readonly SceneReviewRecord[],
 		ask: (scenes: readonly SceneReviewRecord[]) => Promise<boolean>,
-	): Promise<string[] | null> {
-		const scenes = await this.confirmUnchanged(
-			candidates,
-			(record) => [
+		finishedOnly: boolean,
+	): Promise<ConfirmedSceneCleanup | null> {
+		const confirmed = await this.confirmUnchanged(
+			async () => {
+				const active = this.activeBookNotePaths();
+				return Promise.all(candidates().map(async (record) => ({ record, blocks: active.has(record.notePath) ? await this.readRemovableBlocks(record.notePath) : [] })));
+			},
+			({ record, blocks }) => [
 				record.notePath,
 				...record.batchIds.filter(id => !this.registry.isSeparateReviewPass(id)).map((id) => `${id} ${this.getSweepRegistryEntry(id)?.status === "completed"}`).sort(),
+				...blocks,
 			].join("\n"),
-			async (records) => (await ask(records)) && (await this.confirmClearingNotes(records.map((record) => record.notePath))),
+			async (scenes) => {
+				const records = scenes.map(({ record }) => record);
+				return (await ask(records)) && (await this.confirmClearingNotes(records.map((record) => record.notePath)));
+			},
 		);
-		const paths = scenes?.map(record => record.notePath);
-		return paths && this.cleanupInActiveBook(paths) ? paths : null;
+		if (!confirmed) return null;
+		const notes = confirmed.items.map(({ record, blocks }) => ({ path: record.notePath, blocks }));
+		return this.cleanupInActiveBook(notes.map(({ path }) => path)) ? { scopeKey: confirmed.scopeKey, finishedOnly, notes } : null;
+	}
+
+	private async readRemovableBlocks(notePath: string): Promise<string[]> {
+		const file = this.app.vault.getAbstractFileByPath(notePath);
+		const text = this.getNoteContextByPath(notePath)?.view.editor.getValue() ?? (file instanceof TFile ? await this.app.vault.read(file) : "");
+		return removableReviewBlockTexts(text, id => this.registry.isSeparateReviewPass(id));
+	}
+
+	// Removes what the author confirmed and nothing else. The checks are made
+	// before a note is opened and again at its write: another manuscript stops the
+	// clean-up. A scene that left the manuscript, moved, reopened or holds other
+	// feedback than was confirmed is left alone. Says so itself; null when there
+	// is nothing true left for the caller to report.
+	private async clearConfirmedScenes({ scopeKey, finishedOnly, notes }: ConfirmedSceneCleanup): Promise<CleanupOutcome | null> {
+		const isSeparate = (id: string) => this.registry.isSeparateReviewPass(id);
+		let removedCount = 0;
+		let skippedUnfencedCount = 0;
+		let isStopped = false;
+		const messages: string[] = [];
+		for (const { path, blocks } of notes) {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			const canClear = (): boolean => {
+				isStopped = manuscriptScopeKey(this.getActiveBookScopeInfo()) !== scopeKey;
+				return !isStopped && this.app.vault.getAbstractFileByPath(path) === file && this.isManuscriptTargetPath(path);
+			};
+			let removed: ReturnType<typeof removeImportedReviewBlocks> | null = null;
+			let message = `Scene changed during cleanup: ${path}`;
+			const clear = (text: string): string => {
+				removed = null;
+				if (!canClear() || (finishedOnly && !this.isFeedbackFinished(path, text))) return text;
+				const current = removableReviewBlockTexts(text, isSeparate);
+				if (JSON.stringify(current) !== JSON.stringify(blocks)) {
+					if (current.length > 0) message = `This scene changed during the cleanup, so its feedback was left in place: ${this.getNoteDisplayLabel(path)}. Clean again to clear it.`;
+					return text;
+				}
+				removed = removeImportedReviewBlocks(text, undefined, isSeparate);
+				return removed.text;
+			};
+			if (canClear() && file instanceof TFile) {
+				const context = this.getNoteContextByPath(path);
+				if (context) {
+					const text = context.view.editor.getValue(), cleared = clear(text);
+					if (cleared !== text) writeOpenNote(context.view.editor, cleared);
+				} else {
+					await this.app.vault.process(file, clear);
+				}
+			}
+			if (isStopped) break;
+			// SAFE: `clear` sets it, which the compiler can't follow into the callback.
+			const result = removed as ReturnType<typeof removeImportedReviewBlocks> | null;
+			if (result) {
+				removedCount += result.removedCount;
+				skippedUnfencedCount += result.skippedUnfencedCount;
+			} else messages.push(message);
+		}
+
+		await this.syncSceneReviewIndex();
+		this.resyncSessionForActiveNote();
+		for (const message of messages) new Notice(message);
+		if (isStopped) new Notice(describeStoppedCleanup(removedCount));
+		return isStopped || (messages.length > 0 && removedCount === 0) ? null : { removedCount, skippedUnfencedCount };
+	}
+
+	// Read from the text, because the author can reopen a suggestion by editing
+	// the prose while its feedback stays the same.
+	private isFeedbackFinished(path: string, text: string): boolean {
+		return isSweepCompleteShared(this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null)).suggestions);
+	}
+
+	private activeBookNotePaths(): Set<string> {
+		return new Set(this.getSceneReviewRecords({ activeBookOnly: true }).map(record => record.notePath));
 	}
 
 	private cleanupInActiveBook(notePaths: readonly string[]): boolean {
 		// The edit grid was gathered for the active manuscript only. Never
 		// strip another book's evidence before its decisions are recorded.
-		const active = new Set(this.getSceneReviewRecords({ activeBookOnly: true }).map(record => record.notePath));
+		const active = this.activeBookNotePaths();
 		if (notePaths.some(path => !active.has(path))) {
 			new Notice("Nothing was cleared. Choose the active book in Settings and clean one book at a time.");
 			return false;
@@ -2808,8 +2923,7 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	async injectStableNoteIdsIntoTrackedNotes(activeBookOnly = false): Promise<number> {
-		const notePaths = this.getSceneReviewRecords({ activeBookOnly }).map((record) => record.notePath);
-		const injectedCount = await this.registry.injectStableNoteIds(notePaths);
+		const injectedCount = await this.registry.injectStableNoteIds({ activeBookOnly });
 		this.resyncSessionForActiveNote();
 		this.refreshReviewPanel();
 		return injectedCount;
@@ -2819,8 +2933,14 @@ export default class EditorialistPlugin extends Plugin {
 		return this.batchProcessor.resetBatchHistory(batchId);
 	}
 
-	async resetAllRevisionHistory(): Promise<{ removedDecisions: number; removedSignals: number; removedSweeps: number }> {
-		const result = await this.registry.resetAllRevisionHistory();
+	async getMissingReviewIds(): Promise<string[]> {
+		await this.reviewFilesRead;
+		await this.registry.readReviewFiles?.();
+		return this.registry.getMissingReviewIds();
+	}
+
+	async resetAllRevisionHistory(missing: readonly string[]): Promise<{ removedDecisions: number; removedSignals: number; removedSweeps: number }> {
+		const result = await this.registry.resetAllRevisionHistory(missing);
 		await this.reviewActions.closeActiveReviewContext();
 		this.store.batch(() => {
 			this.store.setGuidedSweep(null);
@@ -2891,7 +3011,7 @@ export default class EditorialistPlugin extends Plugin {
 		}
 
 		const currentPath = guidedSweep.notePaths[guidedSweep.currentNoteIndex] ?? session.notePath;
-		const nextPath = guidedSweep.notePaths[guidedSweep.currentNoteIndex + 1];
+		const nextPath = guidedSweep.notePaths[this.workflow.nextNoteIndex(guidedSweep.notePaths, guidedSweep.currentNoteIndex)];
 		const isFinal = !nextPath;
 		const unitLabel = this.registry.usesSceneTerminology(currentPath) ? "scene" : "note";
 		const unitTitle = this.toTitleCase(unitLabel);
@@ -3126,17 +3246,30 @@ export default class EditorialistPlugin extends Plugin {
 		};
 	}
 
+	/**
+	 * The suggestion, when a decision about it can be recorded now. The open
+	 * session was built earlier: its review can have been held, or have lost
+	 * this note, since. Every decision asks here first.
+	 */
+	private getOpenSuggestion(id: string): ReviewSuggestion | null {
+		const suggestion = this.hasReviewSessionContext() ? this.getSuggestionById(id) : null;
+		if (!suggestion || suggestion.status === "accepted" || suggestion.status === "rejected" || suggestion.status === "rewritten") return null;
+		const path = this.store.getSession()?.notePath;
+		return path && !this.isReviewServing(suggestion.source, path) ? null : suggestion;
+	}
+
+	/**
+	 * Whether a suggestion or question read earlier still belongs to the note. One written in the note
+	 * itself always does, also when its pass has a review file as well. Only those have an offset.
+	 */
+	private isReviewServing({ batchId, startOffset }: ReviewSourceRef, path: string): boolean {
+		return startOffset !== undefined || !batchId || !this.registry.isSeparateReviewPass(batchId)
+			|| (this.importEngine.externalReviews?.hasBlockFor(batchId, path, this.registry.getSceneIdForNotePath(path)) ?? false);
+	}
+
 	canAcceptSuggestion(id: string): boolean {
-		if (!this.hasReviewSessionContext()) {
-			return false;
-		}
-
-		const suggestion = this.getSuggestionById(id);
-		if (!suggestion || suggestion.status !== "pending") {
-			return false;
-		}
-
-		return canApplySuggestionDirectly(suggestion);
+		const suggestion = this.getOpenSuggestion(id);
+		return suggestion?.status === "pending" && canApplySuggestionDirectly(suggestion);
 	}
 
 	canAcceptSelectedSuggestion(): boolean {
@@ -3145,17 +3278,7 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	canRejectSuggestion(id: string): boolean {
-		if (!this.hasReviewSessionContext()) {
-			return false;
-		}
-
-		const suggestion = this.getSuggestionById(id);
-		return Boolean(
-			suggestion &&
-			suggestion.status !== "accepted" &&
-			suggestion.status !== "rejected" &&
-			suggestion.status !== "rewritten",
-		);
+		return this.getOpenSuggestion(id) !== null;
 	}
 
 	canRejectSelectedSuggestion(): boolean {
@@ -3164,31 +3287,11 @@ export default class EditorialistPlugin extends Plugin {
 	}
 
 	canDeferSuggestion(id: string): boolean {
-		if (!this.hasReviewSessionContext()) {
-			return false;
-		}
-
-		const suggestion = this.getSuggestionById(id);
-		return Boolean(
-			suggestion &&
-			suggestion.status !== "accepted" &&
-			suggestion.status !== "rejected" &&
-			suggestion.status !== "rewritten",
-		);
+		return this.getOpenSuggestion(id) !== null;
 	}
 
 	canMarkSuggestionRewritten(id: string): boolean {
-		if (!this.hasReviewSessionContext()) {
-			return false;
-		}
-
-		const suggestion = this.getSuggestionById(id);
-		return Boolean(
-			suggestion &&
-			suggestion.status !== "accepted" &&
-			suggestion.status !== "rejected" &&
-			suggestion.status !== "rewritten",
-		);
+		return this.getOpenSuggestion(id) !== null;
 	}
 
 	canRewriteSelectedSuggestion(): boolean {
@@ -3371,12 +3474,9 @@ export default class EditorialistPlugin extends Plugin {
 		if (!context || !this.isManuscriptTargetPath(context.filePath)) {
 			return {
 				currentNoteHasReviewBlock: false,
-				currentNoteReviewBlockState: "none",
 				noteUnitLabel,
 			};
 		}
-
-		const reviewBlockState = classifyNoteReviewBlocks(context.text);
 
 		const previousSession = this.store.getSession();
 		const session = this.registry.applyPersistedReviewState(
@@ -3389,7 +3489,6 @@ export default class EditorialistPlugin extends Plugin {
 		if (!session.hasReviewBlock) {
 			return {
 				currentNoteHasReviewBlock: false,
-				currentNoteReviewBlockState: "none",
 				noteUnitLabel,
 			};
 		}
@@ -3401,11 +3500,10 @@ export default class EditorialistPlugin extends Plugin {
 		const notePaths = entry ? (entry.sceneOrder.length > 0 ? entry.sceneOrder : entry.importedNotePaths) : [];
 		const currentIndex = notePaths.findIndex((path) => path === context.filePath);
 		const nextNotePath =
-			hasActiveTrackedBatches && currentIndex !== -1 ? notePaths[currentIndex + 1] : undefined;
+			hasActiveTrackedBatches && currentIndex !== -1 ? notePaths[this.workflow.nextNoteIndex(notePaths, currentIndex)] : undefined;
 
 		return {
 			currentNoteHasReviewBlock: true,
-			currentNoteReviewBlockState: reviewBlockState,
 			currentNoteStatus: this.hasLiveActionableSuggestions(session.suggestions) ? "ready" : "completed",
 			nextNoteLabel: nextNotePath ? this.getNoteDisplayLabel(nextNotePath) : undefined,
 			nextNotePath,
@@ -4204,11 +4302,13 @@ export default class EditorialistPlugin extends Plugin {
 	// shows the batch as resumable and the panel can offer a scene with nothing
 	// left to review. Rescanning on delete closes that window; deletes are rare
 	// and a folder delete coalesces into one scan.
+	private reportHiddenFeedback: () => boolean = () => false;
+
 	private readonly inventoryRescanDebouncer = new TrailingDebouncer(
 		() => {
 			if (this.movingReviews) return;
 			if (this.reconnection.busy || this.backgroundScan) { this.inventoryRescanDebouncer.schedule(); return; }
-			this.backgroundScan = this.registry.syncSceneInventory().then(() => this.refreshReviewPanel())
+			this.backgroundScan = this.registry.syncSceneInventory().then(() => { this.reportHiddenFeedback(); this.refreshReviewPanel(); })
 				.catch(() => { new Notice("Could not refresh review inventory. Check sync."); })
 				.finally(() => { this.backgroundScan = undefined; });
 		},
@@ -4230,7 +4330,23 @@ export default class EditorialistPlugin extends Plugin {
 	// Review tracking is keyed by note path. Move it with the file so a
 	// retitled scene keeps its counts and the panel never points at a path
 	// that no longer exists.
+	/** A scene can gain or lose its feedback by its ID or class. Looks at saved places only: this runs at every save. */
+	private handleNotePropertiesChanged(path: string): void {
+		const reviews = this.importEngine.externalReviews;
+		if (!reviews?.isReviewedPlace(path)) return;
+		const isServed = reviews.blocksFor(path, this.registry.getSceneIdForNotePath(path)).length > 0;
+		const record = this.getSceneReviewRecordByPath(path);
+		const tracked = record?.batchIds.filter((id) => this.registry.isSeparateReviewPass(id)) ?? [];
+		// Feedback written in the note itself stays tracked without being served.
+		const isStale = tracked.length > 0 ? !isServed && tracked.some((id) => !record?.alsoInNote?.includes(id)) : isServed && this.isManuscriptTargetPath(path);
+		if (!this.reportHiddenFeedback() && !isStale) return;
+		this.resyncSessionForActiveNote();
+		this.inventoryRescanDebouncer.schedule();
+	}
+
 	private async handleNoteRenamed(oldPath: string, newPath: string): Promise<void> {
+		// A scene moved into or out of Cut loses or regains its feedback.
+		this.inventoryRescanDebouncer.schedule();
 		const changed = await this.registry.renameNotePath(oldPath, newPath);
 		this.store.renameNotePath(oldPath, newPath);
 		if (!changed) {
@@ -4323,38 +4439,15 @@ export default class EditorialistPlugin extends Plugin {
 				}
 				return this.confirmReviewBlockRemoval(`This removes the imported review blocks from “${sceneName}”.`);
 			},
+			true,
 		);
 		if (!confirmed) {
 			return;
 		}
 
-		const context = this.getNoteContextByPath(notePath);
-		let removedCount = 0;
-		let skippedUnfencedCount = 0;
-
-		if (context) {
-			const removed = removeImportedReviewBlocks(context.view.editor.getValue(), undefined, id => this.registry.isSeparateReviewPass(id));
-			skippedUnfencedCount = removed.skippedUnfencedCount;
-			if (removed.removedCount > 0) {
-				writeOpenNote(context.view.editor, removed.text);
-				removedCount = removed.removedCount;
-			}
-		} else {
-			const file = this.app.vault.getAbstractFileByPath(notePath);
-			if (!(file instanceof TFile)) {
-				new Notice("Scene note not found.");
-				return;
-			}
-			await this.app.vault.process(file, (currentText) => {
-				const removed = removeImportedReviewBlocks(currentText, undefined, id => this.registry.isSeparateReviewPass(id));
-				removedCount = removed.removedCount;
-				skippedUnfencedCount = removed.skippedUnfencedCount;
-				return removed.removedCount > 0 ? removed.text : currentText;
-			});
-		}
-
-		await this.syncSceneReviewIndex();
-		this.resyncSessionForActiveNote();
+		const outcome = await this.clearConfirmedScenes(confirmed);
+		if (!outcome) return;
+		const { removedCount, skippedUnfencedCount } = outcome;
 		// An unfenced stamped block is reported, never quietly tolerated: the note
 		// still holds a review block the user believes was just cleaned.
 		const skippedSuffix = describeUnremovedBlocksSuffix(skippedUnfencedCount);
@@ -4365,57 +4458,24 @@ export default class EditorialistPlugin extends Plugin {
 		);
 	}
 
-	// `confirm` asks Settings' own question. Null when the author chose to keep the feedback.
-	private async cleanupSceneReviewNotes(candidates: () => readonly SceneReviewRecord[], confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
-		let asked = false;
-		const notePaths = await this.confirmSceneCleanup(() => candidates().filter(record => this.canCleanScene(record.notePath)), async (scenes) => {
-			// Every scene dropped out after the first answer: nothing is left to ask about.
-			if (asked && scenes.length === 0) return true;
-			asked = true;
-			return confirm();
-		});
-		if (!notePaths) return null;
-		let removedCount = 0;
-		let skippedUnfencedCount = 0;
-		for (const notePath of notePaths) {
-			const context = this.getNoteContextByPath(notePath);
-			if (context) {
-				const removed = removeImportedReviewBlocks(context.view.editor.getValue(), undefined, id => this.registry.isSeparateReviewPass(id));
-				skippedUnfencedCount += removed.skippedUnfencedCount;
-				if (removed.removedCount > 0) {
-					writeOpenNote(context.view.editor, removed.text);
-					removedCount += removed.removedCount;
-				}
-				continue;
-			}
-
-			const file = this.app.vault.getAbstractFileByPath(notePath);
-			if (!(file instanceof TFile)) {
-				continue;
-			}
-
-			let currentRemovedCount = 0;
-			await this.app.vault.process(file, (currentText) => {
-				const removed = removeImportedReviewBlocks(currentText, undefined, id => this.registry.isSeparateReviewPass(id));
-				currentRemovedCount = removed.removedCount;
-				skippedUnfencedCount += removed.skippedUnfencedCount;
-				return removed.removedCount > 0 ? removed.text : currentText;
-			});
-			removedCount += currentRemovedCount;
-		}
-
-		await this.syncSceneReviewIndex();
-		this.resyncSessionForActiveNote();
-		return { removedCount, skippedUnfencedCount };
+	// `confirm` asks Settings' own question, and only when there is feedback to
+	// clear. Null when the author chose to keep it, or was already told the result.
+	private async cleanupSceneReviewNotes(candidates: () => readonly SceneReviewRecord[], confirm: () => Promise<boolean>, finishedOnly: boolean): Promise<CleanupOutcome | null> {
+		const confirmed = await this.confirmSceneCleanup(() => candidates().filter(record => this.canCleanScene(record.notePath)), async (scenes) => {
+			return scenes.length === 0 || confirm();
+		}, finishedOnly);
+		return confirmed && this.clearConfirmedScenes(confirmed);
 	}
 
-	async cleanupCompletedSceneReviewNotes(activeBookOnly: boolean, confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
-		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly }).filter((record) => record.status === "completed"), confirm);
+	// Settings' two clean-ups work on the active book, whichever books its Core tab
+	// lists: only that book's decisions can be recorded before feedback goes.
+	async cleanupCompletedSceneReviewNotes(confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
+		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly: true }).filter((record) => record.status === "completed"), confirm, true);
 	}
 
 	// Clears every tracked scene, finished or not, as its question says.
-	async cleanupAllSceneReviewNotes(activeBookOnly: boolean, confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
-		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly }).filter((record) => record.batchCount > 0), confirm);
+	async cleanupAllSceneReviewNotes(confirm: () => Promise<boolean>): Promise<CleanupOutcome | null> {
+		return this.cleanupSceneReviewNotes(() => this.getSceneReviewRecords({ activeBookOnly: true }).filter((record) => record.batchCount > 0), confirm, false);
 	}
 
 	// A contributor's imported passes, newest first, labelled for choosing one.

@@ -112,6 +112,8 @@ export interface SceneReviewRecord {
 	batchCount: number;
 	// Derived from each suggestion's import stamp; absent on older inventories.
 	batchTallies?: { version: 1; byBatch: Record<string, ReviewStatusTally> };
+	// Passes with review files whose feedback is written in the note as well.
+	alsoInNote?: string[];
 	pendingCount: number;
 	unresolvedCount: number;
 	deferredCount: number;
@@ -151,13 +153,6 @@ export interface EditorialistSettings {
 	// frontmatter) can still keep review tracking bounded to their manuscript.
 	// Ignored while Radial Timeline supplies a scope. Normalized at use time.
 	bookFolderOverride: string;
-	// When true, the import flow also treats an Editorialist review block that an
-	// AI wrote directly into a scene note (no clipboard round-trip) as an
-	// importable batch: opening the launcher on such a note offers to formalize
-	// the block in place — stamp it, register the sweep, and start review — using
-	// the identical workflow the clipboard path uses. Default false so the
-	// clipboard import remains the only ingestion path unless the author opts in.
-	detectFileWrittenReviewBlocks: boolean;
 	// Inputs to the editorialism revision-effort estimate.
 	effort: EditorialistEffortSettings;
 	// The author's name on the comments Editorialist writes into an editor's

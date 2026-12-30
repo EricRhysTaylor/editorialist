@@ -312,7 +312,7 @@ export class ReviewMigration {
 				report(`Its review file is ${status}. Check the Reviews folder.`);
 				continue;
 			}
-			if (this.store.issues.some((issue) => issue.batchId === batchId)) {
+			if (!this.store.isComplete(batchId)) {
 				report("Its review file has not arrived completely. Let sync finish, then try again.");
 				continue;
 			}
@@ -567,7 +567,7 @@ export class ReviewMigration {
 		await this.store.load();
 		const saved = await this.readPackages();
 		for (const { batchId, checksum } of receipts) {
-			if (this.store.issues.some(issue => issue.batchId === batchId) || this.store.status(batchId) !== "ready" || saved.get(batchId)?.checksum !== checksum) throw new Error(`The review file for ${batchId} could not be verified.`);
+			if (!this.store.isComplete(batchId) || this.store.status(batchId) !== "ready" || saved.get(batchId)?.checksum !== checksum) throw new Error(`The review file for ${batchId} could not be verified.`);
 		}
 		for (const { path, sceneId, blocks } of scenes) {
 			const available = this.store.blocksFor(path, sceneId);

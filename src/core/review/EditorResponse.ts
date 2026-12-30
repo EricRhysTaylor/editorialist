@@ -43,6 +43,8 @@ export interface EditorResponseCounts {
 
 export interface EditorResponse {
 	unlinkedReplies?: number;
+	/** Notes recorded for the pass that hold nothing from it now. */
+	emptyNotes?: string[];
 	reviewer: string;
 	bookLabel?: string;
 	date: string;

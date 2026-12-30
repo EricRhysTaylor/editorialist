@@ -241,7 +241,7 @@ export function getReviewBlockMetadata(bodyText: string): Record<string, string>
 // fence line ends the block. Callers parsing INPUT — clipboard text, which is
 // documented as allowed to arrive unfenced and may quote a code fence inside a
 // memo — pass false, so a quoted ``` does not truncate everything after it. That
-// is safe because the destructive paths (removal, formalize) act only on
+// is safe because the destructive paths (removal) act only on
 // `source: "fenced"` blocks regardless of what the scanner returns.
 export function extractReviewBlocks(
 	noteText: string,
@@ -317,84 +317,24 @@ export function getReviewBlockBatchId(bodyText: string): string | undefined {
 	return metadata.batchid?.trim() || undefined;
 }
 
-// The standing of a single review block found inside a note, judged purely from
-// its metadata stamp:
-//   registered  — carries `ImportedBy: Editorialist` AND a `BatchId`. A block
-//                  Editorialist itself wrote on import; resume, never re-import.
-//   unimported  — carries neither stamp. A raw block an AI (or the author) wrote
-//                  straight into the note; a candidate for in-place formalizing.
-//   suspicious  — carries exactly one half of the stamp (a `BatchId` with no
-//                  `ImportedBy`, or vice versa). Neither a clean raw block nor a
-//                  trustworthy registered one, so it is never auto-handled.
-type ReviewBlockRegistration = "registered" | "unimported" | "suspicious";
-
-function classifyReviewBlock(block: ExtractedReviewBlock): ReviewBlockRegistration {
-	const metadata = getReviewBlockMetadata(block.bodyText);
-	const hasBatchId = Boolean(metadata.batchid);
-	const isEditorialist = metadata.importedby === "Editorialist";
-	if (hasBatchId && isEditorialist) {
-		return "registered";
-	}
-	if (hasBatchId || isEditorialist) {
-		return "suspicious";
-	}
-	return "unimported";
-}
-
-// The note-level summary the launcher uses to decide which import affordance to
-// surface. `ambiguous` deliberately collapses every case where acting would be a
-// guess: a half-stamped block, or more than one raw block (we cannot know which
-// one the author meant to formalize).
-export type NoteReviewBlockState = "none" | "registered" | "unimported" | "ambiguous";
-
-export function classifyNoteReviewBlocks(noteText: string): NoteReviewBlockState {
-	// Fenced only. Formalizing rewrites the block's whole range in place, and an
-	// unfenced block's range runs to wherever the scanner gives up — which is how
-	// trailing manuscript prose ended up stamped inside a review block, and then
-	// deleted by the next cleanup. If we cannot act on it safely, do not advertise
-	// it as actionable either.
-	const kinds = extractReviewBlocks(noteText)
-		.filter((block) => block.source === "fenced")
-		.map(classifyReviewBlock);
-	if (kinds.length === 0) {
-		return "none";
-	}
-	if (kinds.includes("suspicious")) {
-		return "ambiguous";
-	}
-	const unimported = kinds.filter((kind) => kind === "unimported");
-	if (unimported.length === 0) {
-		return "registered";
-	}
-	if (unimported.length > 1) {
-		return "ambiguous";
-	}
-	return "unimported";
-}
-
-// The single raw block eligible for in-place formalizing. Returns null unless the
-// note classifies exactly as `unimported` (one raw block, no suspicious stamps),
-// so the formalize path never has to choose between candidates.
-export function findUnimportedReviewBlock(noteText: string): ExtractedReviewBlock | null {
-	if (classifyNoteReviewBlocks(noteText) !== "unimported") {
-		return null;
-	}
-	return (
-		extractReviewBlocks(noteText).find(
-			(block) => block.source === "fenced" && classifyReviewBlock(block) === "unimported",
-		) ?? null
-	);
-}
-
 // Deletes ONLY fenced blocks. An unfenced block has no closing delimiter, so its
 // end is a guess — and a wrong guess here takes manuscript prose with it. When a
 // stamped block is found unfenced we count it and leave it in place; the caller
 // tells the user to remove it by hand rather than silently reporting success.
-export function removeImportedReviewBlocks(noteText: string, batchId?: string, preserve?: (id: string) => boolean): RemoveImportedReviewBlocksResult {
-	const blocks = findImportedReviewBlocks(noteText, batchId)
+function findRemovableReviewBlocks(noteText: string, batchId?: string, preserve?: (id: string) => boolean): ImportedReviewBlock[] {
+	return findImportedReviewBlocks(noteText, batchId)
 		.filter(block => !block.batchId || !preserve?.(block.batchId))
 		.filter((block) => block.source === "fenced" && !hasDamagedFence(noteText, block))
 		.sort((left, right) => right.startOffset - left.startOffset);
+}
+
+/** The text of each block removeImportedReviewBlocks would remove. */
+export function removableReviewBlockTexts(noteText: string, preserve?: (id: string) => boolean): string[] {
+	return findRemovableReviewBlocks(noteText, undefined, preserve).map((block) => noteText.slice(block.startOffset, block.endOffset));
+}
+
+export function removeImportedReviewBlocks(noteText: string, batchId?: string, preserve?: (id: string) => boolean): RemoveImportedReviewBlocksResult {
+	const blocks = findRemovableReviewBlocks(noteText, batchId, preserve);
 	if (blocks.length === 0) {
 		return {
 			batchIds: [],

@@ -118,7 +118,7 @@ export const STATE_MACHINE_TRACES: StateMachineTrace[] = [
 		method: "deferSuggestion",
 		scenario: "happy path, next exists",
 		steps: [
-			{ op: "hasActiveReviewSession", note: "guard differs from reject" },
+			{ op: "canDeferSuggestion" },
 			{ op: "getReviewSession" },
 			{ op: "getSuggestionById" },
 			{ op: "getCurrentSessionTrackingContext" },

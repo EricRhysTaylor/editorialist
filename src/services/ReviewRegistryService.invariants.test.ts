@@ -23,6 +23,8 @@ import { createEditorialProject } from "../core/planning/EditorialProject";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { TFile } from "obsidian";
 import { ReviewRegistryService } from "./ReviewRegistryService";
+import { ReviewWorkflowService } from "./ReviewWorkflowService";
+import { ReviewStore } from "../state/ReviewStore";
 import { DebouncedSaver } from "../state/DebouncedSaver";
 import { ContributorDirectory } from "../state/ContributorDirectory";
 import { createReviewBlock, findImportedReviewBlocks } from "../core/ReviewBlockFormat";
@@ -1042,6 +1044,118 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		expect(service.getSweepRegistryEntry("a")?.status).toBe("in_progress");
 	});
 
+	async function excluding(paths: string[], excludedFolders: string[]) {
+		const texts = new Map(paths.map((path) => [path, `Prose.\n\n${reviewNote("a")}\n`]));
+		const properties = new Map<string, Record<string, unknown>>();
+		const app = mutableApp(texts);
+		app.metadataCache.getFileCache = (file: TFile) => ({ frontmatter: properties.get(file.path) ?? {} });
+		const { service } = makeService({ app, engine: makeEngine(Object.fromEntries(paths.map((path) => [path, [suggestion("r1", "pending")]]))) });
+		service.setManuscriptTarget(createManuscriptTarget("vault"));
+		await service.recordImportedBatch(batch("a", paths.length), paths.map(group), "in_progress", paths[0]!);
+		await service.rereadSceneInventory();
+		const exclude = async (folders: string[]) => {
+			service.setManuscriptTarget({ ...createManuscriptTarget("vault"), excludedFolders: folders });
+			await service.refreshActiveBookScope();
+		};
+		await exclude(excludedFolders);
+		return { app, texts, properties, service, exclude };
+	}
+
+	it("never opens a tracked note the author has left out of the manuscript, and keeps its record", async () => {
+		const { app, texts, service } = await excluding(["Book/1.md", "Private/2.md"], ["Private"]);
+		texts.set("Private/2.md", "Something private.");
+		const before = service.getSceneReviewRecords().find(({ notePath }) => notePath === "Private/2.md");
+		const read = vi.spyOn(app.vault, "cachedRead");
+		await service.rereadSceneInventory();
+		expect(read.mock.calls.map(([file]) => file.path)).toEqual(["Book/1.md"]);
+		expect(service.getSceneReviewRecords().find(({ notePath }) => notePath === "Private/2.md")).toEqual(before);
+	});
+
+	it("adds permanent IDs to tracked notes only: never to an excluded, cut or cleaned one", async () => {
+		const { app, texts, properties, service, exclude } = await excluding(["Book/1.md", "Book/3.md", "Book/4.md", "Book/5.md", "Book/6.md", "Private/2.md", "Other/7.md"], ["Private"]);
+		properties.set("Book/3.md", { Class: "Cut" });
+		texts.set("Book/4.md", "Cleaned.");
+		await service.syncSceneInventory();
+		const written: string[] = [];
+		app.fileManager = { processFrontMatter: async (file: TFile, change: (properties: Record<string, unknown>) => void) => {
+			// Both arrive after the note was checked, just before the write.
+			const now: Record<string, unknown> = file.path === "Book/5.md" ? { Class: "Cut" } : {};
+			if (file.path === "Book/6.md") await exclude(["Private", "Book/6.md"]);
+			change(now);
+			if (now.editorial_id) written.push(file.path);
+		} } as unknown as typeof app.fileManager;
+		expect(service.getTrackingIdentitySummary().missingCount).toBe(4);
+		expect(await service.injectStableNoteIds()).toBe(2);
+		expect(written.sort()).toEqual(["Book/1.md", "Other/7.md"]);
+	});
+
+	describe("the revision count in a scene's properties", () => {
+		const MINE = "Check the interview before publication", DATE = "2026-04-29T01:14:49.000Z";
+
+		async function finish(properties: Record<string, unknown>, other: "stays" | "deleted" | "deleted before the pass was opened") {
+			const written = vi.fn();
+			const texts = new Map(["Book/1.md", "Book/2.md"].map((path) => [path, `Prose.\n\n${reviewNote("a")}\n`]));
+			const app = mutableApp(texts);
+			app.metadataCache = { getFileCache: () => ({ frontmatter: { Class: "Scene" } }) } as unknown as typeof app.metadataCache;
+			app.fileManager = { processFrontMatter: async (_: TFile, change: (now: Record<string, unknown>) => void) => { written(); change(properties); } } as unknown as typeof app.fileManager;
+			app.workspace = { getLeavesOfType: () => [] } as unknown as typeof app.workspace;
+			const done = () => [suggestion("r1", "rejected", { source: { blockIndex: 0, entryIndex: 0, batchId: "a" } })];
+			const { service } = makeService({ app, engine: makeEngine({ "Book/1.md": done(), "Book/2.md": done() }) });
+			service.setBookFolderOverride("Book");
+			await service.recordImportedBatch(batch("a", 2), [group("Book/1.md"), group("Book/2.md")], "in_progress", "Book/1.md");
+			await service.syncSceneInventory();
+			if (other !== "stays") texts.delete("Book/1.md");
+			const store = new ReviewStore(), notify = vi.fn(), exists = (path: string) => texts.has(path);
+			const workflow = new ReviewWorkflowService(store, service, {
+				noteExists: exists, isReviewTargetPath: exists, notify, clearReviewSelection: async () => {}, enterCompletedSweepAudit: async () => {},
+				openNoteForReview: async () => {}, recordCompletedSceneRevision: (path, id) => service.incrementSceneEditorialRevision(path, id),
+			});
+			if (other === "deleted before the pass was opened") await workflow.openExistingSweep(service.getSweepRegistryEntry("a")!);
+			else store.setGuidedSweep({ batchId: "a", currentNoteIndex: 1, notePaths: ["Book/1.md", "Book/2.md"], startedAt: 1 });
+			await workflow.finishGuidedSweep();
+			return { properties, notify, written };
+		}
+
+		// Obsidian writes every property again, and drops comments the author typed there.
+		it.each(["deleted", "deleted before the pass was opened"] as const)("writes no properties for a pass with a scene that was %s", async (other) => {
+			const { properties, notify, written } = await finish({ editorial: MINE }, other);
+			expect(notify.mock.calls).toEqual([["Pass complete."]]);
+			expect(written).not.toHaveBeenCalled();
+			expect(properties).toEqual({ editorial: MINE });
+		});
+
+		it.each([
+			{ editorial: MINE }, { editorial: [MINE] }, { editorial: { note: MINE }, Editorialist: { revision: 2 } },
+			{ editorial: { revision: 4, revision_updated: [MINE] } }, { editorial: { revision: 4, revision_updated: MINE } },
+			{ editorial: { revision: MINE, revision_updated: DATE } }, { editorial: { revision: 4, note: MINE } },
+		])("keeps the author's own editorial property: %j", async (own) => {
+			const { properties } = await finish(structuredClone(own), "stays");
+			expect(properties.editorial).toEqual(own.editorial);
+			expect(properties.Editorialist).toMatchObject({ revision: "Editorialist" in own ? 3 : 1 });
+		});
+
+		it.each([
+			MINE, [MINE], { revision: MINE }, { revision: [MINE], revision_updated: DATE }, { revision: 2, revision_updated: MINE },
+			{ revision: 2, revision_updated: [MINE] }, { revision_updated: { note: MINE } }, { revision: 2.5 },
+		])("changes nothing where the author typed in the place of the count: %j", async (own) => {
+			const { properties, notify } = await finish({ Editorialist: structuredClone(own) }, "stays");
+			expect(properties).toEqual({ Editorialist: own });
+			expect(notify.mock.calls).toEqual([["Pass complete."]]);
+		});
+
+		it.each([
+			[{ editorial: { revision: 4, revision_updated: DATE } }, { Editorialist: { revision: 5 } }],
+			[{ editorial: { revision: 4, revision_updated: DATE, note: MINE } }, { Editorialist: { revision: 5, note: MINE } }],
+			[{ editorial: { revision: 4, revision_updated: DATE }, Editorialist: { revision: 6, revision_updated: DATE, note: MINE } }, { Editorialist: { revision: 7, note: MINE } }],
+			[{ Editorialist: { revision: null, note: MINE } }, { Editorialist: { revision: 1, note: MINE } }],
+		])("raises the count, and moves that of an older version: %j", async (older, now) => {
+			const { properties, notify } = await finish(structuredClone(older), "stays");
+			expect(properties).toMatchObject(now);
+			expect(properties).not.toHaveProperty("editorial");
+			expect(notify).toHaveBeenCalledWith("Pass complete.");
+		});
+	});
+
 	it("keeps a cleared pass's full counts when a scene it shares with an open pass is read again", async () => {
 		const from = (batchId: string, blockIndex: number) => ({ source: { blockIndex, entryIndex: 0, batchId } });
 		const shared = [suggestion("r1", "accepted", from("a", 0)), suggestion("r2", "pending", from("b", 1))];
@@ -1487,6 +1601,51 @@ describe("reviews kept beside the scenes", () => {
 		const before = structuredClone(service.buildPluginData([]));
 		await expect(mode === "one" ? service.resetBatchHistory(id) : service.resetAllRevisionHistory()).rejects.toThrow(/sync/);
 		expect(service.buildPluginData([])).toEqual(before);
+	});
+
+	it("resets all history when a review's folder is gone, only after the author was told", async () => {
+		const engine = makeEngine({ "A.md": [suggestion("r1", "pending", { source: { blockIndex: 0, entryIndex: 0, batchId: id } })] });
+		engine.externalBlocks = (path) => path === "A.md" ? [reviewNote(id)] : [];
+		const { service } = makeService({ app: makeApp([{ path: "A.md", text: "Only prose." }]), engine });
+		service.isArchivedReview = () => false;
+		await service.syncSceneInventory();
+		service.isArchivedReview = () => undefined;
+		engine.externalBlocks = () => [];
+		let isMissing = true;
+		service.isReviewFolderMissing = () => isMissing;
+		const before = structuredClone(service.buildPluginData([]));
+		expect(service.getMissingReviewIds()).toEqual([id]);
+		await expect(service.resetAllRevisionHistory()).rejects.toThrow(/sync/);
+		await expect(service.resetAllRevisionHistory(["another"])).rejects.toThrow(/sync/);
+		// Its files arrived, damaged, while the question was open.
+		isMissing = false;
+		await expect(service.resetAllRevisionHistory([id])).rejects.toThrow(/sync/);
+		expect(service.buildPluginData([])).toEqual(before);
+		// Its files arrived whole. It is reset like the reviews that never were missing.
+		service.isArchivedReview = () => false;
+		await service.resetAllRevisionHistory([id]);
+		expect(service.buildPluginData([]).sweepRegistry[id]).toMatchObject({ separateReview: true });
+		service.isArchivedReview = () => undefined;
+		isMissing = true;
+		await service.resetAllRevisionHistory([id]);
+		expect(service.buildPluginData([]).sweepRegistry).toEqual({});
+		expect(service.getMissingReviewIds()).toEqual([]);
+	});
+
+	it("keeps the link to the editor's Word file when a review's folder is gone", async () => {
+		const { service } = setup();
+		service.isArchivedReview = () => false;
+		await service.syncSceneInventory();
+		const wordSource = { path: "Letters/Pass.docx", editor: "Dana" }, wordMemoLinks = [{ path: "A.md", ids: ["7"], fingerprints: ["f"] }];
+		await service.updateSweepRegistry(id, { wordSource, wordMemoLinks, status: "completed", acceptedCount: 2, responseSavedAt: 22, contributorId: "person" });
+		service.isArchivedReview = () => undefined;
+		service.isReviewFolderMissing = () => true;
+		await service.resetAllRevisionHistory([id]);
+		const saved = service.buildPluginData([]);
+		expect(saved.sweepRegistry[id]).toMatchObject({ batchId: id, separateReview: true, sceneOrder: ["A.md"], wordSource, wordMemoLinks, status: "in_progress" });
+		// The response and the counts are history, and go like a readable review's.
+		for (const field of ["acceptedCount", "responseSavedAt", "contributorId"] as const) expect(saved.sweepRegistry[id]?.[field]).toBeUndefined();
+		expect(saved.reviewDecisionIndex).toEqual({});
 	});
 
 	it("retains migrated progress when the backup predates the move and files are damaged", async () => {

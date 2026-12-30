@@ -121,21 +121,21 @@ function isMemoTitle(line: string): boolean {
 		|| (/(?:#|--|(?<!\[)\[)[\s#*_-]*memo/i.test(bare) && lettersOf(bare) === "MEMO");
 }
 
-/** Whether `text` has a memo's heading. A memo is the one section that needs no fields, so nothing under it tells it from prose. */
-export function holdsMemoHeading(text: string): boolean {
-	return text.split("\n").some(isMemoTitle);
+/** The first line of `text` that is a memo's heading. A memo is the one section that needs no fields, so nothing under it tells it from prose. */
+export function findMemoHeading(text: string): string | undefined {
+	return text.split("\n").find(isMemoTitle);
 }
 
 /**
- * Whether `text` holds a review section with something to tell it by. A title alone can be prose. `===`
+ * The line that shows `text` holds a review section. A title alone can be prose. `===`
  * marks, a review's field on any line under it, or a reviewer's details above
  * it make it a review's.
  */
-export function holdsReviewSection(text: string): boolean {
+export function findReviewSection(text: string): string | undefined {
 	let reviewer = false;
 	let details = false;
 	let section = false;
-	return text.split("\n").some((line) => {
+	return text.split("\n").find((line) => {
 		if (!/[\p{L}\p{N}]/u.test(line)) return false;
 		if (isReviewTitle(line)) {
 			section = true;

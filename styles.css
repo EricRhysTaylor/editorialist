@@ -4900,19 +4900,6 @@ button.editorialist-panel__review-state-sort:focus-visible {
 	color: var(--text-muted);
 }
 
-.editorialist-control-modal__divider {
-	margin: 0.85rem 0 0;
-	border: none;
-	border-top: 1px solid var(--background-modifier-border);
-}
-
-.editorialist-control-modal__secondary-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.4rem;
-	margin-top: var(--editorialist-space-md);
-}
-
 .editorialist-control-modal__input {
 	display: flex;
 	margin-top: var(--editorialist-space-md);

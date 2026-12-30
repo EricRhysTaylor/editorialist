@@ -1,4 +1,4 @@
-Editorialist's settings are organized into three tabs: **Core**, **Contributors**, and **Configuration**. Core is the dashboard; Configuration holds your manuscript, your name and Editorialist's folders, tracking, cut files, notes an AI writes into scenes, effort estimates, and maintenance.
+Editorialist's settings are organized into three tabs: **Core**, **Contributors**, and **Configuration**. Core is the dashboard; Configuration holds your manuscript, your name and Editorialist's folders, tracking, cut files, effort estimates, and maintenance.
 
 On Obsidian 1.13 or later, the search box in Obsidian's settings finds Editorialist's main settings, such as the manuscript target, the name on your comments, the cut folder, contributors, and backups. Choosing one opens Editorialist's settings at that section.
 
@@ -152,12 +152,6 @@ The archive is a per-scene cut file — one per scene, named after the scene and
 - **Save** / **Use default** buttons apply your folder or go back to the default.
 - If a scene sits outside the active book folder, cut files fall back to that scene's own folder.
 
-### Notes an AI writes into a scene
-
-Off by default. If an AI can edit your vault, it may write its revision notes straight into a scene instead of giving you text to paste. With **Look for notes an AI wrote into a scene** on, opening the launcher on such a scene offers to bring those notes in for review. It never changes your writing on its own.
-
-When you import a typed review block, Editorialist updates that block in the scene to identify the pass. If saving the import fails, it tries to put the original block back. If the imported block changed or cannot be found, the original may not be restored. Check the scene before retrying after an error.
-
 ### Revision effort estimate
 
 How Editorialist estimates the time an Editorialism's work will take, for planning: **Words per new scene**, **Drafting rate (words / hour)** for new prose, **Minutes per Editorialism item**, and **Daily writing hours**. Each must be a positive number; anything else is put back to its previous value.
@@ -170,7 +164,7 @@ For a finished pass with an editor to reply to, you may see an extra warning aft
 
 <p align="center"><img src="images/release-3-9-clear-feedback-warning.webp" alt="Extra warning that clearing feedback removes the basis for your reply to the editor" width="460"></p>
 
-Cleanup actions ask for confirmation before removing review blocks.
+Cleanup actions ask for confirmation before removing review blocks. Clean all and Clean completed in Settings clear only the active book. The question names that book.
 
 - **Clean all scenes/notes** — remove imported review blocks from tracked scenes or notes. Accepted manuscript edits and saved history stay in place.
 - **Clean completed scenes/notes** — remove imported review blocks only from completed scenes or notes.

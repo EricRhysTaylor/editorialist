@@ -2,6 +2,7 @@ import { TFile } from "obsidian";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MatchEngine } from "./core/MatchEngine";
 import { createReviewBlock, noteContainsReviewBlock } from "./core/ReviewBlockFormat";
+import { createManuscriptTarget } from "./core/ManuscriptTarget";
 import { ReviewEngine } from "./core/ReviewEngine";
 import { SuggestionParser } from "./core/SuggestionParser";
 import EditorialistPlugin from "./main";
@@ -10,11 +11,13 @@ import { ReviewBatchProcessor, type ReviewBatchProcessorHost } from "./orchestra
 import { ContributorDirectory } from "./state/ContributorDirectory";
 import { openEditorialistChoiceModal, type EditorialistChoiceModalOptions } from "./ui/EditorialistChoiceModal";
 
+const notices = vi.hoisted((): string[] => []);
 vi.mock("obsidian", async (importOriginal) => ({
 	...await importOriginal<typeof import("obsidian")>(),
 	ItemView: class {},
 	PluginSettingTab: class {},
 	SuggestModal: class {},
+	Notice: class { constructor(text: string) { notices.push(text); } },
 	FuzzySuggestModal: class {},
 }));
 vi.mock("./ui/EditorialistChoiceModal", () => ({ openEditorialistChoiceModal: vi.fn() }));
@@ -36,8 +39,8 @@ const COMMANDS = {
 	"Clean resolved passes": (plugin: EditorialistPlugin) => plugin.cleanReadyBatches(),
 	"Clean in Recent Reviews": (plugin: EditorialistPlugin, ids: string[]) => plugin.cleanupReviewBatchesById(ids),
 	"Clean on one scene": (plugin: EditorialistPlugin) => plugin.cleanSceneReviewNote("Book/1.md"),
-	"Clean all scenes in Settings": (plugin: EditorialistPlugin) => plugin.cleanupAllSceneReviewNotes(false, () => settingsQuestion()),
-	"Clean completed scenes in Settings": (plugin: EditorialistPlugin) => plugin.cleanupCompletedSceneReviewNotes(false, () => settingsQuestion()),
+	"Clean all scenes in Settings": (plugin: EditorialistPlugin) => plugin.cleanupAllSceneReviewNotes(() => settingsQuestion()),
+	"Clean completed scenes in Settings": (plugin: EditorialistPlugin) => plugin.cleanupCompletedSceneReviewNotes(() => settingsQuestion()),
 };
 type Command = keyof typeof COMMANDS;
 const EVERY_COMMAND = Object.keys(COMMANDS) as Command[];
@@ -48,8 +51,11 @@ const FIRST_QUESTION: Partial<Record<Command, string>> = {
 
 // One command, run on a book of one-scene passes; `answers` maps each dialog's title to the button chosen.
 // `meanwhile` is what the next reading finds after the first question, given the passes and the notes' texts.
-type Meanwhile = (entries: Map<string, ReviewSweepRegistryEntry>, texts: Map<string, string>) => void;
-async function run(command: Command, passes: { reviewer: string; separate?: boolean; status?: string; entry?: string; scene?: number; folder?: string }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile, activeFolder = "Book") {
+type Book = { active: string; excluded: string[]; cut: Set<string> };
+type Meanwhile = (entries: Map<string, ReviewSweepRegistryEntry>, texts: Map<string, string>, book: Book) => void;
+async function run(command: Command, passes: { reviewer: string; separate?: boolean; status?: string; entry?: string; scene?: number; folder?: string }[], answers: Record<string, string | null> = {}, meanwhile?: Meanwhile, activeFolder = "Book", beforeWrite?: (path: string, texts: Map<string, string>, book: Book, files: Map<string, TFile>) => void, openPaths: readonly string[] = [], setUp?: Meanwhile) {
+	const book: Book = { active: activeFolder, excluded: [], cut: new Set() };
+	const touched: string[] = [];
 	const texts = new Map<string, string>();
 	const entries = new Map<string, ReviewSweepRegistryEntry>();
 	passes.forEach(({ reviewer, separate, status = "completed", entry = EDIT, scene, folder = "Book" }, index) => {
@@ -57,17 +63,25 @@ async function run(command: Command, passes: { reviewer: string; separate?: bool
 		texts.set(path, `${texts.get(path) ?? "She smiled."}\n\n${createReviewBlock(`${reviewer}\nBatchId: ${batchId}\nImportedBy: Editorialist\n\n${entry}`)}`);
 		entries.set(batchId, { batchId, separateReview: separate, status, importedNotePaths: [path], sceneOrder: [path], importedAt: 1, totalSuggestions: 1 } as unknown as ReviewSweepRegistryEntry);
 	});
+	setUp?.(entries, texts, book);
+	const isIncluded = (path: string) => !book.cut.has(path) && !book.excluded.some((folder) => path.startsWith(folder + "/"));
 	const files = new Map([...texts.keys()].map((path) => [path, Object.assign(new TFile(), { path })]));
 	const found: Array<() => void> = [];
 	const reread = async () => { found.splice(0).forEach((change) => change()); };
-	const asked = () => { if (meanwhile) { const change = meanwhile; meanwhile = undefined; found.push(() => change(entries, texts)); } };
+	const asked = () => { if (meanwhile) { const change = meanwhile; meanwhile = undefined; found.push(() => change(entries, texts, book)); } };
+	// An open note is read and written through its editor.
+	const contextFor = (path: string) => { touched.push(path); return openPaths.includes(path) ? { filePath: path, view: { editor: {
+		getValue: () => texts.get(path)!,
+		setValue: (text: string) => { texts.set(path, text); },
+	} } } : null; };
 	settingsQuestion.mockReset().mockImplementation(async () => { asked(); return true; });
 	const app = {
 		workspace: { getLeavesOfType: () => [] },
+		metadataCache: { getFileCache: (file: TFile) => ({ frontmatter: book.cut.has(file.path) ? { Class: "Cut" } : {} }) },
 		vault: {
 			getAbstractFileByPath: (path: string) => files.get(path) ?? null,
-			read: async (file: TFile) => texts.get(file.path), cachedRead: async (file: TFile) => texts.get(file.path),
-			process: async (file: TFile, change: (text: string) => string) => { texts.set(file.path, change(texts.get(file.path)!)); },
+			read: async (file: TFile) => { touched.push(file.path); return texts.get(file.path); }, cachedRead: async (file: TFile) => { touched.push(file.path); return texts.get(file.path); },
+			process: async (file: TFile, change: (text: string) => string) => { touched.push(file.path); beforeWrite?.(file.path, texts, book, files); texts.set(file.path, change(texts.get(file.path)!)); },
 		},
 	};
 	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
@@ -75,20 +89,22 @@ async function run(command: Command, passes: { reviewer: string; separate?: bool
 		app,
 		reviewEngine: new ReviewEngine(new SuggestionParser(new ContributorDirectory()), new MatchEngine()),
 		registry: {
+			getCutFolderOverride: () => "",
 			isSeparateReviewPass: (id: string) => isExternalReviewPass(id, entries.get(id)),
 			getSweepRegistryEntries: () => [...entries.values()], syncSceneInventory: async () => {}, rereadSceneInventory: reread, applyPersistedReviewState: (value: unknown) => value, getSceneIdForNotePath: () => null, getEditorReplies: () => ({}),
 			updateSweepRegistry: async (id: string, updates: object) => { Object.assign(entries.get(id)!, updates); },
+			isInManuscript: (file: TFile) => isIncluded(file.path),
 		},
 		store: { getCompletedSweep: () => null, setAppliedReview: () => {} },
-		getActiveBookScopeInfo: () => ({ sourceFolder: "Book", label: "Book" }),
+		getActiveBookScopeInfo: () => ({ sourceFolder: book.active, label: book.active, structured: false, target: { ...createManuscriptTarget("folder", book.active), excludedFolders: book.excluded } }),
 		getEndableRoundBatches: () => [...entries.values()], getSweepRegistryEntry: (id: string) => entries.get(id) ?? null,
 		getBatchDecisionStats: () => ({ accepted: 1, rejected: 0, rewritten: 0, deferred: 0 }),
-		getGuidedSweep: () => null, getCurrentBatchId: () => null, getNoteContextByPath: () => null, resolveOpenNoteText: () => null,
-		getNoteDisplayLabel: (path: string) => path, savePluginData: async () => {},
+		getGuidedSweep: () => null, getCurrentBatchId: () => null, getNoteContextByPath: contextFor, resolveOpenNoteText: () => null,
+		getNoteDisplayLabel: (path: string) => path.split("/").pop()!.replace(".md", ""), savePluginData: async () => {},
 		resyncSessionForActiveNote: () => {}, refreshReviewPanel: () => {},
 		manuscriptPathSet: () => new Set(texts.keys()), syncSceneReviewIndex: async () => {},
 		getSweepUnitLabel: () => "scenes",
-		getSceneReviewRecords: (options?: { activeBookOnly?: boolean }) => [...texts.keys()].filter(path => !options?.activeBookOnly || path.startsWith(activeFolder + "/")).map((notePath) => {
+		getSceneReviewRecords: (options?: { activeBookOnly?: boolean }) => [...texts.keys()].filter(path => !options?.activeBookOnly || (path.startsWith(book.active + "/") && isIncluded(path))).map((notePath) => {
 			const held = [...entries.values()].filter((entry) => entry.importedNotePaths.includes(notePath));
 			return { notePath, batchIds: held.map((entry) => entry.batchId), batchCount: held.length, status: held.every((entry) => entry.status === "completed") ? "completed" : "in_progress" };
 		}),
@@ -120,15 +136,16 @@ async function run(command: Command, passes: { reviewer: string; separate?: bool
 		const chosen: Record<string, string | null> = { "Clear feedback from scenes": "all", "Clear this feedback?": "end", "Clean review blocks?": "confirm", ...answers };
 		return (chosen[options.title] ?? null) as never;
 	});
-	await COMMANDS[command](plugin, [...entries.keys()]);
+	const result = await COMMANDS[command](plugin, [...entries.keys()]);
 	return {
+		result,
 		texts, titles: dialogs.map((dialog) => dialog.title),
 		warnings: dialogs.filter((dialog) => dialog.title === WARNING),
 		cleared: [...texts.values()].every((text) => !noteContainsReviewBlock(text)),
 		untouched: [...texts.values()].every((text) => noteContainsReviewBlock(text)),
 		stillHeld: [...texts].filter(([, text]) => noteContainsReviewBlock(text)).map(([path]) => path),
 		response: () => plugin.collectEditorResponse("pass-1"),
-		gatheredWithFeedback,
+		gatheredWithFeedback, touched,
 	};
 }
 
@@ -233,9 +250,21 @@ describe("a scene that changes while the question is open", () => {
 		expect(titles).toEqual(["Clean review blocks?", "Clean review blocks?"]);
 	});
 
-	it.each(["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("%s leaves both books intact when only one grid can be saved", async command => {
-		const { untouched } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL, folder: "Other" }]);
+	it.each(["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("%s cleans the active book only", async command => {
+		const { stillHeld } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL, folder: "Other" }]);
+		expect(settingsQuestion).toHaveBeenCalledOnce();
+		expect(stillHeld).toEqual(["Other/2.md"]);
+	});
+
+	it.each(["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("%s asks nothing when the active book has no feedback", async command => {
+		const { untouched } = await run(command, [{ reviewer: MODEL, folder: "Other" }]);
+		expect(settingsQuestion).not.toHaveBeenCalled();
 		expect(untouched).toBe(true);
+	});
+
+	it.each(["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const)("%s asks again when Radial Timeline switched books, even for the same scenes", async command => {
+		await run(command, [{ reviewer: MODEL, folder: "Library/Book" }], {}, (_entries, _texts, book) => { book.active = "Library/Book"; }, "Library");
+		expect(settingsQuestion).toHaveBeenCalledTimes(2);
 	});
 
 	it.each(["Clean on one scene", "Clean in Recent Reviews"] as const)("%s refuses a stale row from another book", async command => {
@@ -255,6 +284,113 @@ describe("a scene that changes while the question is open", () => {
 		const { titles, stillHeld } = await run("Clean on one scene", [{ reviewer: MODEL }, { reviewer: MODEL }], {}, reopen("pass-2"));
 		expect(titles).toEqual(["Clean review blocks?"]);
 		expect(stillHeld).toEqual(["Book/2.md"]);
+	});
+});
+
+describe("a clean-up that changes under way", () => {
+	beforeEach(() => { vi.mocked(openEditorialistChoiceModal).mockReset(); notices.length = 0; });
+	const SETTINGS = ["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const;
+	const LATE = `\n\n${createReviewBlock(`${MODEL}\nBatchId: late\nImportedBy: Editorialist\n\n${EDIT}`)}`;
+
+	it.each(["Clean on one scene", ...SETTINGS] as const)("%s leaves a scene alone when feedback arrives just before the write", async (command) => {
+		const { texts, result } = await run(command, [{ reviewer: MODEL }], {}, undefined, "Book", (path, now) => { now.set(path, now.get(path)! + LATE); });
+		expect(texts.get("Book/1.md")).toContain("BatchId: pass-1");
+		expect(texts.get("Book/1.md")).toContain("BatchId: late");
+		expect(notices).toEqual(["This scene changed during the cleanup, so its feedback was left in place: 1. Clean again to clear it."]);
+		expect(result ?? null).toBeNull();
+	});
+
+	it.each(SETTINGS)("%s leaves a scene alone when its feedback was rewritten under the same pass", async (command) => {
+		const { stillHeld, result } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL }], {}, undefined, "Book", (path, now) => {
+			if (path === "Book/1.md") now.set(path, now.get(path)!.replace("She smiled.\n```", "She laughed.\n```"));
+		});
+		expect(stillHeld).toEqual(["Book/1.md"]);
+		expect(result).toEqual({ removedCount: 1, skippedUnfencedCount: 0 });
+	});
+
+	it.each(SETTINGS)("%s still clears a scene whose prose changed", async (command) => {
+		const { cleared, texts } = await run(command, [{ reviewer: MODEL }], {}, undefined, "Book", (path, now) => { now.set(path, `New line.\n\n${now.get(path)!}`); });
+		expect(cleared).toBe(true);
+		expect(texts.get("Book/1.md")).toContain("New line.");
+	});
+
+	it.each(SETTINGS)("%s stops when the manuscript changes just before the first write", async (command) => {
+		const { stillHeld, result } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL }], {}, undefined, "Book", (_path, _texts, book) => { book.active = "Book/1.md"; });
+		expect(stillHeld).toEqual(["Book/1.md", "Book/2.md"]);
+		expect(notices).toEqual(["Cleanup stopped because the manuscript target changed. 0 review blocks were removed before it changed; remaining blocks were retained."]);
+		expect(result).toBeNull();
+	});
+
+	it.each(SETTINGS)("%s stops before an open note when the manuscript changed after the scene before it", async (command) => {
+		let writes = 0;
+		const { stillHeld } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL }, { reviewer: MODEL }], {}, undefined, "Book", (_path, _texts, book) => {
+			if (++writes === 1) queueMicrotask(() => { book.active = "Book/1.md"; });
+		}, ["Book/2.md"]);
+		expect(stillHeld).toEqual(["Book/2.md", "Book/3.md"]);
+		expect(notices).toEqual(["Cleanup stopped because the manuscript target changed. 1 review block was removed before it changed; remaining blocks were retained."]);
+	});
+});
+
+describe("a clean-up that meets a scene it may not clear", () => {
+	beforeEach(() => { vi.mocked(openEditorialistChoiceModal).mockReset(); notices.length = 0; });
+	const SETTINGS = ["Clean all scenes in Settings", "Clean completed scenes in Settings"] as const;
+	const TWO_PASSES = [{ reviewer: MODEL }, { reviewer: MODEL }];
+	const SKIPPED = ["Scene changed during cleanup: Book/2.md"];
+
+	it.each(SETTINGS)("%s never opens a note left out of the manuscript to ask about its pass", async (command) => {
+		const { touched, stillHeld, warnings } = await run(command, [{ reviewer: EDITOR }, { reviewer: MODEL, folder: "Book/Private" }], { [WARNING]: "clear" }, undefined, "Book", undefined, [], (entries, _texts, book) => {
+			entries.get("pass-1")!.importedNotePaths.push("Book/Private/2.md");
+			book.excluded = ["Book/Private"];
+		});
+		expect(warnings).toHaveLength(1);
+		expect(touched).not.toContain("Book/Private/2.md");
+		expect(stillHeld).toEqual(["Book/Private/2.md"]);
+	});
+
+	it.each(SETTINGS.flatMap((command) => [[command, false], [command, true]] as const))("%s doesn't open a scene left out while the one before it was cleaned, open in an editor: %s", async (command, isOpen) => {
+		const { stillHeld, touched } = await run(command, [{ reviewer: MODEL }, { reviewer: MODEL, folder: "Book/Private" }], {}, undefined, "Book", (path, _texts, book) => {
+			if (path === "Book/1.md") queueMicrotask(() => { book.excluded = ["Book/Private"]; });
+		}, isOpen ? ["Book/Private/2.md"] : []);
+		expect(touched.slice(touched.lastIndexOf("Book/1.md"))).toEqual(["Book/1.md"]);
+		expect(stillHeld).toEqual(["Book/Private/2.md"]);
+		expect(notices).toEqual(["Cleanup stopped because the manuscript target changed. 1 review block was removed before it changed; remaining blocks were retained."]);
+	});
+
+	it.each(SETTINGS)("%s leaves a scene alone that was cut while the one before it was cleaned", async (command) => {
+		const { stillHeld, result, touched } = await run(command, TWO_PASSES, {}, undefined, "Book", (path, _texts, book) => { if (path === "Book/1.md") book.cut.add("Book/2.md"); });
+		expect(stillHeld).toEqual(["Book/2.md"]);
+		expect(touched.slice(touched.lastIndexOf("Book/1.md"))).toEqual(["Book/1.md"]);
+		expect(notices).toEqual(SKIPPED);
+		expect(result).toEqual({ removedCount: 1, skippedUnfencedCount: 0 });
+	});
+
+	it.each(SETTINGS)("%s leaves a scene alone that was cut or renamed just before its write", async (command) => {
+		const cut = await run(command, TWO_PASSES, {}, undefined, "Book", (path, _texts, book) => { if (path === "Book/2.md") book.cut.add(path); });
+		expect(cut.stillHeld).toEqual(["Book/2.md"]);
+		const renamed = await run(command, TWO_PASSES, {}, undefined, "Book", (path, _texts, _book, files) => {
+			if (path === "Book/2.md") files.set(path, Object.assign(new TFile(), { path }));
+		});
+		expect(renamed.stillHeld).toEqual(["Book/2.md"]);
+		expect(notices).toEqual([...SKIPPED, ...SKIPPED]);
+	});
+
+	it.each([[false], [true]])("Clean completed scenes keeps feedback the author reopened by restoring the prose, open in an editor: %s", async (isOpen) => {
+		const { stillHeld } = await run("Clean completed scenes in Settings", TWO_PASSES, {}, undefined, "Book", (path, texts) => {
+			if (path === (isOpen ? "Book/1.md" : "Book/2.md")) texts.set("Book/2.md", texts.get("Book/2.md")!.replace("She smiled.", "She grinned widely."));
+		}, isOpen ? ["Book/2.md"] : []);
+		expect(stillHeld).toEqual(["Book/2.md"]);
+		expect(notices).toEqual(SKIPPED);
+	});
+
+	it("Clean on one scene keeps reopened feedback too, and Clean all scenes still clears it", async () => {
+		const reopen = (_path: string, texts: Map<string, string>) => { texts.set("Book/1.md", texts.get("Book/1.md")!.replace("She smiled.", "She grinned widely.")); };
+		expect((await run("Clean on one scene", [{ reviewer: MODEL }], {}, undefined, "Book", reopen)).untouched).toBe(true);
+		expect((await run("Clean all scenes in Settings", [{ reviewer: MODEL }], {}, undefined, "Book", reopen)).cleared).toBe(true);
+	});
+
+	it("says nothing about kept feedback when the scene has none left", async () => {
+		await run("Clean all scenes in Settings", [{ reviewer: MODEL }], {}, undefined, "Book", (path, texts) => { texts.set(path, "She smiled."); });
+		expect(notices).toEqual(["Scene changed during cleanup: Book/1.md"]);
 	});
 });
 

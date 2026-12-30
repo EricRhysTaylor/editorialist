@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TFile } from "obsidian";
 import EditorialistPlugin from "./main";
+import { ReviewWorkflowService } from "./services/ReviewWorkflowService";
 import { renderPanelHeader } from "./ui/primitives/PanelHeader";
 
 const menuItems = vi.hoisted(() => new Map<string, () => void>());
@@ -8,6 +10,7 @@ const menuItems = vi.hoisted(() => new Map<string, () => void>());
 vi.mock("obsidian", async () => ({
 	...await import("../tests/mocks/obsidian"),
 	...await import("../tests/mocks/obsidianDom"),
+	Notice: class { constructor(text: string) { notices.push(text); } },
 	ItemView: class {},
 	PluginSettingTab: class {},
 	SuggestModal: class {},
@@ -28,6 +31,7 @@ vi.mock("obsidian", async () => ({
 	},
 }));
 
+const notices = vi.hoisted((): string[] => []);
 const REVIEW = "editorialist-review-panel";
 const TODAY = "editorialist-today";
 
@@ -94,6 +98,7 @@ describe("confirming a clean-up", () => {
 			manuscriptPathSet: () => new Set(["1.md", "2.md", "3.md", "4.md"]),
 			batchProcessor: { cleanupReviewBatch: clean, cleanupReviewBatchById: async (id: string) => (await clean(id)).removedCount },
 			refreshReviewPanel: vi.fn(),
+			getActiveBookScopeInfo: () => ({ sourceFolder: "", label: null }),
 		});
 		return { plugin, passes, found, confirm, cleaned: () => clean.mock.calls.map(([id]) => id) };
 	}
@@ -148,4 +153,110 @@ it("does not offer Clean for a pass that reopened, whatever its decision counts 
 		manuscriptPathSet: () => new Set(["1.md"]),
 	});
 	expect(plugin.getCleanableBatchIds()).toEqual(["completed"]);
+});
+
+it("won't record any decision once a suggestion's separate review no longer has feedback for the open note", () => {
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+	let isServed = true;
+	const hasBlockFor = vi.fn(() => isServed);
+	const suggestion = { id: "s1", operation: "edit", executionMode: "direct", status: "pending", source: { batchId: "word-1" },
+		location: { primary: { startOffset: 0, endOffset: 3, matchType: "exact" } }, payload: { original: "Rain", revised: "Snow" } };
+	Object.assign(plugin, {
+		hasReviewSessionContext: () => true, getSuggestionById: () => suggestion, store: { getSession: () => ({ notePath: "Book/One.md" }) },
+		registry: { isSeparateReviewPass: (id: string) => id === "word-1", getSceneIdForNotePath: () => "scn-1" },
+		importEngine: { externalReviews: { hasBlockFor } },
+	});
+	const decisions = () => [plugin.canAcceptSuggestion("s1"), plugin.canRejectSuggestion("s1"), plugin.canDeferSuggestion("s1"), plugin.canMarkSuggestionRewritten("s1")];
+	expect(decisions()).toEqual([true, true, true, true]);
+	expect(hasBlockFor).toHaveBeenCalledWith("word-1", "Book/One.md", "scn-1");
+	isServed = false;
+	expect(decisions()).toEqual([false, false, false, false]);
+	// A block in the note itself is not a separate review's.
+	suggestion.source.batchId = "pasted";
+	expect(decisions()).toEqual([true, true, true, true]);
+});
+
+describe("answering an author query from a separate review", () => {
+	function setup() {
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		const state = { serving: true, text: "Rain. %%query:Too slow?%% Sun.", beforeWrite: () => {} };
+		const file = Object.assign(new TFile(), { path: "Book/One.md" });
+		const memo = { id: "m1", kind: "query", question: "Too slow?", source: { batchId: "word-1" } };
+		const persistAuthorQueryDecision = vi.fn(async () => {}), updateMemoStatus = vi.fn();
+		Object.assign(plugin, {
+			getReviewSession: () => ({ notePath: file.path, memos: [memo] }), store: { updateMemoStatus },
+			registry: { isSeparateReviewPass: () => true, getSceneIdForNotePath: () => "scn-1", persistAuthorQueryDecision },
+			importEngine: { externalReviews: { hasBlockFor: () => state.serving } },
+			app: { workspace: { getLeavesOfType: () => [] }, vault: { getAbstractFileByPath: () => file,
+				process: async (_file: unknown, change: (text: string) => string) => { state.beforeWrite(); state.text = change(state.text); } } },
+		});
+		return { plugin, state, persistAuthorQueryDecision, updateMemoStatus };
+	}
+
+	it("resolves and dismisses while the review has the note", async () => {
+		const { plugin, state, persistAuthorQueryDecision } = setup();
+		await plugin.dismissAuthorQuery("m1");
+		await plugin.resolveAuthorQuery("m1");
+		expect(persistAuthorQueryDecision.mock.calls).toEqual([["Book/One.md", "Too slow?", "dismissed"], ["Book/One.md", "Too slow?", "resolved"]]);
+		expect(state.text).not.toContain("%%query");
+	});
+
+	it.each([["before it starts", true], ["just before the write", false]])("changes nothing when the review lost the note %s", async (_when, isEarly) => {
+		const { plugin, state, persistAuthorQueryDecision, updateMemoStatus } = setup();
+		const { text } = state;
+		notices.length = 0;
+		if (isEarly) state.serving = false; else state.beforeWrite = () => { state.serving = false; };
+		await plugin.resolveAuthorQuery("m1");
+		state.serving = false;
+		await plugin.dismissAuthorQuery("m1");
+		expect(state.text).toBe(text);
+		expect(persistAuthorQueryDecision).not.toHaveBeenCalled();
+		expect(updateMemoStatus).not.toHaveBeenCalled();
+		const refused = "This question can't be resolved or dismissed now, because the scene's feedback is hidden.";
+		expect(notices).toEqual([refused, refused]);
+	});
+});
+
+it("names the next scene that is left, never a deleted one, on the handoff card and as next in this pass", () => {
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+	const exists = new Set(["1.md", "3.md"]), notePaths = ["1.md", "2.md", "3.md"], session = { notePath: "1.md", suggestions: [], hasReviewBlock: true };
+	Object.assign(plugin, {
+		workflow: new ReviewWorkflowService({} as never, {} as never, { noteExists: (path: string) => exists.has(path), isReviewTargetPath: (path: string) => path !== "4.md" } as never),
+		getGuidedSweep: () => ({ batchId: "a", currentNoteIndex: 0, notePaths, startedAt: 1 }),
+		getReviewSession: () => session, shouldShowGuidedSweepHandoff: () => true, getNoteDisplayLabel: (path: string) => path,
+		getPostCompletionIdleState: () => null, getActiveNoteContext: () => ({ filePath: "1.md", text: "" }), isManuscriptTargetPath: () => true,
+		store: { getSession: () => session, getGuidedSweep: () => null }, reviewEngine: { buildSession: () => session },
+		hasLiveActionableSuggestions: () => false, getSceneReviewRecords: () => [{ batchCount: 1 }], getSceneReviewRecordByPath: () => null, isSweepableSceneRecord: () => false,
+		registry: { usesSceneTerminology: () => true, applyPersistedReviewState: (value: unknown) => value, resolveCurrentBatchId: () => "a",
+			getSweepRegistryEntry: () => ({ sceneOrder: notePaths, importedNotePaths: ["1.md", "3.md"] }) },
+	});
+	expect(plugin.getGuidedSweepHandoffState()).toMatchObject({ nextPath: "3.md", isFinal: false, primaryActionLabel: "Next scene" });
+	expect(plugin.getNextLogicalReviewLaunchTarget()).toMatchObject({ intent: "next", notePath: "3.md" });
+	exists.delete("3.md");
+	exists.add("4.md");
+	notePaths.push("4.md"); // In the vault, outside the manuscript.
+	expect(plugin.getNextLogicalReviewLaunchTarget()).toBeNull();
+	expect(plugin.getGuidedSweepHandoffState()).toMatchObject({ nextPath: undefined, isFinal: true, primaryActionLabel: "Finish pass" });
+});
+
+it.each([
+	["loses its feedback", false, ["word-1"], true, 1], ["gets its feedback back", true, [], true, 1], ["still has it", true, ["word-1"], true, 0],
+	["never had it", false, [], true, 0], ["is outside the manuscript", true, [], false, 0], ["has it written in the note as well", false, ["word-1"], true, 0, ["word-1"]],
+])("reads the scenes again only when a reviewed note's properties change what it shows: it %s", (_name, isServed, batchIds, isTarget, scans, alsoInNote?: string[]) => {
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin, schedule = vi.fn();
+	Object.assign(plugin, {
+		importEngine: { externalReviews: { isReviewedPlace: () => true, blocksFor: () => isServed ? ["block"] : [] } },
+		registry: { getSceneIdForNotePath: () => "scn-1", isSeparateReviewPass: () => true }, isManuscriptTargetPath: () => isTarget,
+		getSceneReviewRecords: () => [{ notePath: "1.md", batchIds, alsoInNote }], reportHiddenFeedback: () => false,
+		resyncSessionForActiveNote: vi.fn(), inventoryRescanDebouncer: { schedule },
+	});
+	(plugin as unknown as { handleNotePropertiesChanged(path: string): void }).handleNotePropertiesChanged("1.md");
+	expect(schedule).toHaveBeenCalledTimes(scans);
+});
+
+it("reads the review files again before it says which are missing", async () => {
+	const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+	let missing: string[] = [];
+	Object.assign(plugin, { reviewFilesRead: Promise.resolve(), registry: { readReviewFiles: async () => { missing = ["a"]; return true; }, getMissingReviewIds: () => missing } });
+	expect(await plugin.getMissingReviewIds()).toEqual(["a"]);
 });

@@ -204,7 +204,7 @@ it("clears the previous engagement if the manuscript switches during a read", as
 
 it("does not report a blocked batch as cleaned after the target changes", async () => {
 	const host = Object.assign(Object.create(EditorialistPlugin.prototype) as object, {
-		registry: { rereadSceneInventory: async () => {} },
+		registry: { rereadSceneInventory: async () => {} }, getActiveBookScopeInfo: () => ({ sourceFolder: "Book", label: "Book" }),
 		getSceneReviewRecords: () => [{ notePath: "Book/1.md" }],
 		collectEditMatrix: async () => ({ scenes: [], startedAt: 0, rounds: [] }),
 		getSweepRegistryEntries: () => [{ batchId: "batch", status: "completed", importedNotePaths: ["Book/1.md"], totalSuggestions: 1 }],

@@ -291,7 +291,7 @@ export class ReviewStateMachine {
 	}
 
 	async deferSuggestion(id: string): Promise<void> {
-		if (!this.host.hasActiveReviewSession()) {
+		if (!this.host.canDeferSuggestion(id)) {
 			return;
 		}
 

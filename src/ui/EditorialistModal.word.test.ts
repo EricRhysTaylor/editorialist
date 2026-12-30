@@ -110,17 +110,6 @@ describe("Clipboard feedback that names no scene", () => {
 	});
 });
 
-it.each([true, false])("offers to import a block in the note only when reviews stay in notes (separate files: %s)", separateReviews => {
-	const modal = new EditorialistModal({} as never, {
-		detectFileWrittenReviewBlocks: true, currentNoteReviewBlockState: "unimported", separateReviews,
-	} as never);
-	Object.assign(modal, { clipboardState: "empty" });
-	(Reflect.get(modal, "render") as () => void).call(modal);
-	const buttons = [...modal.modalEl.querySelectorAll("button")].map(button => button.textContent);
-	expect(buttons.includes("Import & start review")).toBe(!separateReviews);
-	expect(buttons.includes("Paste AI feedback")).toBe(separateReviews);
-});
-
 describe("Word import preview", () => {
 	it.each([false, true])("keeps the Word file only if the batch was imported (%s)", async (imported) => {
 		const onImportBatch = vi.fn(async (_batch: ReviewImportBatch, _start: boolean, afterImport?: () => Promise<void>) => { if (imported) await afterImport?.(); return imported; });
