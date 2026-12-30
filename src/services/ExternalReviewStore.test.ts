@@ -1456,6 +1456,32 @@ describe("a guided pass over a separate review", () => {
 		expect(shown()).toEqual(["rejected"]);
 	});
 
+	it.each([true, false])("keeps a decision made beside an empty ID after a rename outside Obsidian, decided before too %s", async (isDecidedBefore) => {
+		const { vault, store, registry, remove, session } = await pass();
+		const decide = (status: "rejected" | "deferred") => registry.persistReviewDecision(SCENE, session(SCENE).suggestions[0]!, status, { sessionId: ID });
+		const setIds = (path: string, id?: string) => { vault.ids.set(path, id as string); vault.secondary.set(path, "scn-1"); };
+		setIds(SCENE);
+		if (isDecidedBefore) await decide("deferred");
+		setIds(SCENE, "");
+		await decide("rejected");
+		const text = vault.texts.get(SCENE)!, moved = "Book/Moved.md";
+		remove(SCENE);
+		vault.secondary.delete(SCENE);
+		vault.put(moved, text);
+		(vault.app.vault.getAbstractFileByPath(moved) as TFile).extension = "md";
+		setIds(moved, "");
+		await store.load();
+		registry.load(structuredClone(registry.buildPluginData([])));
+		const shown = () => session(moved).suggestions.map(({ status }) => status);
+		expect(shown()).toEqual(["rejected"]);
+		setIds(moved);
+		expect(shown()).toEqual(["rejected"]);
+		// The decision is saved twice, and counts once.
+		const saved = Object.values(registry.buildPluginData([]).reviewDecisionIndex);
+		expect(saved).toHaveLength(2);
+		expect(saved.filter(({ isCopy }) => !isCopy)).toHaveLength(1);
+	});
+
 	it("keeps a pass complete when every suggestion was decided and both scenes get another ID", async () => {
 		const { vault, reject, status } = await pass();
 		await reject(SCENE);

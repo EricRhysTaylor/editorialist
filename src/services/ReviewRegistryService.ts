@@ -199,7 +199,7 @@ export class ReviewRegistryService {
 				// Each count can miss some: signals an edit already in the text, the entry a scene that is gone.
 				const { accepted, rejected, rewritten } = this.getBatchDecisionStats(id);
 				const counted = (entry.acceptedCount ?? 0) + (entry.rejectedCount ?? 0) + (entry.rewrittenCount ?? 0);
-				const saved = Object.values(this.reviewDecisionIndex).filter(({ sessionId, status }) => sessionId === id && status !== "deferred").length;
+				const saved = Object.values(this.reviewDecisionIndex).filter(({ sessionId, status, isCopy }) => sessionId === id && status !== "deferred" && !isCopy).length;
 				return Math.max(accepted + rejected + rewritten, counted, saved) < entry.totalSuggestions;
 			},
 			isSceneGone: path => {
@@ -1668,6 +1668,7 @@ export class ReviewRegistryService {
 
 		const file = this.app.vault.getAbstractFileByPath(notePath);
 		// Beside an empty id, the path comes first: it still finds the decision once the author types an id there.
+		// The decision index then saves it under the other id too, for a rename outside Obsidian.
 		const isFirstEmpty = file instanceof TFile && !getSceneIdsForFile(this.app, file)[0]?.trim();
 		return isFirstEmpty ? [notePath, `scene:${sceneId}`] : [`scene:${sceneId}`, notePath];
 	}
