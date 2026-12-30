@@ -96,6 +96,9 @@ const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 const isEventName = (path: string): boolean => /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}.*\.json$/i.test(nameOf(path));
 const idKey = (sceneId: string | undefined): string => sceneId?.trim().toLowerCase() ?? "";
 
+/** Settling a disputed move looks through every note, so one calculation asks for the paths once. */
+const withPathsNow = (record: StoredReview): StoredReview => ({ ...record });
+
 /**
  * Reviews kept beside the manuscript instead of inside it. Each pass is an
  * immutable `review.json`; decisions, moves and archiving are separate
@@ -274,7 +277,7 @@ export class ExternalReviewStore {
 	 */
 	hiddenScenes(): HiddenScene[] {
 		const notes = this.notesById();
-		return this.sorted().flatMap((record) => record.archived || record.paths.includes(null) ? []
+		return this.sorted().filter(({ archived }) => !archived).map(withPathsNow).flatMap((record) => record.paths.includes(null) ? []
 			: record.review.scenes.flatMap((_, index) => {
 				const standing = this.standingOf(record, index, notes);
 				return typeof standing === "object" ? [standing] : [];
@@ -286,7 +289,7 @@ export class ExternalReviewStore {
 	 * One with no note at its place can't be decided, so it doesn't keep the review open.
 	 */
 	liveSceneCount(batchId: string): number | undefined {
-		const record = this.records.get(batchId);
+		const saved = this.records.get(batchId), record = saved && withPathsNow(saved);
 		if (!record || record.paths.includes(null)) return undefined;
 		const notes = this.notesById();
 		return record.review.scenes.filter((_, index) => {
@@ -297,7 +300,7 @@ export class ExternalReviewStore {
 
 	/** Whether a scene of an open review surely has a note, also one that can't show its feedback now. */
 	hasSceneLeft(batchId: string): boolean {
-		const record = this.records.get(batchId);
+		const saved = this.records.get(batchId), record = saved && withPathsNow(saved);
 		if (!record || record.archived || record.paths.includes(null)) return false;
 		const notes = this.notesById();
 		return record.review.scenes.some((_, index) => {

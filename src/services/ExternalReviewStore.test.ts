@@ -503,6 +503,26 @@ describe("ExternalReviewStore scene matching", () => {
 		expect(next.hiddenScenes()).toMatchObject([{ reason: "copies", notes: next.disputes()[0] }]);
 	});
 
+	it("looks through the notes no more often for a longer review whose disputed move is settled", async () => {
+		const { vault, store } = await setup();
+		const more = Array.from({ length: 20 }, (_, index) => ({ path: `Book/More ${index}.md`, sceneId: `more-${index}`, block: block("batch-a", `Text ${index}`) }));
+		for (const { path, sceneId } of more) vault.scene(path, sceneId);
+		await store.create({ ...input(), scenes: [...input().scenes, ...more] });
+		const other = await reload(vault.app);
+		await store.recordRename(SCENE, "Book/Two.md");
+		await other.recordRename(SCENE, "Book/Three.md");
+		vault.remove(SCENE);
+		vault.scene("Book/Two.md", "scn-1");
+		const next = await reload(vault.app);
+		expect(next.status("batch-a")).toBe("ready");
+		const listed = vi.spyOn(vault.app.vault, "getMarkdownFiles");
+		expect(next.hiddenScenes()).toEqual([]);
+		expect(listed.mock.calls.length).toBeLessThan(5);
+		listed.mockClear();
+		expect(next.liveSceneCount("batch-a")).toBe(21);
+		expect(listed.mock.calls.length).toBeLessThan(5);
+	});
+
 	it("unlocks a review that devices moved differently once one note has the scene's id", async () => {
 		const { vault, store } = await setup();
 		const pass = input();

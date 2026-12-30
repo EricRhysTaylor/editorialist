@@ -1,5 +1,5 @@
 import type { ReviewSweepRegistryEntry } from "../models/ReviewImport";
-import type { ReviewStore } from "../state/ReviewStore";
+import type { GuidedSweepState, ReviewStore } from "../state/ReviewStore";
 import type { ReviewRegistryService } from "./ReviewRegistryService";
 
 interface ReviewWorkflowHost {
@@ -107,13 +107,7 @@ export class ReviewWorkflowService {
 			return;
 		}
 
-		const currentNotePath = guidedSweep.notePaths[guidedSweep.currentNoteIndex];
-		if (currentNotePath && this.exists(currentNotePath)) {
-			const revisionUpdate = await this.host.recordCompletedSceneRevision(currentNotePath, guidedSweep.batchId);
-			if (revisionUpdate) {
-				this.host.notify(`Revision count updated: ${revisionUpdate.from} → ${revisionUpdate.to}`);
-			}
-		}
+		await this.countRevision(guidedSweep);
 
 		await this.registry.updateSweepRegistry(guidedSweep.batchId, {
 			currentNotePath: nextNotePath,
@@ -155,13 +149,7 @@ export class ReviewWorkflowService {
 			return;
 		}
 
-		const currentNotePath = guidedSweep.notePaths[guidedSweep.currentNoteIndex];
-		if (currentNotePath && this.exists(currentNotePath)) {
-			const revisionUpdate = await this.host.recordCompletedSceneRevision(currentNotePath, guidedSweep.batchId);
-			if (revisionUpdate) {
-				this.host.notify(`Revision count updated: ${revisionUpdate.from} → ${revisionUpdate.to}`);
-			}
-		}
+		await this.countRevision(guidedSweep);
 
 		const entry = this.registry.getSweepRegistryEntry(guidedSweep.batchId);
 		await this.registry.updateSweepRegistry(guidedSweep.batchId, {
@@ -179,6 +167,17 @@ export class ReviewWorkflowService {
 		this.store.setGuidedSweep(null);
 		await this.host.enterCompletedSweepAudit();
 		this.host.notify("Pass complete.");
+	}
+
+	/**
+	 * Raises the scene's revision count, unless a scene of the pass is gone: Obsidian
+	 * writes every property again to do it, and drops the author's comments there.
+	 */
+	private async countRevision({ batchId, notePaths, currentNoteIndex }: GuidedSweepState): Promise<void> {
+		const path = notePaths[currentNoteIndex], order = this.registry.getSweepRegistryEntry(batchId)?.sceneOrder ?? [];
+		if (!path || ![...notePaths, ...order].every((each) => this.exists(each))) return;
+		const update = await this.host.recordCompletedSceneRevision(path, batchId);
+		if (update) this.host.notify(`Revision count updated: ${update.from} → ${update.to}`);
 	}
 
 	/** The next scene of a pass that is still in the manuscript, or -1. */

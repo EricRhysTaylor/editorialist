@@ -1090,42 +1090,66 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 	});
 
 	describe("the revision count in a scene's properties", () => {
-		const MINE = "Check the interview before publication";
+		const MINE = "Check the interview before publication", DATE = "2026-04-29T01:14:49.000Z";
 
-		async function finish(properties: Record<string, unknown>, otherIsGone: boolean) {
+		async function finish(properties: Record<string, unknown>, other: "stays" | "deleted" | "deleted before the pass was opened") {
+			const written = vi.fn();
 			const texts = new Map(["Book/1.md", "Book/2.md"].map((path) => [path, `Prose.\n\n${reviewNote("a")}\n`]));
 			const app = mutableApp(texts);
 			app.metadataCache = { getFileCache: () => ({ frontmatter: { Class: "Scene" } }) } as unknown as typeof app.metadataCache;
-			app.fileManager = { processFrontMatter: async (_: TFile, change: (now: Record<string, unknown>) => void) => change(properties) } as unknown as typeof app.fileManager;
+			app.fileManager = { processFrontMatter: async (_: TFile, change: (now: Record<string, unknown>) => void) => { written(); change(properties); } } as unknown as typeof app.fileManager;
 			app.workspace = { getLeavesOfType: () => [] } as unknown as typeof app.workspace;
 			const done = () => [suggestion("r1", "rejected", { source: { blockIndex: 0, entryIndex: 0, batchId: "a" } })];
 			const { service } = makeService({ app, engine: makeEngine({ "Book/1.md": done(), "Book/2.md": done() }) });
 			service.setBookFolderOverride("Book");
 			await service.recordImportedBatch(batch("a", 2), [group("Book/1.md"), group("Book/2.md")], "in_progress", "Book/1.md");
 			await service.syncSceneInventory();
-			if (otherIsGone) texts.delete("Book/1.md");
+			if (other !== "stays") texts.delete("Book/1.md");
 			const store = new ReviewStore(), notify = vi.fn(), exists = (path: string) => texts.has(path);
 			const workflow = new ReviewWorkflowService(store, service, {
 				noteExists: exists, isReviewTargetPath: exists, notify, clearReviewSelection: async () => {}, enterCompletedSweepAudit: async () => {},
 				openNoteForReview: async () => {}, recordCompletedSceneRevision: (path, id) => service.incrementSceneEditorialRevision(path, id),
 			});
-			store.setGuidedSweep({ batchId: "a", currentNoteIndex: 1, notePaths: ["Book/1.md", "Book/2.md"], startedAt: 1 });
+			if (other === "deleted before the pass was opened") await workflow.openExistingSweep(service.getSweepRegistryEntry("a")!);
+			else store.setGuidedSweep({ batchId: "a", currentNoteIndex: 1, notePaths: ["Book/1.md", "Book/2.md"], startedAt: 1 });
 			await workflow.finishGuidedSweep();
-			return { properties, notify };
+			return { properties, notify, written };
 		}
 
-		it.each([
-			{ editorial: MINE }, { editorial: [MINE] }, { editorial: { note: MINE }, Editorialist: { revision: 2 } }, { Editorialist: MINE },
-		])("keeps the author's own property when a pass with a deleted scene is finished: %j", async (own) => {
-			expect(JSON.stringify((await finish(structuredClone(own), true)).properties)).toContain(MINE);
+		// Obsidian writes every property again, and drops comments the author typed there.
+		it.each(["deleted", "deleted before the pass was opened"] as const)("writes no properties for a pass with a scene that was %s", async (other) => {
+			const { properties, notify, written } = await finish({ editorial: MINE }, other);
+			expect(notify.mock.calls).toEqual([["Pass complete."]]);
+			expect(written).not.toHaveBeenCalled();
+			expect(properties).toEqual({ editorial: MINE });
 		});
 
 		it.each([
-			[{ editorial: { revision: 4, revision_updated: "earlier" } }, { Editorialist: { revision: 5 } }],
-			[{ editorial: { revision: 4, note: MINE } }, { Editorialist: { revision: 5, note: MINE } }],
-			[{ editorial: { revision: 4 }, Editorialist: { revision: 6 } }, { Editorialist: { revision: 7 } }],
-		])("moves the count of an older version: %j", async (older, now) => {
-			const { properties, notify } = await finish(structuredClone(older), false);
+			{ editorial: MINE }, { editorial: [MINE] }, { editorial: { note: MINE }, Editorialist: { revision: 2 } },
+			{ editorial: { revision: 4, revision_updated: [MINE] } }, { editorial: { revision: 4, revision_updated: MINE } },
+			{ editorial: { revision: MINE, revision_updated: DATE } }, { editorial: { revision: 4, note: MINE } },
+		])("keeps the author's own editorial property: %j", async (own) => {
+			const { properties } = await finish(structuredClone(own), "stays");
+			expect(properties.editorial).toEqual(own.editorial);
+			expect(properties.Editorialist).toMatchObject({ revision: "Editorialist" in own ? 3 : 1 });
+		});
+
+		it.each([
+			MINE, [MINE], { revision: MINE }, { revision: [MINE], revision_updated: DATE }, { revision: 2, revision_updated: MINE },
+			{ revision: 2, revision_updated: [MINE] }, { revision_updated: { note: MINE } }, { revision: 2.5 },
+		])("changes nothing where the author typed in the place of the count: %j", async (own) => {
+			const { properties, notify } = await finish({ Editorialist: structuredClone(own) }, "stays");
+			expect(properties).toEqual({ Editorialist: own });
+			expect(notify.mock.calls).toEqual([["Pass complete."]]);
+		});
+
+		it.each([
+			[{ editorial: { revision: 4, revision_updated: DATE } }, { Editorialist: { revision: 5 } }],
+			[{ editorial: { revision: 4, revision_updated: DATE, note: MINE } }, { Editorialist: { revision: 5, note: MINE } }],
+			[{ editorial: { revision: 4, revision_updated: DATE }, Editorialist: { revision: 6, revision_updated: DATE, note: MINE } }, { Editorialist: { revision: 7, note: MINE } }],
+			[{ Editorialist: { revision: null, note: MINE } }, { Editorialist: { revision: 1, note: MINE } }],
+		])("raises the count, and moves that of an older version: %j", async (older, now) => {
+			const { properties, notify } = await finish(structuredClone(older), "stays");
 			expect(properties).toMatchObject(now);
 			expect(properties).not.toHaveProperty("editorial");
 			expect(notify).toHaveBeenCalledWith("Pass complete.");

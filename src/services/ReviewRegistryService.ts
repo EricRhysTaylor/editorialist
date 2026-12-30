@@ -117,6 +117,14 @@ function rawEntryOf({ operation, executionMode, contributor: { raw }, why, sourc
 	return JSON.stringify([operation, executionMode, raw.rawName, raw.rawType, raw.rawProvider, raw.rawModel, parts, why, source.twin ?? 0]);
 }
 
+const isBlank = (value: unknown): boolean => value === undefined || value === null || value === "";
+
+/** Whether the revision count can go in this group of properties: its place is empty, or holds only what Editorialist writes there. */
+function canCountIn({ revision, revision_updated: updated }: Record<string, unknown>): boolean {
+	return (isBlank(revision) || (typeof revision === "number" && Number.isInteger(revision) && revision > 0))
+		&& (isBlank(updated) || (typeof updated === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(updated)));
+}
+
 export class ReviewRegistryService {
 	hasReviewFiles?: (id: string) => boolean;
 	isArchivedReview?: (id: string) => boolean | undefined;
@@ -1366,15 +1374,14 @@ export class ReviewRegistryService {
 					: null;
 			};
 			// The author's own writing in either property stays as it is.
-			const own = frontmatter.Editorialist;
-			if (own !== undefined && own !== null && own !== "" && !readBlock("Editorialist")) return;
+			const own = frontmatter.Editorialist, canonical = readBlock("Editorialist"), found = readBlock("editorial");
+			if (canonical ? !canCountIn(canonical) : !isBlank(own)) return;
 			// Read from the canonical key first; fall back to the legacy lower-case
 			// `editorial:` key so vaults predating the rename keep their counter.
-			const canonical = readBlock("Editorialist"), found = readBlock("editorial");
-			const legacy = typeof found?.revision === "number" ? found : null;
+			// Both values were always written together.
+			const legacy = found && !isBlank(found.revision) && !isBlank(found.revision_updated) && canCountIn(found) ? found : null;
 			const existing = canonical ?? legacy ?? {};
-			const currentRevision = Number(existing.revision);
-			from = Number.isFinite(currentRevision) ? currentRevision : 0;
+			from = typeof existing.revision === "number" ? existing.revision : 0;
 			to = from + 1;
 			frontmatter.Editorialist = {
 				...existing,
