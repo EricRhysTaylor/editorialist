@@ -212,6 +212,32 @@ describe("ExternalReviewStore packages", () => {
 		for (const [path, text] of [...extras, [reviewFile(), saved] as const]) expect(vault.texts.get(path)).toBe(text);
 	});
 
+	// Main holds it too. Its text is never needed, so it stays unread.
+	it.each(["Notes.md", "review notes.md", "old.json", "desktop.ini"])("holds a review beside a file that is not its own, without opening %s", async (name) => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		const path = `${ROOT}/batch-a/${name}`;
+		vault.put(path, "Other words.");
+		const read = vi.spyOn(vault.app.vault, "read");
+		await store.load();
+		expect(store.status("batch-a")).toBe("unexpected");
+		expect(read.mock.calls.map(([file]) => file.path)).toEqual([reviewFile()]);
+		vault.remove(path);
+		await store.load();
+		expect(store.status("batch-a")).toBe("ready");
+	});
+
+	it.each([["cut short", 0], ["longer", 2]])("holds a review beside a copy of it that is %s, without opening it", async (_how, times) => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		const text = vault.texts.get(reviewFile())!, path = `${ROOT}/batch-a/review 2.json`;
+		vault.put(path, times ? text.repeat(times) : text.slice(0, 60));
+		const read = vi.spyOn(vault.app.vault, "read");
+		await store.load();
+		expect(store.status("batch-a")).toBe("unexpected");
+		expect(read.mock.calls.map(([file]) => file.path)).toEqual([reviewFile()]);
+	});
+
 	it.each(["without its original", "with other content"])("still holds a review whose events folder has a copy %s", async (kind) => {
 		const { vault, store } = await setup();
 		await store.create(input());
@@ -256,7 +282,7 @@ describe("ExternalReviewStore packages", () => {
 		vault.remove(path);
 		vault.put(`${folder}/${name.replace("ID", id)}`, length < 0 ? "" : length ? text.slice(0, length) : text);
 		await store.load();
-		expect(store.status("batch-a")).toBe("corrupt");
+		expect(store.status("batch-a")).toBe(name.startsWith("events/") ? "corrupt" : "unexpected");
 		expect(store.extraFiles).toEqual([]);
 		expect(store.blocksFor(SCENE)).toEqual([]);
 		// Putting the event back frees the review.

@@ -596,20 +596,19 @@ export class ExternalReviewStore {
 			problems.push({ path: eventsFolder, batchId, code: "unexpected", message: "The review history needs a folder." });
 			return null;
 		}
-		const strays: string[] = [];
 		for (const path of children) {
 			if (path === reviewPath(batchId) || path === eventsFolder) continue;
-			// A second folder can hold events that are missing here.
-			if (this.app.vault.getAbstractFileByPath(path) instanceof TFile) strays.push(path);
-			else problems.push({ path, batchId, code: "unexpected", message: "This folder is not part of the review." });
+			// It can be the author's own note, so it is never opened. Anything but a
+			// copy of review.json can hold events that are missing here.
+			if (this.isReviewCopy(path, reviewPath(batchId))) extras.push(path);
+			else problems.push({ path, batchId, code: "unexpected", message: "This file is not part of the review." });
 		}
 		const events: ExternalReviewEvent[] = [];
 		const copies: Array<{ path: string; event: ExternalReviewEvent }> = [];
-		for (const path of [...strays, ...this.childPaths(eventsFolder)]) {
+		for (const path of this.childPaths(eventsFolder)) {
 			try {
 				const text = await this.readText(path);
-				// The checksum above proves review.json is whole, so a copy of it holds nothing it needs.
-				if ((strays.includes(path) || !path.toLowerCase().endsWith(".json")) && !canBeEvent(path, text)) {
+				if (!path.toLowerCase().endsWith(".json") && !canBeEvent(path, text)) {
 					extras.push(path);
 					continue;
 				}
@@ -630,6 +629,15 @@ export class ExternalReviewStore {
 		// A partial event history can hide an archive or a move. Keep the pass
 		// unavailable until the complete history can be read.
 		return problems.length === beforeEvents ? this.project(review, events) : null;
+	}
+
+	/** Judged by name and size alone. Sync services keep the start of the name; an event is named by its ID. */
+	private isReviewCopy(path: string, original: string): boolean {
+		const sizeOf = (each: string): number | null => {
+			const file = this.app.vault.getAbstractFileByPath(each);
+			return file instanceof TFile ? file.stat.size : null;
+		};
+		return /^review\b.*\.json$/i.test(nameOf(path)) && sizeOf(path) !== null && sizeOf(path) === sizeOf(original);
 	}
 
 	private project(review: ExternalReviewPackage, unsorted: ExternalReviewEvent[]): StoredReview {

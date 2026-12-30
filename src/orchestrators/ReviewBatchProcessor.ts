@@ -445,6 +445,8 @@ export class ReviewBatchProcessor {
 
 		const rows: string[] = [];
 		for (const notePath of entry.importedNotePaths) {
+			// The cleanup refuses a pass with such a note, so the note isn't opened to ask.
+			if (this.host.isReviewTargetPath?.(notePath) === false) continue;
 			const sceneName = notePath.split("/").pop()?.replace(/\.md$/i, "")?.trim() || notePath;
 
 			const context = this.host.getNoteContextByPath(notePath);

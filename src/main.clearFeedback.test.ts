@@ -93,6 +93,7 @@ async function run(command: Command, passes: { reviewer: string; separate?: bool
 			isSeparateReviewPass: (id: string) => isExternalReviewPass(id, entries.get(id)),
 			getSweepRegistryEntries: () => [...entries.values()], syncSceneInventory: async () => {}, rereadSceneInventory: reread, applyPersistedReviewState: (value: unknown) => value, getSceneIdForNotePath: () => null, getEditorReplies: () => ({}),
 			updateSweepRegistry: async (id: string, updates: object) => { Object.assign(entries.get(id)!, updates); },
+			isInManuscript: (file: TFile) => isIncluded(file.path),
 		},
 		store: { getCompletedSweep: () => null, setAppliedReview: () => {} },
 		getActiveBookScopeInfo: () => ({ sourceFolder: book.active, label: book.active, structured: false, target: { ...createManuscriptTarget("folder", book.active), excludedFolders: book.excluded } }),

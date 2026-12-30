@@ -1377,7 +1377,7 @@ export class ReviewRegistryService {
 	}
 
 	/** False for a cut note, and for one the open manuscript leaves out. Another book's notes count. */
-	private isInManuscript(file: TFile): boolean {
+	isInManuscript(file: TFile): boolean {
 		return isManuscriptNote(this.app, file, "", this.activeBookScope, this.settings.cutFolderOverride);
 	}
 

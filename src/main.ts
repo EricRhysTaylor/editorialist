@@ -78,7 +78,6 @@ import {
 	getFrontmatterStringValues,
 	getSceneIdForFile,
 	isCutNote,
-	isPathInFolderScope,
 	isSceneNoteForScope,
 	noteRouteName,
 	type ActiveBookScopeInfo,
@@ -482,7 +481,7 @@ export default class EditorialistPlugin extends Plugin {
 		getReviewNoteContext: () => this.getReviewNoteContext(),
 		hasActiveReviewSession: () => this.hasActiveReviewSession(),
 		hasReviewSessionContext: () => this.hasReviewSessionContext(),
-		getBatchSuggestionScenes: async (batchId) => (await this.collectBatchScenes(batchId, (path) => !this.isInExcludedFolder(path)))?.scenes ?? [],
+		getBatchSuggestionScenes: async (batchId) => (await this.collectBatchScenes(batchId, (file) => this.registry.isInManuscript(file)))?.scenes ?? [],
 		getSuggestionById: (id) => this.getSuggestionById(id),
 		canApplyAndReviewSceneSuggestions: () => this.canApplyAndReviewSceneSuggestions(),
 		canApplySuggestionInReviewAllMode: (s) => this.canApplySuggestionInReviewAllMode(s),
@@ -2117,15 +2116,11 @@ export default class EditorialistPlugin extends Plugin {
 		return batchResponder([...(session?.suggestions ?? []), ...(session?.memos ?? [])], batchId);
 	}
 
-	private isInExcludedFolder(path: string): boolean {
-		return this.getActiveBookScopeInfo().target?.excludedFolders.some((folder) => isPathInFolderScope(path, folder)) ?? false;
-	}
-
 	// One batch's scenes as they are now, with who made the batch. Null when
 	// the batch is gone from the scenes. Notes `canOpen` refuses are skipped. A
 	// response needs them all: Word's changes are matched in order, so without a
 	// scene, "Stet." can land on the same change in another one.
-	private async collectBatchScenes(batchId: string, canOpen: (path: string) => boolean = () => true): Promise<{ entry: ReviewSweepRegistryEntry; scenes: EditorResponseSceneInput[]; reviewer: ReviewContributor | null } | null> {
+	private async collectBatchScenes(batchId: string, canOpen: (file: TFile) => boolean = () => true): Promise<{ entry: ReviewSweepRegistryEntry; scenes: EditorResponseSceneInput[]; reviewer: ReviewContributor | null } | null> {
 		const entry = this.getSweepRegistryEntry(batchId);
 		if (!entry || entry.status === "cleaned") return null;
 		const paths = [...entry.sceneOrder.filter((path) => entry.importedNotePaths.includes(path)), ...entry.importedNotePaths.filter((path) => !entry.sceneOrder.includes(path))];
@@ -2133,7 +2128,7 @@ export default class EditorialistPlugin extends Plugin {
 		let reviewer: ReviewContributor | null = null;
 		for (const path of paths) {
 			const file = this.app.vault.getAbstractFileByPath(path);
-			if (!(file instanceof TFile) || !canOpen(path)) continue;
+			if (!(file instanceof TFile) || !canOpen(file)) continue;
 			const text = this.resolveOpenNoteText(path) ?? await this.app.vault.cachedRead(file);
 			const session = this.registry.applyPersistedReviewState(this.reviewEngine.buildSession(path, text, null));
 			reviewer ??= [...session.suggestions, ...session.memos].find((item) => item.source.batchId === batchId)?.contributor ?? null;
@@ -2574,9 +2569,9 @@ export default class EditorialistPlugin extends Plugin {
 	private async confirmClearingAnsweredPass(batchIds: readonly string[], notePaths?: readonly string[]): Promise<boolean> {
 		for (const batchId of batchIds) {
 			if (this.getSweepRegistryEntry(batchId)?.status !== "completed") continue;
-			// A note in a folder left out of the manuscript is never opened to ask.
-			const canOpen = (path: string): boolean => (!notePaths || notePaths.includes(path))
-				&& !this.isInExcludedFolder(path);
+			// A note left out of the manuscript is never opened to ask.
+			const canOpen = (file: TFile): boolean => (!notePaths || notePaths.includes(file.path))
+				&& this.registry.isInManuscript(file);
 			const scenes = (await this.collectBatchScenes(batchId, canOpen))?.scenes ?? [];
 			if (!batchResponder(scenes.flatMap((scene) => [...scene.suggestions, ...scene.memos]), batchId)) continue;
 			return await openEditorialistChoiceModal(this.app, {
