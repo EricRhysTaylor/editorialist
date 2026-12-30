@@ -1089,6 +1089,17 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		expect(written.sort()).toEqual(["Book/1.md", "Other/7.md"]);
 	});
 
+	it("adds no permanent ID over one that stands beside an empty ID", async () => {
+		const { app, properties, service } = await excluding(["Book/1.md", "Book/2.md", "Book/3.md"], []);
+		properties.set("Book/1.md", { id: "", editorial_id: "mine" });
+		const now: Record<string, Record<string, unknown>> = { "Book/1.md": { id: "", editorial_id: "mine" }, "Book/2.md": { id: "", editorial_id: "typed just now" }, "Book/3.md": { id: "" } };
+		app.fileManager = { processFrontMatter: async (file: TFile, change: (properties: Record<string, unknown>) => void) => change(now[file.path]!) } as unknown as typeof app.fileManager;
+		expect(await service.injectStableNoteIds()).toBe(1);
+		expect(now["Book/1.md"]).toEqual({ id: "", editorial_id: "mine" });
+		expect(now["Book/2.md"]).toEqual({ id: "", editorial_id: "typed just now" });
+		expect(now["Book/3.md"]!.editorial_id).toBeTruthy();
+	});
+
 	describe("the revision count in a scene's properties", () => {
 		const MINE = "Check the interview before publication", DATE = "2026-04-29T01:14:49.000Z";
 

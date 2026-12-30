@@ -15,6 +15,7 @@ import {
 	isSceneNoteForScope,
 	getBookHintForPath,
 	getSceneIdForFile,
+	getSceneIdsForFile,
 	isPathInFolderScope,
 	type ActiveBookScopeInfo,
 	getFrontmatterStringValues,
@@ -1437,7 +1438,7 @@ export class ReviewRegistryService {
 
 			await saveOpenEditors(this.app, file.path);
 			await fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-				const existingId = getFrontmatterStringValues(frontmatter, [
+				const hasId = getFrontmatterStringValues(frontmatter, [
 					"id",
 					"Id",
 					"ID",
@@ -1449,9 +1450,9 @@ export class ReviewRegistryService {
 					"SceneId",
 					"scene_id",
 					"Scene_ID",
-				])[0];
+				]).some((id) => id.trim());
 				const isCut = getFrontmatterStringValues(frontmatter, ["class", "Class", "classes", "Classes"]).some((value) => value.trim().toLowerCase() === "cut");
-				if (existingId?.trim() || isCut || !canTakeId(file)) {
+				if (hasId || isCut || !canTakeId(file)) {
 					return;
 				}
 
@@ -1665,7 +1666,10 @@ export class ReviewRegistryService {
 			return [notePath];
 		}
 
-		return [`scene:${sceneId}`, notePath];
+		const file = this.app.vault.getAbstractFileByPath(notePath);
+		// Beside an empty id, the path comes first: it still finds the decision once the author types an id there.
+		const isFirstEmpty = file instanceof TFile && !getSceneIdsForFile(this.app, file)[0]?.trim();
+		return isFirstEmpty ? [notePath, `scene:${sceneId}`] : [`scene:${sceneId}`, notePath];
 	}
 
 	// Every note the registry has ever tracked: the scene inventory covers notes

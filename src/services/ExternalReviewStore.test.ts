@@ -16,7 +16,7 @@ import { ExternalReviewStore } from "./ExternalReviewStore";
 import { ReviewRegistryService } from "./ReviewRegistryService";
 import { ReviewWorkflowService } from "./ReviewWorkflowService";
 import { ReviewStore } from "../state/ReviewStore";
-import { isCutNote, isPathInFolderScope } from "../core/VaultScope";
+import { getSceneIdForFile, isCutNote, isPathInFolderScope } from "../core/VaultScope";
 
 const ROOT = "Editorialist/Reviews";
 const SCENE = "Book/One.md";
@@ -813,11 +813,12 @@ it("still shows a scene's feedback when an empty ID is added beside its own", as
 	await store.create(input());
 	vault.ids.set(SCENE, "");
 	vault.secondary.set(SCENE, "scn-1");
-	expect(store.blocksFor(SCENE, undefined)).toEqual([block("batch-a")]);
+	const blocks = () => store.blocksFor(SCENE, getSceneIdForFile(vault.app, vault.app.vault.getAbstractFileByPath(SCENE) as TFile));
+	expect(blocks()).toEqual([block("batch-a")]);
 	expect(store.hiddenScenes()).toEqual([]);
 	// Without its own ID, the note is not known to be the scene.
 	vault.secondary.delete(SCENE);
-	expect(store.blocksFor(SCENE, undefined)).toEqual([]);
+	expect(blocks()).toEqual([]);
 	expect(store.hiddenScenes()).toMatchObject([{ reason: "id" }]);
 });
 
@@ -1343,7 +1344,7 @@ describe("a guided pass over a separate review", () => {
 			{ path: TWO, ...(sceneIds[1] ? { sceneId: sceneIds[1] } : {}), block: edit("Beta sun rose.") },
 		] });
 		const engine = new ReviewEngine(new SuggestionParser(new ContributorDirectory()), new MatchEngine());
-		engine.externalBlocks = (path) => store.blocksFor(path, vault.ids.get(path));
+		engine.externalBlocks = (path) => store.blocksFor(path, registry.getSceneIdForNotePath(path));
 		const registry = new ReviewRegistryService(vault.app, engine, new ContributorDirectory(), async () => {}, () => null);
 		registry.setBookFolderOverride("Book");
 		registry.hasReviewFiles = (id) => store.hasReviewFiles(id);
@@ -1433,6 +1434,26 @@ describe("a guided pass over a separate review", () => {
 		await rename("Other/One.md", SCENE);
 		expect(await status()).toBe("in_progress");
 		expect(session(SCENE).suggestions).toMatchObject([{ status: "pending" }]);
+	});
+
+	it("keeps decisions made before, during and after an empty ID beside the scene's own", async () => {
+		const { vault, registry, session } = await pass();
+		vault.ids.set(SCENE, undefined as unknown as string);
+		vault.secondary.set(SCENE, "scn-1");
+		const decide = (status: "rejected" | "deferred") => registry.persistReviewDecision(SCENE, session(SCENE).suggestions[0]!, status, { sessionId: ID });
+		const shown = () => session(SCENE).suggestions.map(({ status }) => status);
+		await decide("rejected");
+		vault.ids.set(SCENE, "");
+		expect(shown()).toEqual(["rejected"]);
+		await decide("deferred");
+		expect(shown()).toEqual(["deferred"]);
+		vault.ids.set(SCENE, undefined as unknown as string);
+		expect(shown()).toEqual(["deferred"]);
+		// Decided beside the empty ID, it also stays when the author fills that ID in.
+		vault.ids.set(SCENE, "");
+		await decide("rejected");
+		vault.ids.set(SCENE, "scn-9");
+		expect(shown()).toEqual(["rejected"]);
 	});
 
 	it("keeps a pass complete when every suggestion was decided and both scenes get another ID", async () => {

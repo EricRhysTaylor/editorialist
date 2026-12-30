@@ -221,6 +221,13 @@ describe("noteRouteName", () => {
 	});
 });
 
+it("takes the first ID that isn't empty", () => {
+	const idOf = (frontmatter: Record<string, unknown>) => getSceneIdForFile({ metadataCache: { getFileCache: () => ({ frontmatter }) } } as unknown as App, { path: "Book/One.md" } as TFile);
+	expect(idOf({ id: "", editorial_id: " One " })).toBe("One");
+	expect(idOf({ id: ["  ", "Two"], editorial_id: "One" })).toBe("Two");
+	expect(idOf({ id: "", editorial_id: "" })).toBeUndefined();
+});
+
 it("retains scene identity only across a transient metadata gap on the same file", () => {
 	let cache: { frontmatter?: Record<string, string> } | null = { frontmatter: { id: "One" } };
 	const app = { metadataCache: { getFileCache: () => cache } } as unknown as App;
