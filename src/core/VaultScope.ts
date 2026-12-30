@@ -186,9 +186,8 @@ function sceneIdsFor(app: App, file: TFile): string[] {
 	return ids;
 }
 
-/** A note's own id: the first that isn't empty. */
 export function getSceneIdForFile(app: App, file: TFile): string | undefined {
-	return sceneIdsFor(app, file).find((id) => id.trim())?.trim();
+	return sceneIdsFor(app, file)[0]?.trim() || undefined;
 }
 
 /** Every id a note has, its own first. */

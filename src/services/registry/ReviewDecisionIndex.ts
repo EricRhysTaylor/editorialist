@@ -223,25 +223,6 @@ export class ReviewDecisionIndex {
 		status: PersistedReviewDecisionRecord["status"],
 		options?: { sessionId?: string; sessionStartedAt?: number; applied?: AppliedChange },
 	): boolean {
-		const changed = this.persistFirst(index, notePath, suggestion, status, options);
-		// A note filed under its path first has another id beside an empty one: save it there too.
-		const [first, second] = this.deps.noteIdentitiesOf(notePath);
-		const key = (status === "accepted" ? this.acceptanceKeys(notePath, suggestion) : this.keysFor(notePath, suggestion))[0];
-		const record = key ? index[key] : undefined;
-		if (!key || !record || first !== notePath || !second) return changed;
-		const copyKey = second + key.slice(first.length), copy = index[copyKey];
-		if (copy && (!this.isOwn(copy, suggestion.source) || (!changed && copy.isCopy))) return changed;
-		index[copyKey] = { ...record, key: copyKey, isCopy: true };
-		return true;
-	}
-
-	private persistFirst(
-		index: Index,
-		notePath: string,
-		suggestion: ReviewSuggestion,
-		status: PersistedReviewDecisionRecord["status"],
-		options?: { sessionId?: string; sessionStartedAt?: number; applied?: AppliedChange },
-	): boolean {
 		if (status === "accepted" && !suggestion.source.batchId) {
 			const earlier = this.keysFor(notePath, suggestion).filter((each) => index[each]);
 			for (const each of earlier) delete index[each];
@@ -268,7 +249,6 @@ export class ReviewDecisionIndex {
 				index[key] = {
 					...existing,
 					key,
-					isCopy: undefined,
 					applied: options?.applied,
 				};
 				return true;

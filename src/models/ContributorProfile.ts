@@ -101,8 +101,6 @@ export interface PersistedReviewDecisionRecord {
 	sessionStartedAt?: number;
 	/** For an accepted suggestion: what it changed in the note, to tell when that was undone. */
 	applied?: AppliedChange;
-	/** The same decision is also saved under the note's path. Counts take one of them. */
-	isCopy?: true;
 }
 
 export interface SceneReviewRecord {

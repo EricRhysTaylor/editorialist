@@ -60,7 +60,6 @@ export function normalizeReviewDecisionIndex(
 					sessionId: record?.sessionId,
 					sessionStartedAt: record?.sessionStartedAt,
 					...(applied ? { applied } : {}),
-					...(record?.isCopy ? { isCopy: true as const } : {}),
 				},
 			];
 		}),

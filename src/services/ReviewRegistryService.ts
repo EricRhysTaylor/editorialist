@@ -15,7 +15,6 @@ import {
 	isSceneNoteForScope,
 	getBookHintForPath,
 	getSceneIdForFile,
-	getSceneIdsForFile,
 	isPathInFolderScope,
 	type ActiveBookScopeInfo,
 	getFrontmatterStringValues,
@@ -199,7 +198,7 @@ export class ReviewRegistryService {
 				// Each count can miss some: signals an edit already in the text, the entry a scene that is gone.
 				const { accepted, rejected, rewritten } = this.getBatchDecisionStats(id);
 				const counted = (entry.acceptedCount ?? 0) + (entry.rejectedCount ?? 0) + (entry.rewrittenCount ?? 0);
-				const saved = Object.values(this.reviewDecisionIndex).filter(({ sessionId, status, isCopy }) => sessionId === id && status !== "deferred" && !isCopy).length;
+				const saved = Object.values(this.reviewDecisionIndex).filter(({ sessionId, status }) => sessionId === id && status !== "deferred").length;
 				return Math.max(accepted + rejected + rewritten, counted, saved) < entry.totalSuggestions;
 			},
 			isSceneGone: path => {
@@ -1438,7 +1437,7 @@ export class ReviewRegistryService {
 
 			await saveOpenEditors(this.app, file.path);
 			await fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-				const hasId = getFrontmatterStringValues(frontmatter, [
+				const existingId = getFrontmatterStringValues(frontmatter, [
 					"id",
 					"Id",
 					"ID",
@@ -1450,9 +1449,9 @@ export class ReviewRegistryService {
 					"SceneId",
 					"scene_id",
 					"Scene_ID",
-				]).some((id) => id.trim());
+				])[0];
 				const isCut = getFrontmatterStringValues(frontmatter, ["class", "Class", "classes", "Classes"]).some((value) => value.trim().toLowerCase() === "cut");
-				if (hasId || isCut || !canTakeId(file)) {
+				if (existingId?.trim() || isCut || !canTakeId(file)) {
 					return;
 				}
 
@@ -1666,11 +1665,7 @@ export class ReviewRegistryService {
 			return [notePath];
 		}
 
-		const file = this.app.vault.getAbstractFileByPath(notePath);
-		// Beside an empty id, the path comes first: it still finds the decision once the author types an id there.
-		// The decision index then saves it under the other id too, for a rename outside Obsidian.
-		const isFirstEmpty = file instanceof TFile && !getSceneIdsForFile(this.app, file)[0]?.trim();
-		return isFirstEmpty ? [notePath, `scene:${sceneId}`] : [`scene:${sceneId}`, notePath];
+		return [`scene:${sceneId}`, notePath];
 	}
 
 	// Every note the registry has ever tracked: the scene inventory covers notes

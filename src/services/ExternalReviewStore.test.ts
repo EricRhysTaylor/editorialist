@@ -16,7 +16,7 @@ import { ExternalReviewStore } from "./ExternalReviewStore";
 import { ReviewRegistryService } from "./ReviewRegistryService";
 import { ReviewWorkflowService } from "./ReviewWorkflowService";
 import { ReviewStore } from "../state/ReviewStore";
-import { getSceneIdForFile, isCutNote, isPathInFolderScope } from "../core/VaultScope";
+import { isCutNote, isPathInFolderScope } from "../core/VaultScope";
 
 const ROOT = "Editorialist/Reviews";
 const SCENE = "Book/One.md";
@@ -808,20 +808,6 @@ it("allows a single note to archive only a complete review from the same ledger"
 	expect(store.canArchiveInScope("batch-b", note)).toBe(false);
 });
 
-it("still shows a scene's feedback when an empty ID is added beside its own", async () => {
-	const { vault, store } = await setup();
-	await store.create(input());
-	vault.ids.set(SCENE, "");
-	vault.secondary.set(SCENE, "scn-1");
-	const blocks = () => store.blocksFor(SCENE, getSceneIdForFile(vault.app, vault.app.vault.getAbstractFileByPath(SCENE) as TFile));
-	expect(blocks()).toEqual([block("batch-a")]);
-	expect(store.hiddenScenes()).toEqual([]);
-	// Without its own ID, the note is not known to be the scene.
-	vault.secondary.delete(SCENE);
-	expect(blocks()).toEqual([]);
-	expect(store.hiddenScenes()).toMatchObject([{ reason: "id" }]);
-});
-
 it("does not attach a review twice when the original ID is now secondary", async () => {
 	const { vault, store } = await setup();
 	await store.create(input());
@@ -1344,7 +1330,7 @@ describe("a guided pass over a separate review", () => {
 			{ path: TWO, ...(sceneIds[1] ? { sceneId: sceneIds[1] } : {}), block: edit("Beta sun rose.") },
 		] });
 		const engine = new ReviewEngine(new SuggestionParser(new ContributorDirectory()), new MatchEngine());
-		engine.externalBlocks = (path) => store.blocksFor(path, registry.getSceneIdForNotePath(path));
+		engine.externalBlocks = (path) => store.blocksFor(path, vault.ids.get(path));
 		const registry = new ReviewRegistryService(vault.app, engine, new ContributorDirectory(), async () => {}, () => null);
 		registry.setBookFolderOverride("Book");
 		registry.hasReviewFiles = (id) => store.hasReviewFiles(id);
@@ -1434,52 +1420,6 @@ describe("a guided pass over a separate review", () => {
 		await rename("Other/One.md", SCENE);
 		expect(await status()).toBe("in_progress");
 		expect(session(SCENE).suggestions).toMatchObject([{ status: "pending" }]);
-	});
-
-	it("keeps decisions made before, during and after an empty ID beside the scene's own", async () => {
-		const { vault, registry, session } = await pass();
-		vault.ids.set(SCENE, undefined as unknown as string);
-		vault.secondary.set(SCENE, "scn-1");
-		const decide = (status: "rejected" | "deferred") => registry.persistReviewDecision(SCENE, session(SCENE).suggestions[0]!, status, { sessionId: ID });
-		const shown = () => session(SCENE).suggestions.map(({ status }) => status);
-		await decide("rejected");
-		vault.ids.set(SCENE, "");
-		expect(shown()).toEqual(["rejected"]);
-		await decide("deferred");
-		expect(shown()).toEqual(["deferred"]);
-		vault.ids.set(SCENE, undefined as unknown as string);
-		expect(shown()).toEqual(["deferred"]);
-		// Decided beside the empty ID, it also stays when the author fills that ID in.
-		vault.ids.set(SCENE, "");
-		await decide("rejected");
-		vault.ids.set(SCENE, "scn-9");
-		expect(shown()).toEqual(["rejected"]);
-	});
-
-	it.each([true, false])("keeps a decision made beside an empty ID after a rename outside Obsidian, decided before too %s", async (isDecidedBefore) => {
-		const { vault, store, registry, remove, session } = await pass();
-		const decide = (status: "rejected" | "deferred") => registry.persistReviewDecision(SCENE, session(SCENE).suggestions[0]!, status, { sessionId: ID });
-		const setIds = (path: string, id?: string) => { vault.ids.set(path, id as string); vault.secondary.set(path, "scn-1"); };
-		setIds(SCENE);
-		if (isDecidedBefore) await decide("deferred");
-		setIds(SCENE, "");
-		await decide("rejected");
-		const text = vault.texts.get(SCENE)!, moved = "Book/Moved.md";
-		remove(SCENE);
-		vault.secondary.delete(SCENE);
-		vault.put(moved, text);
-		(vault.app.vault.getAbstractFileByPath(moved) as TFile).extension = "md";
-		setIds(moved, "");
-		await store.load();
-		registry.load(structuredClone(registry.buildPluginData([])));
-		const shown = () => session(moved).suggestions.map(({ status }) => status);
-		expect(shown()).toEqual(["rejected"]);
-		setIds(moved);
-		expect(shown()).toEqual(["rejected"]);
-		// The decision is saved twice, and counts once.
-		const saved = Object.values(registry.buildPluginData([]).reviewDecisionIndex);
-		expect(saved).toHaveLength(2);
-		expect(saved.filter(({ isCopy }) => !isCopy)).toHaveLength(1);
 	});
 
 	it("keeps a pass complete when every suggestion was decided and both scenes get another ID", async () => {

@@ -712,7 +712,7 @@ export class ExternalReviewStore {
 		if (!sceneId) return samePath;
 		if (noteId !== sceneId) {
 			const file = this.app.vault.getAbstractFileByPath(notePath);
-			if (!samePath || !(file instanceof TFile) || idKey(getSceneIdForFile(this.app, file)) !== noteId || !hasSceneId(this.app, file, sceneId)) return false;
+			if (!samePath || !noteId || !(file instanceof TFile) || idKey(getSceneIdForFile(this.app, file)) !== noteId || !hasSceneId(this.app, file, sceneId)) return false;
 		}
 		if (samePath) return true;
 		// An unrecorded move is safe only if no other note claims this ID.
