@@ -195,7 +195,6 @@ describe("ExternalReviewStore packages", () => {
 		const folder = `${ROOT}/batch-a`;
 		const extras = new Map([
 			[`${folder}/events/${event.id} (conflict).json`, vault.texts.get(`${folder}/events/${event.id}.json`)!],
-			[`${folder}/events/desktop.ini`, "x"],
 			[`${folder}/review (conflict).json`, other.texts.get(reviewFile())!],
 		]);
 		const saved = vault.texts.get(reviewFile());
@@ -208,12 +207,12 @@ describe("ExternalReviewStore packages", () => {
 		expect(store.decisionsFor("batch-a").map(({ decision, events }) => [decision, events.length])).toEqual([["accepted", 1]]);
 		await store.recordDecision({ batchId: "batch-a", itemKey: "0.2", decision: "rejected" });
 		await store.setArchived("batch-a", true);
-		expect(store.extraFiles).toHaveLength(3);
+		expect(store.extraFiles).toHaveLength(2);
 		for (const [path, text] of [...extras, [reviewFile(), saved] as const]) expect(vault.texts.get(path)).toBe(text);
 	});
 
 	// Main holds it too. Its text is never needed, so it stays unread.
-	it.each(["Notes.md", "review notes.md", "old.json", "desktop.ini"])("holds a review beside a file that is not its own, without opening %s", async (name) => {
+	it.each(["Notes.md", "review notes.md", "old.json", "desktop.ini", "events/Notes.md", "events/old.json", "events/desktop.ini"])("holds a review beside a file that is not its own, without opening %s", async (name) => {
 		const { vault, store } = await setup();
 		await store.create(input());
 		const path = `${ROOT}/batch-a/${name}`;
@@ -225,6 +224,17 @@ describe("ExternalReviewStore packages", () => {
 		vault.remove(path);
 		await store.load();
 		expect(store.status("batch-a")).toBe("ready");
+	});
+
+	it("reads only the review's own files when a reset reads them again", async () => {
+		const { vault, store } = await setup();
+		await store.create(input());
+		const path = `${ROOT}/batch-a/events/Notes.md`;
+		vault.put(path, "Other words.");
+		await store.load();
+		const read = vi.spyOn(vault.app.vault, "read");
+		await store.reread?.();
+		expect(read.mock.calls.map(([file]) => file.path)).not.toContain(path);
 	});
 
 	it.each([["cut short", 0], ["longer", 2]])("holds a review beside a copy of it that is %s, without opening it", async (_how, times) => {
@@ -282,7 +292,7 @@ describe("ExternalReviewStore packages", () => {
 		vault.remove(path);
 		vault.put(`${folder}/${name.replace("ID", id)}`, length < 0 ? "" : length ? text.slice(0, length) : text);
 		await store.load();
-		expect(store.status("batch-a")).toBe(name.startsWith("events/") ? "corrupt" : "unexpected");
+		expect(store.status("batch-a")).toBe("unexpected");
 		expect(store.extraFiles).toEqual([]);
 		expect(store.blocksFor(SCENE)).toEqual([]);
 		// Putting the event back frees the review.
@@ -291,9 +301,6 @@ describe("ExternalReviewStore packages", () => {
 		await store.load();
 		expect(store.status("batch-a")).toBe("ready");
 		expect(store.blocksFor("Book/New.md")).toHaveLength(1);
-		vault.put(`${path}.bak`, text);
-		await store.load();
-		expect([store.status("batch-a"), store.extraFiles]).toEqual(["ready", [`${path}.bak`]]);
 	});
 
 	it("calls only a review without a folder missing", async () => {

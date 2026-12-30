@@ -127,12 +127,12 @@ export class ReviewWorkflowService {
 	}
 
 	async finishGuidedSweep(): Promise<void> {
-		const guidedSweep = this.store.getGuidedSweep();
-		if (!guidedSweep) {
+		const started = this.store.getGuidedSweep();
+		if (!started) {
 			return;
 		}
 
-		if (!this.checkTarget(guidedSweep.notePaths.filter((path) => this.exists(path)))) return;
+		if (!this.checkTarget(started.notePaths.filter((path) => this.exists(path)))) return;
 		// A sweep can only complete when no pending/deferred/unresolved items
 		// remain (centralized rule in SweepCompletion). If the user reaches the
 		// end of the guided navigation with work still open, stop the guided
@@ -140,6 +140,9 @@ export class ReviewWorkflowService {
 		// fabricate a "completed" state or open the completed-sweep audit.
 		// A scene deleted or cut a moment ago is not in the inventory yet.
 		await this.registry.syncSceneInventory();
+		// The scan takes time, so the pass is checked again.
+		const guidedSweep = this.store.getGuidedSweep();
+		if (guidedSweep?.batchId !== started.batchId || !this.checkTarget(guidedSweep.notePaths.filter((path) => this.exists(path)))) return;
 		if (!this.registry.isSweepRegistryComplete(guidedSweep.batchId)) {
 			await this.registry.updateSweepRegistry(guidedSweep.batchId, {
 				status: "in_progress",

@@ -6,8 +6,6 @@ import {
 	EXTERNAL_REVIEWS_FOLDER,
 	ExternalReviewError,
 	hasConflict,
-	isEventText,
-	isReviewText,
 	isSafeBatchId,
 	isScenePath,
 	isVaultPath,
@@ -94,15 +92,8 @@ const batchFolder = (batchId: string): string => `${EXTERNAL_REVIEWS_FOLDER}/${b
 const reviewPath = (batchId: string): string => `${batchFolder(batchId)}/${REVIEW_FILE}`;
 const eventPath = (batchId: string, id: string): string => `${batchFolder(batchId)}/${EVENTS_FOLDER}/${id}.json`;
 const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
-/**
- * Whether a file that isn't in an event's place can still be one that was renamed,
- * moved or damaged. Without it the history has a gap, so only a file that is
- * surely something else may be left out.
- */
-const canBeEvent = (path: string, text: string): boolean => {
-	const start = text.trimStart();
-	return /[0-9a-f]{8}-[0-9a-f]{4}-/i.test(nameOf(path)) || !start || isEventText(text) || (start.startsWith("{") && !isReviewText(text));
-};
+/** An event is named by its ID. Sync services keep that in the name of a copy. */
+const isEventName = (path: string): boolean => /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}.*\.json$/i.test(nameOf(path));
 const idKey = (sceneId: string | undefined): string => sceneId?.trim().toLowerCase() ?? "";
 
 /**
@@ -606,13 +597,13 @@ export class ExternalReviewStore {
 		const events: ExternalReviewEvent[] = [];
 		const copies: Array<{ path: string; event: ExternalReviewEvent }> = [];
 		for (const path of this.childPaths(eventsFolder)) {
+			// Anything else holds the review unread, as beside review.json. It can be an event under another name.
+			if (!isEventName(path)) {
+				problems.push({ path, batchId, code: "unexpected", message: "This file is not part of the review." });
+				continue;
+			}
 			try {
-				const text = await this.readText(path);
-				if (!path.toLowerCase().endsWith(".json") && !canBeEvent(path, text)) {
-					extras.push(path);
-					continue;
-				}
-				const event = await parseEvent(text);
+				const event = await parseEvent(await this.readText(path));
 				if (!eventBelongsTo(event, review)) throw new ExternalReviewError("corrupt", "The event does not belong to this review.");
 				if (eventPath(batchId, event.id) === path) events.push(event);
 				else copies.push({ path, event });

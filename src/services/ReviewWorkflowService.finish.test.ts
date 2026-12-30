@@ -81,6 +81,24 @@ it("does not complete or revise notes after a sweep leaves the manuscript target
 	expect(notify).toHaveBeenCalledWith(expect.stringContaining("manuscript target"));
 });
 
+it.each(["a scene leaves the manuscript", "the pass is left"])("checks the pass again before it records a completed scene: %s", async (how) => {
+	let isOpen = true;
+	const recorded: boolean[] = [];
+	const setCompletedSweep = vi.fn();
+	// SAFE: the workflow reaches these only through the members given here.
+	const service = new ReviewWorkflowService(
+		{ getGuidedSweep: () => isOpen || how !== "the pass is left" ? GUIDED_SWEEP : null, setGuidedSweep: () => {}, setCompletedSweep } as unknown as ReviewStore,
+		{ isSweepRegistryComplete: () => true, updateSweepRegistry: async () => {}, syncSceneInventory: async () => {}, getSweepRegistryEntry: () => ({ totalSuggestions: 3 }) } as unknown as ReviewRegistryService,
+		{ noteExists: () => true, isReviewTargetPath: () => isOpen || how === "the pass is left", notify: () => {}, clearReviewSelection: async () => {}, enterCompletedSweepAudit: async () => {},
+			openNoteForReview: async () => {}, recordCompletedSceneRevision: async () => { recorded.push(isOpen); return null; } },
+	);
+	const finished = service.finishGuidedSweep();
+	isOpen = false;
+	await finished;
+	// It may be recorded before the change, never after it.
+	expect(recorded).not.toContain(false);
+});
+
 it("does not start a sweep that includes notes outside the selected manuscript", async () => {
 	const { service, setGuidedSweep, updateSweepRegistry } = makeService(false, (path) => path === "A.md");
 	await service.startGuidedSweep("batch", 1, ["A.md", "B.md"]);

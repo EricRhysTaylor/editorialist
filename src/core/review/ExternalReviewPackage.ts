@@ -187,12 +187,6 @@ export function parseEvent(text: string): Promise<ExternalReviewEvent> {
 	});
 }
 
-/** Whether a text says it is an event, also when the rest of it is damaged. */
-export const isEventText = (text: string): boolean => text.includes(EVENT_KIND);
-
-/** The same for a review. */
-export const isReviewText = (text: string): boolean => text.includes(REVIEW_KIND) && !isEventText(text);
-
 export function eventBelongsTo(event: ExternalReviewEvent, review: ExternalReviewPackage): boolean {
 	return event.batchId === review.batchId && event.review === review.checksum
 		&& (event.type !== "move" || Number(event.subject) < review.scenes.length);
