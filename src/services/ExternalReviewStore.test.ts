@@ -808,6 +808,19 @@ it("allows a single note to archive only a complete review from the same ledger"
 	expect(store.canArchiveInScope("batch-b", note)).toBe(false);
 });
 
+it("still shows a scene's feedback when an empty ID is added beside its own", async () => {
+	const { vault, store } = await setup();
+	await store.create(input());
+	vault.ids.set(SCENE, "");
+	vault.secondary.set(SCENE, "scn-1");
+	expect(store.blocksFor(SCENE, undefined)).toEqual([block("batch-a")]);
+	expect(store.hiddenScenes()).toEqual([]);
+	// Without its own ID, the note is not known to be the scene.
+	vault.secondary.delete(SCENE);
+	expect(store.blocksFor(SCENE, undefined)).toEqual([]);
+	expect(store.hiddenScenes()).toMatchObject([{ reason: "id" }]);
+});
+
 it("does not attach a review twice when the original ID is now secondary", async () => {
 	const { vault, store } = await setup();
 	await store.create(input());
