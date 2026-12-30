@@ -23,6 +23,8 @@ import { createEditorialProject } from "../core/planning/EditorialProject";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { TFile } from "obsidian";
 import { ReviewRegistryService } from "./ReviewRegistryService";
+import { ReviewWorkflowService } from "./ReviewWorkflowService";
+import { ReviewStore } from "../state/ReviewStore";
 import { DebouncedSaver } from "../state/DebouncedSaver";
 import { ContributorDirectory } from "../state/ContributorDirectory";
 import { createReviewBlock, findImportedReviewBlocks } from "../core/ReviewBlockFormat";
@@ -1085,6 +1087,49 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		expect(service.getTrackingIdentitySummary().missingCount).toBe(4);
 		expect(await service.injectStableNoteIds()).toBe(2);
 		expect(written.sort()).toEqual(["Book/1.md", "Other/7.md"]);
+	});
+
+	describe("the revision count in a scene's properties", () => {
+		const MINE = "Check the interview before publication";
+
+		async function finish(properties: Record<string, unknown>, otherIsGone: boolean) {
+			const texts = new Map(["Book/1.md", "Book/2.md"].map((path) => [path, `Prose.\n\n${reviewNote("a")}\n`]));
+			const app = mutableApp(texts);
+			app.metadataCache = { getFileCache: () => ({ frontmatter: { Class: "Scene" } }) } as unknown as typeof app.metadataCache;
+			app.fileManager = { processFrontMatter: async (_: TFile, change: (now: Record<string, unknown>) => void) => change(properties) } as unknown as typeof app.fileManager;
+			app.workspace = { getLeavesOfType: () => [] } as unknown as typeof app.workspace;
+			const done = () => [suggestion("r1", "rejected", { source: { blockIndex: 0, entryIndex: 0, batchId: "a" } })];
+			const { service } = makeService({ app, engine: makeEngine({ "Book/1.md": done(), "Book/2.md": done() }) });
+			service.setBookFolderOverride("Book");
+			await service.recordImportedBatch(batch("a", 2), [group("Book/1.md"), group("Book/2.md")], "in_progress", "Book/1.md");
+			await service.syncSceneInventory();
+			if (otherIsGone) texts.delete("Book/1.md");
+			const store = new ReviewStore(), notify = vi.fn(), exists = (path: string) => texts.has(path);
+			const workflow = new ReviewWorkflowService(store, service, {
+				noteExists: exists, isReviewTargetPath: exists, notify, clearReviewSelection: async () => {}, enterCompletedSweepAudit: async () => {},
+				openNoteForReview: async () => {}, recordCompletedSceneRevision: (path, id) => service.incrementSceneEditorialRevision(path, id),
+			});
+			store.setGuidedSweep({ batchId: "a", currentNoteIndex: 1, notePaths: ["Book/1.md", "Book/2.md"], startedAt: 1 });
+			await workflow.finishGuidedSweep();
+			return { properties, notify };
+		}
+
+		it.each([
+			{ editorial: MINE }, { editorial: [MINE] }, { editorial: { note: MINE }, Editorialist: { revision: 2 } }, { Editorialist: MINE },
+		])("keeps the author's own property when a pass with a deleted scene is finished: %j", async (own) => {
+			expect(JSON.stringify((await finish(structuredClone(own), true)).properties)).toContain(MINE);
+		});
+
+		it.each([
+			[{ editorial: { revision: 4, revision_updated: "earlier" } }, { Editorialist: { revision: 5 } }],
+			[{ editorial: { revision: 4, note: MINE } }, { Editorialist: { revision: 5, note: MINE } }],
+			[{ editorial: { revision: 4 }, Editorialist: { revision: 6 } }, { Editorialist: { revision: 7 } }],
+		])("moves the count of an older version: %j", async (older, now) => {
+			const { properties, notify } = await finish(structuredClone(older), false);
+			expect(properties).toMatchObject(now);
+			expect(properties).not.toHaveProperty("editorial");
+			expect(notify).toHaveBeenCalledWith("Pass complete.");
+		});
 	});
 
 	it("keeps a cleared pass's full counts when a scene it shares with an open pass is read again", async () => {

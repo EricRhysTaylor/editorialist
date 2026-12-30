@@ -1356,7 +1356,7 @@ export class ReviewRegistryService {
 		}
 
 		let from = 0;
-		let to = 0;
+		let to: number | null = null;
 		await saveOpenEditors(this.app, file.path);
 		await fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 			const readBlock = (key: string): Record<string, unknown> | null => {
@@ -1365,9 +1365,14 @@ export class ReviewRegistryService {
 					? (value as Record<string, unknown>)
 					: null;
 			};
+			// The author's own writing in either property stays as it is.
+			const own = frontmatter.Editorialist;
+			if (own !== undefined && own !== null && own !== "" && !readBlock("Editorialist")) return;
 			// Read from the canonical key first; fall back to the legacy lower-case
 			// `editorial:` key so vaults predating the rename keep their counter.
-			const existing = readBlock("Editorialist") ?? readBlock("editorial") ?? {};
+			const canonical = readBlock("Editorialist"), found = readBlock("editorial");
+			const legacy = typeof found?.revision === "number" ? found : null;
+			const existing = canonical ?? legacy ?? {};
 			const currentRevision = Number(existing.revision);
 			from = Number.isFinite(currentRevision) ? currentRevision : 0;
 			to = from + 1;
@@ -1376,10 +1381,11 @@ export class ReviewRegistryService {
 				revision: to,
 				revision_updated: new Date().toISOString(),
 			};
-			if ("editorial" in frontmatter) {
+			if (legacy && (!canonical || Object.keys(legacy).every((key) => key === "revision" || key === "revision_updated"))) {
 				delete frontmatter.editorial;
 			}
 		});
+		if (to === null) return null;
 
 		if (batchId) {
 			const updatedNotePaths = [...new Set([...(entry?.editorialRevisionUpdatedNotePaths ?? []), notePath])];
