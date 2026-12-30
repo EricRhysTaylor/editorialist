@@ -122,6 +122,7 @@ export class ReviewRegistryService {
 	isArchivedReview?: (id: string) => boolean | undefined;
 	isReviewFolderMissing?: (id: string) => boolean;
 	liveSceneCount?: (id: string) => number | undefined;
+	hasSceneLeft?: (id: string) => boolean;
 	/** Reads the review files again. What is known of them can be half a second old. False when they changed meanwhile. */
 	readReviewFiles?: () => Promise<boolean>;
 	private scopeResolution = 0;
@@ -182,6 +183,20 @@ export class ReviewRegistryService {
 		this.sweepManager = new SweepRegistryManager({
 			isArchivedReview: id => this.isArchivedReview?.(id),
 			liveSceneCount: id => this.liveSceneCount?.(id),
+			hasSceneLeft: id => this.hasSceneLeft?.(id) ?? false,
+			isPartlyDecided: id => {
+				const entry = this.sweepRegistry[id];
+				if (!entry) return false;
+				// Each count can miss some: signals an edit already in the text, the entry a scene that is gone.
+				const { accepted, rejected, rewritten } = this.getBatchDecisionStats(id);
+				const counted = (entry.acceptedCount ?? 0) + (entry.rejectedCount ?? 0) + (entry.rewrittenCount ?? 0);
+				const saved = Object.values(this.reviewDecisionIndex).filter(({ sessionId, status }) => sessionId === id && status !== "deferred").length;
+				return Math.max(accepted + rejected + rewritten, counted, saved) < entry.totalSuggestions;
+			},
+			isSceneGone: path => {
+				const file = this.app.vault.getAbstractFileByPath(path);
+				return !(file instanceof TFile) || isCutNote(this.app, file, this.settings.cutFolderOverride);
+			},
 			getSceneIdForNotePath: path => this.getSceneIdForNotePath(path),
 			getSceneReviewIndex: () => this.sceneReviewIndex,
 			getActiveBookScope: () => this.activeBookScope,

@@ -1315,6 +1315,7 @@ describe("a guided pass over a separate review", () => {
 		registry.setBookFolderOverride("Book");
 		registry.hasReviewFiles = (id) => store.hasReviewFiles(id);
 		registry.liveSceneCount = (id) => store.liveSceneCount(id);
+		registry.hasSceneLeft = (id) => store.hasSceneLeft(id);
 		registry.isArchivedReview = (id) => store.status(id) === "ready" ? false : undefined;
 		await registry.syncSceneInventory();
 		const reviews = new ReviewStore(), opened: string[] = [], notify = vi.fn();
@@ -1366,6 +1367,30 @@ describe("a guided pass over a separate review", () => {
 		await cut(false);
 		expect(await status()).toBe("in_progress");
 		expect(session(SCENE).suggestions).toMatchObject([{ status: "pending" }]);
+	});
+
+	it.each([["Book", "scn-9"], ["Book", ""], ["Other", "scn-9"]])("keeps a pass open while a scene that came back is undecided (%s, %j)", async (book, id) => {
+		const { vault, registry, remove, reject, status } = await pass();
+		remove(TWO);
+		await status();
+		await reject(SCENE);
+		await status();
+		remove(SCENE);
+		vault.put(TWO, "Beta sun rose.");
+		(vault.app.vault.getAbstractFileByPath(TWO) as TFile).extension = "md";
+		vault.ids.set(TWO, id);
+		registry.setBookFolderOverride(book);
+		for (let scan = 0; scan < 3; scan++) expect(await status()).toBe("in_progress");
+	});
+
+	it("keeps a pass complete when every suggestion was decided and both scenes get another ID", async () => {
+		const { vault, reject, status } = await pass();
+		await reject(SCENE);
+		await reject(TWO);
+		expect(await status()).toBe("completed");
+		vault.ids.set(SCENE, "scn-8");
+		vault.ids.set(TWO, "scn-9");
+		for (let scan = 0; scan < 3; scan++) expect(await status()).toBe("completed");
 	});
 
 	it("retires a cut scene outside the open manuscript without reading it", async () => {

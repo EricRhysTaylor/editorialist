@@ -295,6 +295,17 @@ export class ExternalReviewStore {
 		}).length;
 	}
 
+	/** Whether a scene of an open review surely has a note, also one that can't show its feedback now. */
+	hasSceneLeft(batchId: string): boolean {
+		const record = this.records.get(batchId);
+		if (!record || record.archived || record.paths.includes(null)) return false;
+		const notes = this.notesById();
+		return record.review.scenes.some((_, index) => {
+			const standing = this.standingOf(record, index, notes);
+			return standing === "shown" || (typeof standing === "object" && standing.reason !== "missing");
+		});
+	}
+
 	/** Whether an open review has feedback saved for this place. */
 	isReviewedPlace(path: string): boolean {
 		return this.sorted().some(({ archived, paths }) => !archived && paths.includes(path));

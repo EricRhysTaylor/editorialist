@@ -31,6 +31,11 @@ export interface SweepRegistryManagerDeps {
 	isArchivedReview?: (id: string) => boolean | undefined;
 	/** Scenes of a separate review that still have a note. Undefined when its files can't be read. */
 	liveSceneCount?: (id: string) => number | undefined;
+	hasSceneLeft?: (id: string) => boolean;
+	/** Whether the pass has suggestions that were never decided, those of deleted and cut scenes included. */
+	isPartlyDecided?: (id: string) => boolean;
+	/** A deleted or cut scene. Another book's keep their record until that book is open. */
+	isSceneGone?: (path: string) => boolean;
 	getSceneIdForNotePath?: (path: string) => string | undefined;
 	now?: () => number;
 }
@@ -258,8 +263,10 @@ export class SweepRegistryManager {
 			const archived = this.deps.isArchivedReview?.(entry.batchId);
 			const separate = archived !== undefined || isExternalReviewPass(entry.batchId, entry);
 			if (separate && (archived === undefined || (!archived && currentPaths.length === 0))) {
-				nextRegistry[entry.batchId] = archived !== undefined && !entry.separateReview
-					? { ...entry, separateReview: true } : entry;
+				const kept = archived !== undefined && !entry.separateReview ? { ...entry, separateReview: true } : entry;
+				// It was completed without a scene that was gone. That scene is back, and has no record.
+				const isReopened = archived === false && entry.status === "completed" && this.deps.isPartlyDecided?.(entry.batchId) && this.deps.hasSceneLeft?.(entry.batchId);
+				nextRegistry[entry.batchId] = isReopened ? { ...kept, status: "in_progress" } : kept;
 				continue;
 			}
 			const resolveCurrentPath = (previousPath: string | undefined): string | undefined => {
@@ -332,7 +339,9 @@ export class SweepRegistryManager {
 			}
 
 			// A scene that exists but can't show its feedback keeps the pass open. A deleted one does not.
-			if (separate && currentPaths.length > 0 && currentPaths.length < (this.deps.liveSceneCount?.(entry.batchId) ?? nextSceneOrder.length)) {
+			const live = this.deps.liveSceneCount?.(entry.batchId) ?? nextSceneOrder.length;
+			const shown = this.deps.isPartlyDecided?.(entry.batchId) ? currentPaths.filter((path) => !this.deps.isSceneGone?.(path)) : currentPaths;
+			if (separate && currentPaths.length > 0 && shown.length < live) {
 				nextStatus = "in_progress";
 			}
 			const candidate: ReviewSweepRegistryEntry = {

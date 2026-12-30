@@ -605,6 +605,7 @@ export default class EditorialistPlugin extends Plugin {
 			this.registry.hasReviewFiles = id => packages.hasReviewFiles(id);
 			this.registry.isReviewFolderMissing = id => packages.isFolderMissing(id);
 			this.registry.liveSceneCount = id => packages.liveSceneCount(id);
+			this.registry.hasSceneLeft = id => packages.hasSceneLeft(id);
 			this.registry.readReviewFiles = () => packages.reread();
 			this.registry.isArchivedReview = id => packages.status(id) === "ready" ? false : packages.status(id) === "archived" ? true : undefined;
 			this.reviewEngine.externalBlocks = path => packages.blocksFor(path, this.registry.getSceneIdForNotePath(path));
