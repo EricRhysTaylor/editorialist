@@ -775,8 +775,8 @@ export class ExternalReviewStore {
 	private standingOf(record: StoredReview, index: number, notes: ReadonlyMap<string, TFile[]>): SceneStanding {
 		const { review, bookFolder } = record, path = normalizePath(record.paths[index] ?? ""), sceneId = review.scenes[index]?.sceneId;
 		const isInBook = (file: { path: string }): boolean => !bookFolder || isPathInFolderScope(file.path, bookFolder);
-		// The author moved it out of the book.
-		if (!isInBook({ path })) return "unknown";
+		// The author moved it out of the book. It can't be decided there, so it holds nothing open.
+		if (!isInBook({ path })) return "deleted";
 		const hidden = (reason: HiddenScene["reason"], among: TFile[] = []): HiddenScene => ({ path, sceneId, reason, notes: among.map((file) => file.path).sort() });
 		const node = this.app.vault.getAbstractFileByPath(path);
 		const id = idKey(sceneId);

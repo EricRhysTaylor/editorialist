@@ -1416,6 +1416,25 @@ describe("a guided pass over a separate review", () => {
 		for (let scan = 0; scan < 3; scan++) expect(await status()).toBe("in_progress");
 	});
 
+	it.each([true, false])("finishes a recovered pass without a scene that was moved out of its book, deleted there %s", async (isDeleted) => {
+		const { registry, workflow, notify, rename, remove, reject, status, session } = await pass();
+		await rename(SCENE, "Other/One.md");
+		if (isDeleted) remove("Other/One.md");
+		Object.assign(registry, { sweepRegistry: {}, sceneReviewIndex: {} });
+		await registry.syncSceneInventory();
+		await reject(TWO);
+		expect(await status()).toBe("completed");
+		await workflow.openExistingSweep(registry.getSweepRegistryEntry(ID)!);
+		await workflow.finishGuidedSweep();
+		expect(notify.mock.calls).toEqual([["Pass complete."]]);
+		expect(await status()).toBe("completed");
+		if (isDeleted) return;
+		// Back in the book, it can be decided again.
+		await rename("Other/One.md", SCENE);
+		expect(await status()).toBe("in_progress");
+		expect(session(SCENE).suggestions).toMatchObject([{ status: "pending" }]);
+	});
+
 	it("keeps a pass complete when every suggestion was decided and both scenes get another ID", async () => {
 		const { vault, reject, status } = await pass();
 		await reject(SCENE);
