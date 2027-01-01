@@ -8,14 +8,14 @@ describe("recording Obsidian's scan", () => {
 	it('passes with only the warning Eric agreed to keep', () => {
 		const record = scanRecord({ warnings: 1, findings: [LICENSE] });
 		expect(record.state).toBe('success');
-		expect(record.description).toContain('license');
+		expect(record.description).toBe('Read. 1 agreed');
 	});
 
-	it('fails on any other warning, and names it', () => {
+	it('fails on any other warning, and keeps its words out of the public status', () => {
 		const record = scanRecord({ warnings: 2, findings: [LICENSE, ALIAS] });
 		expect(record.state).toBe('failure');
 		expect(record.open).toEqual([ALIAS]);
-		expect(record.description).toContain('Toolbar');
+		expect(record.description).toBe('1 to fix before a release');
 	});
 
 	it('wants every warning on the page named', () => {
@@ -23,8 +23,7 @@ describe("recording Obsidian's scan", () => {
 		expect(scanRecord({ warnings: -1, findings: [] }).error).toMatch(/--warnings/);
 	});
 
-	it('keeps the status short enough for GitHub', () => {
-		expect(scanRecord({ warnings: 1, findings: ['x'.repeat(400)] }).description?.length).toBeLessThanOrEqual(140);
+	it('agrees to the license warning alone', () => {
 		expect(notAgreed([LICENSE])).toEqual([]);
 	});
 
@@ -71,6 +70,11 @@ describe('a release after the scan', () => {
 		// A new smallest Obsidian, a changed older line or a new dependency is a change the scan has not read.
 		expect(allowed({ 'manifest.json': { ...bumped['manifest.json'], minAppVersion: '1.16.0' } })).toBe(false);
 		expect(allowed({ 'versions.json': { ...before['versions.json'], '9.7.1': '1.16.0' } })).toBe(false);
+		// The smallest Obsidian was raised before the scan: the new line takes the scanned manifest's, not the last version's.
+		const raised = (minimum: string) => onlyReleaseChanges(['versions.json'], (file: string, when: string) => JSON.stringify(
+			file === 'manifest.json' ? { version: '9.7.0', minAppVersion: '1.16.0' } : when === 'then' ? before['versions.json'] : { ...before['versions.json'], '9.7.1': minimum }));
+		expect(raised('1.16.0')).toBe(true);
+		expect(raised('1.13.0')).toBe(false);
 		expect(allowed({ 'versions.json': { '9.6.0': '1.12.0', '9.7.0': '1.13.0', '9.7.1': '1.13.0' } })).toBe(false);
 		expect(allowed({ 'package.json': { version: '9.7.1', dependencies: { yaml: '2.0.1' } } })).toBe(false);
 		expect(allowed({ 'package-lock.json': { ...bumped['package-lock.json'], packages: { '': { version: '9.7.1' }, 'node_modules/yaml': { version: '2.0.1' } } } })).toBe(false);

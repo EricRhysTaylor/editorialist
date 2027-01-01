@@ -10,10 +10,13 @@
 //              --finding "The repository does not have a recognized license." [--finding "…"]
 //            One --finding for each warning or error on the scan page, in its
 //            words. --warnings is the page's own count: the two must agree.
-//   Check:   node scripts/check-obsidian-scan.mjs   (npm run release does this)
+//   Check:   node scripts/check-obsidian-scan.mjs                      before a release starts: this checkout's main
+//            node scripts/check-obsidian-scan.mjs --release 3.10.1     before a draft is published: that release's tag
+//            (npm run release does both)
 //
 // The record is a status on the commit at GitHub (`obsidian-scan`), so every
-// agent and computer sees it and it can't drift to another commit.
+// agent and computer sees it and it can't drift to another commit. A status is
+// public, so it holds the count and the result only: the findings are printed here.
 // How to run the scan: CLAUDE.md, "The scan, before every release".
 import { execFileSync } from 'node:child_process';
 import process from 'node:process';
@@ -49,15 +52,15 @@ export function scanRecord({ warnings, findings }) {
 	if (!Number.isInteger(warnings) || warnings < 0) return { error: 'Give --warnings, the number of warnings and errors on the scan page.' };
 	if (warnings !== findings.length) return { error: `The page shows ${warnings} and ${findings.length} were given as --finding. Name each one.` };
 	const open = notAgreed(findings);
-	if (open.length > 0) return { state: 'failure', open, description: `${open.length} to fix before a release: ${open[0]}`.slice(0, 140) };
-	return { state: 'success', open, description: `Read. ${warnings === 0 ? 'No warnings' : `${warnings} agreed: ${findings.join('; ')}`}`.slice(0, 140) };
+	if (open.length > 0) return { state: 'failure', open, description: `${open.length} to fix before a release` };
+	return { state: 'success', open, description: warnings === 0 ? 'Read. No warnings' : `Read. ${warnings} agreed` };
 }
 
-/** versions.json gained one line: the new version, for the same Obsidian as the version before it. */
-function onlyAddsAVersion(then, now) {
+/** versions.json gained one line: the new version, for the Obsidian the scanned manifest asks for. */
+function onlyAddsAVersion(then, now, minAppVersion) {
 	const added = Object.keys(now).filter(version => !(version in then));
 	return added.length === 1 && Object.entries(then).every(([version, minimum]) => now[version] === minimum)
-		&& now[added[0]] === Object.values(then).at(-1);
+		&& now[added[0]] === minAppVersion;
 }
 
 /** True when the release itself made every change since the scan. `contentOf` gives a file's text at the scan (`then`) and now. */
@@ -68,7 +71,8 @@ export function onlyReleaseChanges(files, contentOf) {
 		if (!withoutVersion && file !== 'versions.json') return false;
 		const then = JSON.parse(contentOf(file, 'then'));
 		const now = JSON.parse(contentOf(file, 'now'));
-		return withoutVersion ? JSON.stringify(withoutVersion(then)) === JSON.stringify(withoutVersion(now)) : onlyAddsAVersion(then, now);
+		if (withoutVersion) return JSON.stringify(withoutVersion(then)) === JSON.stringify(withoutVersion(now));
+		return onlyAddsAVersion(then, now, JSON.parse(contentOf('manifest.json', 'then')).minAppVersion);
 	});
 }
 
@@ -99,23 +103,29 @@ function record() {
 	return result.state === 'success';
 }
 
-/** Repairing a published release rebuilds the same commit, so there is nothing new to scan. */
-function isPublished() {
-	const tags = run('git', ['tag', '--points-at', 'HEAD']).split('\n').filter(Boolean);
-	if (tags.length === 0) return false;
-	const releases = JSON.parse(run('gh', ['release', 'list', '--limit', '50', '--json', 'tagName,isDraft']));
-	return releases.some(release => tags.includes(release.tagName) && !release.isDraft);
+/** The commit a release is made of: its tag's when it is being finished (main may have moved on), this checkout's when it starts. */
+function releaseCommit() {
+	const version = option('release')[0];
+	if (version !== undefined) {
+		if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Give --release with the version, such as 3.10.1.');
+		run('git', ['fetch', '--quiet', 'origin', `refs/tags/${version}`]);
+		return run('git', ['rev-parse', 'FETCH_HEAD^{commit}']);
+	}
+	// The release builds and commits what is in this folder, so an edit that isn't committed would go out unscanned.
+	const edited = run('git', ['status', '--porcelain', '--untracked-files=no']);
+	if (edited) throw new Error(`Files here have changes that aren't committed (${edited.split('\n').map(line => line.trim().split(/\s+/).at(-1)).join(', ')}). Commit or undo them, then scan main.`);
+	return run('git', ['rev-parse', 'HEAD']);
 }
 
 function check() {
-	if (isPublished()) { console.log('[obsidian-scan] PASS: this commit is already released.'); return true; }
+	const release = releaseCommit();
 	run('git', ['fetch', '--quiet', 'origin', 'main']);
 	const pushed = new Set(run('git', ['rev-list', '--first-parent', '--max-count=200', 'origin/main']).split('\n'));
 	const commits = [];
 	// First parents only: the scan has to be of main itself, not of a branch before its merge.
-	for (const sha of run('git', ['rev-list', '--first-parent', '--max-count=12', 'HEAD']).split('\n')) {
-		const files = run('git', ['diff', '--name-only', sha, 'HEAD']).split('\n').filter(Boolean);
-		if (!onlyReleaseChanges(files, (file, when) => run('git', ['show', `${when === 'then' ? sha : 'HEAD'}:${file}`]))) break;
+	for (const sha of run('git', ['rev-list', '--first-parent', '--max-count=12', release]).split('\n')) {
+		const files = run('git', ['diff', '--name-only', sha, release]).split('\n').filter(Boolean);
+		if (!onlyReleaseChanges(files, (file, when) => run('git', ['show', `${when === 'then' ? sha : release}:${file}`]))) break;
 		// A release that stopped before its push left its commit here only. GitHub has no record for it, so look at its parent.
 		if (!pushed.has(sha)) { commits.push({ sha, state: undefined, description: '' }); continue; }
 		const statuses = JSON.parse(run('gh', ['api', `repos/{owner}/{repo}/commits/${sha}/status`])).statuses;

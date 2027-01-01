@@ -113,6 +113,8 @@ everything up!"). Patches included:
   code recommendation, also one the last release had, then scan the new `main`.
 - Record what the page shows, one `--finding` for each warning or error:
   `npm run release:scan -- --commit <full commit ID> --warnings 1 --finding "The repository does not have a recognized license."`
+  This writes a public status on the commit at GitHub: the count and the result, not the
+  warnings themselves.
 - Give Eric the count and each warning that stays in the release message.
 
 `npm run release` stops, starting and finishing, without that record. After the scanned
