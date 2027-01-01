@@ -414,6 +414,26 @@ describe("a pass cleaned one scene at a time", () => {
 		expect(scan(pass(), full, moved)).toMatchObject({ acceptedCount: 2, rejectedCount: 1 });
 	});
 
+	it("never counts moved feedback in place of a decision in a scene cleaned at the same time", () => {
+		const two = () => ({ ...pass(), totalSuggestions: 2 });
+		const both = { "s1.md": scene("s1.md", { acceptedCount: 1 }), "s2.md": scene("s2.md", { rejectedCount: 1 }) };
+		const moved = { "s3.md": scene("s3.md", { acceptedCount: 1 }) };
+		// The counts can't say which scene's feedback moved, so neither is guessed.
+		const unsure = scan(two(), both, moved);
+		expect(unsure).toMatchObject({ acceptedCount: 1, rejectedCount: 0 });
+		expect(unsure.clearedTallies).toBeUndefined();
+		// Cleaned before the move, it is certain.
+		expect(scan(two(), both, { "s1.md": both["s1.md"] }, moved)).toMatchObject({ acceptedCount: 1, rejectedCount: 1 });
+	});
+
+	it("counts moved feedback once after an undecided scene was cleaned", () => {
+		const three = { ...full, "s1.md": scene("s1.md", { acceptedCount: 1 }), "s4.md": scene("s4.md", { pendingCount: 1 }) };
+		const start = { ...pass(), sceneOrder: Object.keys(three), importedNotePaths: Object.keys(three) };
+		const cleaned = { "s1.md": three["s1.md"], "s2.md": three["s2.md"] };
+		const moved = { "s2.md": three["s2.md"], "s3.md": scene("s3.md", { acceptedCount: 1 }) };
+		expect(scan(start, three, cleaned, moved)).toMatchObject({ acceptedCount: 1, rejectedCount: 1, totalSuggestions: 3 });
+	});
+
 	it("counts a renamed scene once", () => {
 		const renamed = { "new.md": scene("new.md", { sceneId: "s1.md", acceptedCount: 2 }), "s2.md": full["s2.md"] };
 		expect(scan(pass(), full, renamed)).toMatchObject({ acceptedCount: 2, rejectedCount: 1 });

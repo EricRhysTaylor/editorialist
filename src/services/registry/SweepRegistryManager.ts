@@ -330,23 +330,27 @@ export class SweepRegistryManager {
 			let nextStatus: ReviewSweepStatus = currentPaths.length === 0 ? (entry.status === "ended_early" ? "ended_early" : "cleaned") : entry.status;
 			// A separate review is never cleaned out of scenes, so it has none of these.
 			if (!separate) {
-				const cleared: Record<string, ClearedSceneTally> = { ...entry.clearedTallies };
-				for (const path of entry.importedNotePaths) {
+				// Scenes that gave up the pass earlier, then those that did since the last
+				// scan. One that carries it again is counted from its note.
+				const isGone = (path: string): boolean => resolveCurrentPath(path) === undefined;
+				const earlier = Object.entries(entry.clearedTallies ?? {}).filter(([path]) => isGone(path));
+				const latest = entry.importedNotePaths.filter(isGone).flatMap((path): [string, ClearedSceneTally][] => {
 					const before = previousSceneIndex[path];
 					const tally = before && getSceneBatchTally(before, entry.batchId);
-					if (!tally || tally.accepted + tally.rejected + tally.rewritten === 0) continue;
+					if (!tally) return [];
 					const { totalSuggestions: total, accepted, rejected, rewritten } = tally;
-					cleared[path] = { totalSuggestions: total, accepted, rejected, rewritten };
-				}
-				// A scene that carries the pass again is counted from its note. So is
-				// feedback moved to another scene: then the pass would hold more
-				// suggestions than it came with.
+					return [[path, { totalSuggestions: total, accepted, rejected, rewritten }]];
+				});
+				// More suggestions than the pass came with means that feedback moved to
+				// another scene, where it is counted. The counts can't say which scene's,
+				// so that whole group is dropped rather than guessed.
 				const live = sumBatchTallies(currentPaths.flatMap((path) => sceneIndex[path] ?? []), entry.batchId);
 				let room = entry.totalSuggestions - (live?.totalSuggestions ?? 0);
-				const kept = Object.entries(cleared).filter(([path, tally]) => {
-					if (resolveCurrentPath(path) !== undefined || tally.totalSuggestions > room) return false;
-					room -= tally.totalSuggestions;
-					return true;
+				const kept = [earlier, latest].flatMap((group) => {
+					const size = group.reduce((sum, [, tally]) => sum + tally.totalSuggestions, 0);
+					if (size > room) return [];
+					room -= size;
+					return group;
 				});
 				clearedTallies = kept.length > 0 ? Object.fromEntries(kept) : undefined;
 			}

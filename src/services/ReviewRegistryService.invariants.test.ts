@@ -1239,6 +1239,21 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 		expect(service.getBatchDecisionStats("a")).toEqual({ accepted: 1, rejected: 1, rewritten: 0, deferred: 0 });
 	});
 
+	it("keeps exact decisions when one scene's feedback moved while another was cleaned", async () => {
+		const first = [suggestion("r1", "accepted")], second = [suggestion("r1", "rejected")];
+		const texts = new Map([["1.md", `Prose.\n\n${reviewNote("a")}\n`], ["2.md", `Prose.\n\n${reviewNote("a")}\n`], ["3.md", "Prose.\n"]]);
+		const { service } = makeService({ app: mutableApp(texts), engine: makeEngine({ "1.md": first, "2.md": second, "3.md": first }) });
+		await service.recordImportedBatch(batch("a", 2), [group("1.md"), group("2.md")], "in_progress", "1.md");
+		await service.syncReviewerSignalsForSession(session("1.md", first), { persist: false, sessionId: "a" });
+		await service.syncReviewerSignalsForSession(session("2.md", second), { persist: false, sessionId: "a" });
+		await service.syncSceneInventory();
+		texts.set("3.md", texts.get("1.md")!);
+		texts.set("1.md", "Prose.\n");
+		texts.set("2.md", "Prose.\n");
+		await service.syncSceneInventory();
+		expect(service.getBatchDecisionStats("a")).toEqual({ accepted: 1, rejected: 1, rewritten: 0, deferred: 0 });
+	});
+
 	it("a block deleted by hand retires the scene, cleans the sweep with frozen counts, and hides Clean", async () => {
 		const texts = new Map([["A.md", `Prose.\n\n${reviewNote("b1")}\n`]]);
 		const { service, persistCalls } = makeService({

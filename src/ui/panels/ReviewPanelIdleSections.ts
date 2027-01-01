@@ -610,8 +610,10 @@ export function renderRecentActivityBlock(
 
 		// Cleanable-ness is per batch, and each batch owns its own block, so the
 		// group's button cleans every pass that still has one. Already-cleaned
-		// passes fail isBatchReadyToClean and are skipped.
+		// passes fail isBatchReadyToClean and are skipped. So is a pass with feedback
+		// left outside the manuscript: cleaning it would be refused, with the others.
 		const cleanablePasses = group.passes.filter((pass) =>
+			pass.importedNotePaths.every((path) => eligible.has(path)) &&
 			isBatchReadyToClean(pass, plugin.getBatchDecisionStats(pass.batchId)),
 		);
 		if (cleanablePasses.length > 0) {
