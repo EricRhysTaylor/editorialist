@@ -535,7 +535,8 @@ export function renderRecentActivityBlock(
 	parent: HTMLElement,
 ): void {
 	const eligible = new Set(plugin.getManuscriptFiles().map((file) => file.path));
-	const allEntries = plugin.getSweepRegistryEntries().filter((entry) => entry.importedNotePaths.some((path) => eligible.has(path)));
+	// sceneOrder keeps the scenes a pass was cleaned from; importedNotePaths is empty by then.
+	const allEntries = plugin.getSweepRegistryEntries().filter((entry) => [...entry.sceneOrder, ...entry.importedNotePaths].some((path) => eligible.has(path)));
 	const scopeFolder = plugin.getActiveBookScopeInfo().sourceFolder;
 	const allGroups = groupRecentReviews(allEntries, scopeFolder);
 	renderLibraryHeading(parent, "Recent passes", "history", allEntries.length);
@@ -609,8 +610,10 @@ export function renderRecentActivityBlock(
 
 		// Cleanable-ness is per batch, and each batch owns its own block, so the
 		// group's button cleans every pass that still has one. Already-cleaned
-		// passes fail isBatchReadyToClean and are skipped.
+		// passes fail isBatchReadyToClean and are skipped. So is a pass with feedback
+		// left outside the manuscript: cleaning it would be refused, with the others.
 		const cleanablePasses = group.passes.filter((pass) =>
+			pass.importedNotePaths.every((path) => eligible.has(path)) &&
 			isBatchReadyToClean(pass, plugin.getBatchDecisionStats(pass.batchId)),
 		);
 		if (cleanablePasses.length > 0) {

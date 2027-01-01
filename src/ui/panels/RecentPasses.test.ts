@@ -26,8 +26,13 @@ function render(passes: ReviewSweepRegistryEntry[]) {
 	// SAFE: the block reaches the plugin only through the members stubbed above.
 	renderRecentActivityBlock(plugin as unknown as EditorialistPlugin, parent);
 	return {
+		lastFinished: parent.querySelector(".editorialist-panel__history-batch")?.textContent,
 		count: parent.querySelector(".editorialist-panel__disclosure-count")?.textContent,
 		meta: [...parent.querySelectorAll(".editorialist-panel__history-meta")].map((row) => row.textContent),
+		press: () => {
+			parent.querySelector<HTMLElement>(".editorialist-panel__review-state-row-clean")?.click();
+			return cleanupReviewBatchesById.mock.calls[0]?.[0];
+		},
 		clean: [...parent.querySelectorAll(".editorialist-panel__review-state-row-clean")].map((button) => button.getAttribute("aria-label")),
 	};
 }
@@ -49,5 +54,26 @@ describe("Recent passes", () => {
 		const scenes = ["Book/1.md", "Book/2.md", "Book/3.md"];
 		expect(render([pass("a", scenes, { importedNotePaths: scenes.slice(0, 2) }), pass("b", scenes, { importedNotePaths: scenes.slice(1, 2) })]).clean)
 			.toEqual(["Clean the review blocks of 2 passes from 2 scenes"]);
+	});
+
+	it("keeps a pass whose feedback is all cleaned, with nothing left to clean", () => {
+		const { count, meta, clean, lastFinished } = render([pass("a", ["Book/1.md", "Book/2.md"], { importedNotePaths: [], status: "cleaned" })]);
+		expect(count).toBe("1");
+		expect(meta).toHaveLength(1);
+		expect(clean).toEqual([]);
+		expect(lastFinished).toContain("Last cleaned");
+	});
+
+	it("offers Clean only for passes whose remaining scenes are all in the manuscript", () => {
+		const wide = pass("wide", ["Book/1.md", "Other/2.md"], { importedNotePaths: ["Other/2.md"] });
+		const { meta, clean, press } = render([wide, pass("narrow", ["Book/1.md"])]);
+		expect(meta).toHaveLength(1);
+		expect(clean).toEqual(["Clean this pass's review blocks from 1 scene"]);
+		expect(press()).toEqual(["narrow"]);
+		expect(render([wide]).clean).toEqual([]);
+	});
+
+	it("leaves out a cleaned pass of another book", () => {
+		expect(render([pass("a", ["Other/1.md"], { importedNotePaths: [], status: "cleaned" })]).count).toBe("0");
 	});
 });
