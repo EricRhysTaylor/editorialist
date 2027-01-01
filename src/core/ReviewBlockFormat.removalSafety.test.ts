@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
 	extractReviewBlocks,
-	findUnimportedReviewBlock,
 	removeImportedReviewBlocks,
 	createReviewBlock,
 	normalizeImportedReviewText,
@@ -221,55 +220,6 @@ describe("removal safety — no prose outside a block is ever deleted", () => {
 	});
 });
 
-describe("formalize safety — a raw block never swallows the manuscript", () => {
-	it("does not capture prose that follows a mid-note raw block", () => {
-		const note = [
-			"# Chapter",
-			"",
-			"Opening paragraph that should survive.",
-			"",
-			"=== EDIT ===",
-			"Original: hello",
-			"Revised: goodbye",
-			"",
-			"This is later manuscript prose.",
-		].join("\n");
-
-		// An unfenced block has no knowable end, so formalize must refuse outright
-		// rather than guess. Asserted directly: guarding this behind `if (found)`
-		// made the test vacuous the moment the refusal started working.
-		expect(findUnimportedReviewBlock(note)).toBeNull();
-	});
-
-	it("still formalizes a properly fenced unimported block", () => {
-		const note = [
-			"# Chapter",
-			"",
-			"Prose.",
-			"",
-			"```editorialist-review",
-			"=== EDIT ===",
-			"Original: hello",
-			"Revised: goodbye",
-			"```",
-			"",
-			"Later prose.",
-		].join("\n");
-
-		const found = findUnimportedReviewBlock(note);
-		expect(found).not.toBeNull();
-		expect(found?.bodyText).not.toContain("Later prose.");
-
-		// Round trip: formalizing then cleaning leaves the manuscript whole.
-		const stamped = createReviewBlock([...STAMP, (found?.bodyText ?? "").trim()].join("\n"));
-		const formalized = note.slice(0, found?.startOffset) + stamped + note.slice(found?.endOffset);
-		const cleaned = removeImportedReviewBlocks(formalized, "b1");
-		expect(cleaned.removedCount).toBe(1);
-		expect(cleaned.text).toContain("Prose.");
-		expect(cleaned.text).toContain("Later prose.");
-	});
-});
-
 describe("unfenced stamped blocks are reported, not silently skipped", () => {
 	it("leaves a stamped block that lost its fences in place and counts it", () => {
 		const note = [
@@ -312,6 +262,17 @@ describe("unfenced stamped blocks are reported, not silently skipped", () => {
 		expect(result.text).toContain("Prose that must survive.");
 		// The unfenced remainder is still there — which is exactly why it is reported.
 		expect(result.text).toContain("Original: b");
+	});
+
+	// The block lost its closing fence, so a later code sample's fence looks like it.
+	it("counts a block whose missing closer runs into a later fence, and keeps the prose between", () => {
+		const damaged = ["```editorialist-review", ...STAMP, "=== EDIT ===", "Original: hello", "", "Prose that must survive.", "", "```js", "const x = 1;", "```", ""].join("\n");
+		const alone = removeImportedReviewBlocks(damaged, "b1");
+		expect(alone).toMatchObject({ removedCount: 0, skippedUnfencedCount: 1, text: damaged });
+
+		const beside = removeImportedReviewBlocks(`${SIMPLE_BLOCK}\n\nScene.\n\n${damaged}`, "b1");
+		expect(beside).toMatchObject({ removedCount: 1, skippedUnfencedCount: 1 });
+		expect(beside.text).toContain(damaged);
 	});
 
 	it("reports zero skipped for an ordinary fenced note", () => {

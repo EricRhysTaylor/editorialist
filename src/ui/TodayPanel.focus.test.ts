@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyRevisionPlan, localDate } from "../core/planning/RevisionPlan";
 import { createEditorialProject } from "../core/planning/EditorialProject";
 import type EditorialistPlugin from "../main";
@@ -54,6 +54,10 @@ const planGoals = (panel: TodayPanel): HTMLElement | null =>
 	[...panel.contentEl.querySelectorAll<HTMLElement>("button")].find((button) => button.textContent === "Plan your goals") ?? null;
 
 beforeEach(() => document.body.replaceChildren());
+// The engagement card counts days from today, so pin the clock (Date only; timers stay real)
+// to an ordinary mid-week noon instead of whenever the suite runs.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 16, 12, 0, 0)); });
+afterEach(() => vi.useRealTimers());
 
 describe("Today refreshing after a leaf change", () => {
 	it("keeps the view in place when nothing changed, so a click then still lands", async () => {
@@ -124,4 +128,15 @@ describe("Today refreshing after a leaf change", () => {
 		card.querySelector<HTMLButtonElement>(".editorialist-today__row-actions button")!.click();
 		await vi.waitFor(() => expect(plugin.openPlanSection).toHaveBeenCalledWith(false, "overview"));
 	});
+});
+
+it("allows layout restoration to finish before the first review read", async () => {
+	const { panel, plugin } = mount();
+	panel.app.workspace.layoutReady = false;
+	await panel.onOpen();
+	expect(plugin.collectEditMatrix).not.toHaveBeenCalled();
+	panel.app.workspace.layoutReady = true;
+	await panel.refresh();
+	await vi.waitFor(() => expect(plugin.collectEditMatrix).toHaveBeenCalledOnce());
+	await panel.onClose();
 });

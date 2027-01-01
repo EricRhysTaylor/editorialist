@@ -59,7 +59,6 @@ export function defaultEditorialistSettings(): EditorialistSettings {
 	return {
 		cutFolderOverride: "",
 		bookFolderOverride: "",
-		detectFileWrittenReviewBlocks: false,
 		effort: {
 			wordsPerNewScene: 1500,
 			draftRateWordsPerHour: 750,
@@ -90,10 +89,6 @@ export function normalizeEditorialistSettings(raw: unknown): EditorialistSetting
 		typeof candidate.cutFolderOverride === "string" ? candidate.cutFolderOverride : defaults.cutFolderOverride;
 	const bookFolderOverride =
 		typeof candidate.bookFolderOverride === "string" ? candidate.bookFolderOverride : defaults.bookFolderOverride;
-	const detectFileWrittenReviewBlocks =
-		typeof candidate.detectFileWrittenReviewBlocks === "boolean"
-			? candidate.detectFileWrittenReviewBlocks
-			: defaults.detectFileWrittenReviewBlocks;
 
 	const rawEffort =
 		typeof candidate.effort === "object" && candidate.effort !== null
@@ -111,7 +106,6 @@ export function normalizeEditorialistSettings(raw: unknown): EditorialistSetting
 		bookFolderOverride,
 		...(typeof candidate.manuscriptNames === "object" && candidate.manuscriptNames !== null && "version" in candidate.manuscriptNames && candidate.manuscriptNames.version === 1 && "folders" in candidate.manuscriptNames && typeof candidate.manuscriptNames.folders === "object" && candidate.manuscriptNames.folders !== null ? { manuscriptNames: { version: 1 as const, folders: Object.fromEntries(Object.entries(candidate.manuscriptNames.folders).filter(([path, name]) => Boolean(path) && typeof name === "string" && Boolean(name.trim()))) } } : {}),
 		...(candidate.manuscriptTarget !== undefined ? { manuscriptTarget: normalizeManuscriptTarget(candidate.manuscriptTarget) } : {}),
-		detectFileWrittenReviewBlocks,
 		effort,
 		...(typeof candidate.authorName === "string" && candidate.authorName.trim() ? { authorName: candidate.authorName.trim() } : {}),
 	};

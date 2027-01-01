@@ -200,3 +200,17 @@ describe("ReviewStore.batch", () => {
 		expect(listener.mock.calls[0]?.[0].selectedSuggestionId).toBe("sug-2");
 	});
 });
+
+describe("separate review navigation after a reload", () => {
+	it.each(["guided", "completed"])("drops only the unavailable %s pass", mode => {
+		const store = new ReviewStore();
+		const pass = { batchId: "migrated", currentNoteIndex: 0, notePaths: ["A.md"], startedAt: 1 };
+		if (mode === "guided") store.setGuidedSweep(pass);
+		else store.setCompletedSweep({ ...pass, completedAt: 2, hasSweepStart: true, totalSuggestions: 1 });
+		store.clearUnavailableSweeps(id => id === "other");
+		expect((store.getGuidedSweep() ?? store.getCompletedSweep())?.batchId).toBe("migrated");
+		store.clearUnavailableSweeps(id => id === "migrated");
+		expect(store.getGuidedSweep()).toBeNull();
+		expect(store.getCompletedSweep()).toBeNull();
+	});
+});

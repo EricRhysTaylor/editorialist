@@ -181,10 +181,11 @@ class StatefulHost implements ReviewStateMachineHost {
 	canRejectSuggestion(): boolean {
 		return true;
 	}
-	canMarkSuggestionRewritten(): boolean {
-		return true;
+	canDefer = true;
+	canDeferSuggestion(): boolean {
+		return this.canDefer;
 	}
-	hasActiveReviewSession(): boolean {
+	canMarkSuggestionRewritten(): boolean {
 		return true;
 	}
 	hasReviewSessionContext(): boolean {
@@ -282,6 +283,14 @@ describe("ReviewStateMachine — transaction safety on partial failure", () => {
 		const sm = new ReviewStateMachine(host);
 		await sm.deferSuggestion("s1");
 		expectRolledBackToPending(host);
+	});
+
+	it("defers nothing when the suggestion can't be decided now", async () => {
+		const host = new StatefulHost({});
+		host.canDefer = false;
+		await new ReviewStateMachine(host).deferSuggestion("s1");
+		expect(host.persistedDecisions.size).toBe(0);
+		expect(host.storeStatuses.get("s1")).toBe("pending");
 	});
 
 	it("rewrite: partial failure rolls back the same way", async () => {

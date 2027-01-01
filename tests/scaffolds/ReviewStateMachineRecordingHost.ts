@@ -56,7 +56,7 @@ export interface RecordingHostConfig {
 			| "canAcceptSuggestion"
 			| "canRejectSuggestion"
 			| "canMarkSuggestionRewritten"
-			| "hasActiveReviewSession"
+			| "canDeferSuggestion"
 			| "hasReviewSessionContext",
 			boolean
 		>
@@ -169,7 +169,7 @@ export class RecordingReviewStateMachineHost implements ReviewStateMachineHost {
 			| "canAcceptSuggestion"
 			| "canRejectSuggestion"
 			| "canMarkSuggestionRewritten"
-			| "hasActiveReviewSession"
+			| "canDeferSuggestion"
 			| "hasReviewSessionContext",
 		op: HostOp,
 	): boolean {
@@ -186,8 +186,8 @@ export class RecordingReviewStateMachineHost implements ReviewStateMachineHost {
 	canMarkSuggestionRewritten(): boolean {
 		return this.guard("canMarkSuggestionRewritten", "canMarkSuggestionRewritten");
 	}
-	hasActiveReviewSession(): boolean {
-		return this.guard("hasActiveReviewSession", "hasActiveReviewSession");
+	canDeferSuggestion(): boolean {
+		return this.guard("canDeferSuggestion", "canDeferSuggestion");
 	}
 	hasReviewSessionContext(): boolean {
 		return this.guard("hasReviewSessionContext", "hasReviewSessionContext");

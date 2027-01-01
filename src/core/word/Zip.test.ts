@@ -78,3 +78,11 @@ describe("readZipEntries limits", () => {
 		})).rejects.toThrow("This Word file looks damaged or unusually large, so your replies can't be written into it.");
 	});
 });
+
+it("refuses a local file header that extends beyond the Word archive", async () => {
+	const bytes = deflatedZip("word/document.xml", new Uint8Array([65]));
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const directory = view.getUint32(bytes.length - 6, true);
+	view.setUint32(directory + 42, bytes.length - 1, true);
+	await expect(readZipEntries(bytes)).rejects.toThrow("Damaged ZIP entry.");
+});

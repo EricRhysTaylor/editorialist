@@ -294,3 +294,85 @@ describe("batch accounting compatibility", () => {
 		expect(result.b1).toMatchObject({ totalSuggestions: 3, importedNotePaths: ["s1.md"], sceneOrder: ["s1.md", "s2.md"] });
 	});
 });
+
+it("moves a Word comment link even when its note is no longer in the sweep order", () => {
+	const reg = { b1: entry({ wordMemoLinks: [{ path: "old.md", ids: ["7"], fingerprints: ["1:55"] }] }) };
+	expect(makeManager().renameNotePath(reg, "old.md", "new.md")).toBe(true);
+	expect(reg.b1.wordMemoLinks?.[0]).toEqual({ path: "new.md", ids: ["7"], fingerprints: ["1:55"] });
+});
+
+it("retires a separate review only after an explicit archive event", () => {
+	const batchId = "external-batch-abc-01234567";
+	const saved = { [batchId]: entry({ batchId }) };
+	let archived = false;
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, getSceneReviewIndex: () => ({}), isArchivedReview: () => archived,
+	});
+	const scan = () => manager.buildFromSceneInventory(saved, new Map(), {}, 999)[batchId];
+	expect(scan()).toEqual({ ...saved[batchId], separateReview: true });
+	expect(makeManager().getEntries(saved)).toEqual([]);
+	expect(manager.getEntries(saved)).toHaveLength(1);
+	const partial = manager.buildFromSceneInventory({
+		[batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"], importedNotePaths: ["s1.md", "s2.md"] }),
+	}, new Map([[batchId, new Set(["s2.md"])]]), { "s2.md": sceneRecord({ notePath: "s2.md", batchIds: [batchId] }) }, 999);
+	expect(partial[batchId]).toMatchObject({ status: "in_progress", importedNotePaths: ["s2.md"] });
+	archived = true;
+	expect(scan()).toMatchObject({ status: "cleaned", importedNotePaths: [], sceneOrder: ["s1.md"] });
+});
+
+it.each([
+	["every scene left is decided", 1, 0, "completed"],
+	["a scene left is undecided", 1, 1, "in_progress"],
+	["a scene that still exists can't show its feedback", 2, 0, "in_progress"],
+	["its files can't be counted", undefined, 0, "in_progress"],
+])("reads a separate review with a deleted scene as it should when %s", (_name, live, pendingCount, status) => {
+	const batchId = "external-batch-abc-01234567";
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, getSceneReviewIndex: () => ({}), isArchivedReview: () => false, liveSceneCount: () => live,
+	});
+	const left = sceneRecord({ notePath: "s2.md", batchIds: [batchId], acceptedCount: 1, pendingCount });
+	const next = manager.buildFromSceneInventory(
+		{ [batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"], importedNotePaths: ["s1.md", "s2.md"] }) },
+		new Map([[batchId, new Set(["s2.md"])]]), { "s2.md": left }, 999);
+	expect(next[batchId]).toMatchObject({ status, sceneOrder: ["s1.md", "s2.md"], importedNotePaths: ["s2.md"], totalSuggestions: 3 });
+});
+
+it("does not finish a guided pass while a scene can't show its feedback or the files can't be read", () => {
+	const batchId = "external-batch-abc-01234567";
+	let live: number | undefined = 2;
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, isArchivedReview: () => false, liveSceneCount: () => live,
+		getSceneReviewIndex: () => ({ "s2.md": sceneRecord({ notePath: "s2.md", batchIds: [batchId], acceptedCount: 1 }) }),
+	});
+	const registry = { [batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"] }) };
+	expect(manager.isComplete(registry, batchId)).toBe(false);
+	live = undefined;
+	expect(manager.isComplete(registry, batchId)).toBe(false);
+	live = 1;
+	expect(manager.isComplete(registry, batchId)).toBe(true);
+});
+
+it("finishes a guided pass of an archived review once the feedback written in its notes is decided", () => {
+	const batchId = "external-batch-abc-01234567";
+	let pendingCount = 1;
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, isArchivedReview: () => true, liveSceneCount: () => 2,
+		getSceneReviewIndex: () => ({ "s2.md": sceneRecord({ notePath: "s2.md", batchIds: [batchId], acceptedCount: 1, pendingCount }) }),
+	});
+	const registry = { [batchId]: entry({ batchId, sceneOrder: ["s2.md"] }) };
+	expect(manager.isComplete(registry, batchId)).toBe(false);
+	pendingCount = 0;
+	expect(manager.isComplete(registry, batchId)).toBe(true);
+});
+
+it("finishes a guided pass when the only scene left out has no note, and its review stays complete", () => {
+	const batchId = "external-batch-abc-01234567";
+	const left = sceneRecord({ notePath: "s2.md", batchIds: [batchId], acceptedCount: 1 });
+	const manager = new SweepRegistryManager({
+		getActiveBookScope: () => noScope, isArchivedReview: () => false, getSceneReviewIndex: () => ({ "s2.md": left }),
+		liveSceneCount: () => 1,
+	});
+	const registry = { [batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"] }) };
+	expect(manager.isComplete(registry, batchId)).toBe(true);
+	expect(manager.buildFromSceneInventory(registry, new Map([[batchId, new Set(["s2.md"])]]), { "s2.md": left }, 999)[batchId]).toMatchObject({ status: "completed" });
+});

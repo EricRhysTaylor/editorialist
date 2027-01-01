@@ -114,6 +114,8 @@ describe("planning an imported pass", () => {
 		const recordImportedBatch = vi.fn();
 		const linkBatchToDelivery = vi.fn();
 		Object.assign(plugin, {
+			importEngine: { externalReviews: undefined },
+			reviewFilesRead: Promise.resolve(),
 			app: { vault: { getAbstractFileByPath: () => file } },
 			registry: { recordImportedBatch, applyPersistedReviewState: (value: unknown) => value },
 			linkBatchToDelivery, getRevisionPlan: () => ({}), manuscriptPathSet: () => new Set([path]),
@@ -154,5 +156,39 @@ describe("planning an imported pass", () => {
 		Object.assign(plugin, { app: { workspace } });
 		await plugin.ensureEditorialistPanelOpen();
 		expect(workspace.revealLeaf).toHaveBeenCalledWith(docked);
+	});
+});
+
+describe("Review startup", () => {
+	it("holds batch and response progress when a move conflict arrives before its registry entry", async () => {
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		const externalReviews = { loaded: true, issues: [], list: () => [{ archived: false, scenePaths: ["Book/1.md", null] }] };
+		Object.assign(plugin, {
+			importEngine: { externalReviews }, reviewFilesRead: Promise.resolve(),
+			registry: { migrationEntries: () => [] }, manuscriptPathSet: () => new Set(["Book/1.md"]),
+			getRevisionPlan: () => ({}), listEditorialismsForActiveBook: () => [],
+			getSweepRegistryEntries: () => [], getEditorialDeliveries: () => [],
+		});
+		const work = await plugin["collectBookWork"]({ label: "Book", sourceFolder: "Book", structured: false }, null);
+		expect(work.held).toEqual(expect.arrayContaining([{ kind: "batch" }, { kind: "response" }]));
+	});
+
+	it("waits for separate reviews before reconciling the edit ledger", async () => {
+		const plugin = Object.create(EditorialistPlugin.prototype) as EditorialistPlugin;
+		let finish!: () => void;
+		const reviewFilesRead = new Promise<void>(resolve => { finish = resolve; });
+		const collectEditMatrix = vi.fn(async () => ({ scenes: [], startedAt: 0, rounds: [] }));
+		Object.assign(plugin, {
+			reviewFilesRead,
+			getActiveBookScopeInfo: () => ({ sourceFolder: "Book" }),
+			listEditorialismsForActiveBook: async () => [],
+			registry: { collectEditMatrix },
+		});
+		const collecting = plugin.collectEditMatrix();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		expect(collectEditMatrix).not.toHaveBeenCalled();
+		finish();
+		await collecting;
+		expect(collectEditMatrix).toHaveBeenCalledOnce();
 	});
 });

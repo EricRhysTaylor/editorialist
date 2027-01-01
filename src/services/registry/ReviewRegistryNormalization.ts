@@ -1,3 +1,4 @@
+import { readMemoLinks } from "../../core/word/WordMemoLinks";
 // Pure persisted-data normalization for the review registry. Extracted
 // verbatim from ReviewRegistryService (the private normalize* methods +
 // the inline reviewer-signal-index guard in load()). No instance state was
@@ -141,6 +142,7 @@ export function normalizeSceneReviewIndex(
 					batchIds: [...(record?.batchIds ?? [])],
 					batchCount: record?.batchCount ?? (record?.batchIds?.length ?? 0),
 					batchTallies: record?.batchTallies?.version === 1 ? structuredClone(record.batchTallies) : undefined,
+					...(Array.isArray(record?.alsoInNote) ? { alsoInNote: [...record.alsoInNote] } : {}),
 					pendingCount: record?.pendingCount ?? 0,
 					unresolvedCount: record?.unresolvedCount ?? 0,
 					deferredCount: record?.deferredCount ?? 0,
@@ -179,6 +181,8 @@ export function normalizeSweepRegistry(
 				{
 					batchId,
 					contentHash: entry?.contentHash ?? "",
+					wordMemoLinks: readMemoLinks(entry?.wordMemoLinks),
+					...(entry?.separateReview === true ? { separateReview: true } : {}),
 					activeBookLabel: entry?.activeBookLabel,
 					activeBookSourceFolder: entry?.activeBookSourceFolder,
 					cleanedAt: entry?.cleanedAt,
@@ -201,7 +205,7 @@ export function normalizeSweepRegistry(
 					rewrittenCount: entry?.rewrittenCount,
 					deferredCount: entry?.deferredCount,
 					...(typeof entry?.wordSource?.path === "string" && typeof entry.wordSource.editor === "string"
-						? { wordSource: { path: entry.wordSource.path, editor: entry.wordSource.editor } }
+						? { wordSource: { path: entry.wordSource.path, editor: entry.wordSource.editor, ...(typeof entry.wordSource.digest === "string" ? { digest: entry.wordSource.digest } : {}) } }
 						: {}),
 					...(typeof entry?.responseSavedAt === "number" ? { responseSavedAt: entry.responseSavedAt } : {}),
 					...(typeof entry?.contributorId === "string" && entry.contributorId ? { contributorId: entry.contributorId } : {}),

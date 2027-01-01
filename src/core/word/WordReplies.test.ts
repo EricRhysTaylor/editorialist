@@ -1,6 +1,15 @@
+import { wordMemoLinks, readMemoLinks, linkWordMemos } from "./WordMemoLinks";
+import { removeImportedReviewBlocks } from "../ReviewBlockFormat";
+import type { App } from "obsidian";
+import { createMockApp } from "../../../tests/mocks/vault";
+import { MatchEngine } from "../MatchEngine";
+import { ImportEngine } from "../ImportEngine";
+import { ContributorDirectory } from "../../state/ContributorDirectory";
+import { SuggestionParser } from "../SuggestionParser";
+import { wordAnswers, editorReplyKey } from "../review/EditorResponse";
 import { describe, expect, it } from "vitest";
 import { convertWordTrackedChanges, readWordDocument } from "./WordTrackedChanges";
-import { initialsOf, writeWordReplies } from "./WordReplies";
+import { initialsOf, wordDigest, writeWordReplies } from "./WordReplies";
 import { attribute, childElements, localName, parseXml, type XmlElement } from "./Xml";
 import { readZipEntries, writeZipEntries } from "./Zip";
 
@@ -145,4 +154,114 @@ describe("initialsOf", () => {
 		expect(initialsOf("Eric Rhys Taylor")).toBe("ERT");
 		expect(initialsOf("  morgan  ")).toBe("M");
 	});
+});
+
+it("replies to only the selected comment after importing identical comments and reloading both scenes", async () => {
+	const body = ["scn_abc123", "scn_xyz456"].map((scene, i) =>
+		`<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>${run((i + 1) + " Letter " + scene)}</w:p>` +
+		`<w:p><w:commentRangeStart w:id="${i}"/>${run("The door was open.")}<w:commentRangeEnd w:id="${i}"/>${reference(String(i))}</w:p>`
+	).join("");
+	const comments = [0, 1].map(i =>
+		`<w:comment w:id="${i}" w:author="${ED}"><w:p w14:paraId="0A00000${i + 1}">${run("Why?")}</w:p></w:comment>`
+	).join("");
+	const bytes = docx({
+		"[Content_Types].xml": CONTENT_TYPES,
+		"word/_rels/document.xml.rels": RELS,
+		"word/document.xml": `<w:document xmlns:w="${W}"><w:body>${body}</w:body></w:document>`,
+		"word/comments.xml": `<w:comments xmlns:w="${W}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">${comments}</w:comments>`,
+	});
+	const conv = convertWordTrackedChanges(await readWordDocument(bytes), { author: ED, reviewerType: "copy-editor" });
+	const notes = conv.placements.map((p, i) => ({
+		path: `Book/${i}.md`, body: "The door was open.\n\n", frontmatter: { Class: "Scene", id: p.sceneId! },
+	}));
+	const app = createMockApp(notes);
+	const parser = new SuggestionParser(new ContributorDirectory());
+	const engine = new ImportEngine(app as unknown as App, parser, new MatchEngine());
+	const batch = await engine.inspectBatch(conv.text);
+	expect(batch.groups).toHaveLength(2);
+	const older = await engine.inspectBatch(conv.text.replace(/^WordCommentId: .*\n/gm, ""));
+	expect(batch.contentHash).toBe(older.contentHash);
+	const originals = await Promise.all(notes.map(n => app.vault.read(app.vault.getAbstractFileByPath(n.path)!)));
+	const imported = await engine.importBatch(batch);
+	// Both groups claim the first scene, but the second was redirected.
+	const redirected = imported.map(group => ({ ...group, sceneId: notes[0]!.frontmatter.id }));
+	const links = readMemoLinks(JSON.parse(JSON.stringify(wordMemoLinks(redirected,
+		path => notes.find(note => note.path === path)?.frontmatter.id))));
+	expect(links?.map(link => link.sceneId)).toEqual(notes.map(note => note.frontmatter.id));
+	const scenes = await Promise.all(notes.map(async (n, index) => {
+		const persisted = await app.vault.read(app.vault.getAbstractFileByPath(n.path)!);
+		expect(removeImportedReviewBlocks(persisted, batch.batchId).text).toBe(originals[index]);
+		expect(persisted).not.toContain("WordCommentId:");
+		const { memos: parsed, suggestions } = parser.parse(persisted);
+		const memos = linkWordMemos(parsed, n.path, n.frontmatter.id, () => links);
+		expect(memos).toHaveLength(1);
+		expect(linkWordMemos(parsed, n.path, "changed-id", () => links)).toEqual(memos);
+		expect(linkWordMemos(parsed, n.path, undefined, () => links)).toEqual(memos);
+		return { notePath: n.path, title: n.path, sceneId: n.frontmatter.id, suggestions, memos };
+	}));
+	const keys = scenes.map(s => editorReplyKey(s.notePath, batch.batchId, s.memos[0]!));
+	expect(new Set(keys).size).toBe(2);
+	const answers = wordAnswers({ batchId: batch.batchId, scenes, replies: { [keys[0]!]: "Only for the first scene." } });
+	const options = { editor: ED, author: AUTHOR, date: new Date(), expectedDigest: await wordDigest(bytes) };
+	const result = await writeWordReplies(bytes, { ...options, replyFor: answers.answerFor });
+	const saved = await readWordDocument(result.bytes);
+	expect(answers.expected).toBe(1);
+	expect(result.placed).toBe(1);
+	expect([...saved.comments.values()].filter(c => c.parentId).map(c => [c.parentId, c.text])).toEqual([["0", "Only for the first scene."]]);
+
+	// Never export a reply the author can no longer see in the dialog.
+	const afterCleanup = { batchId: batch.batchId, scenes: scenes.slice(1),
+		replies: { [keys[0]!]: "First", [keys[1]!]: "Second" } };
+	const unverified = wordAnswers(afterCleanup);
+	expect(unverified.expected).toBe(2);
+	const savedPartial = await writeWordReplies(bytes, { ...options, replyFor: unverified.answerFor });
+	expect(savedPartial.placed).toBe(1);
+	const doc = await readWordDocument(savedPartial.bytes);
+	expect([...doc.comments.values()].filter(c => c.parentId).map(c => [c.parentId, c.text])).toEqual([["1", "Second"]]);
+
+	const first = scenes[0]!;
+	const base = first.memos[0]!;
+	const commentsIn = (texts: string[], original: boolean) => texts.map((body, index) =>
+		({ ...base, body, source: { ...base.source, wordCommentId: original ? String(index) : undefined } }));
+	const linksFor = (texts: string[]) => wordMemoLinks([{ ...imported[0]!, filePath: first.notePath, memos: commentsIn(texts, true) }]);
+	const rematch = (before: string[], after: string[]) => linkWordMemos(commentsIn(after, false), first.notePath, undefined, () => linksFor(before));
+	const remaining = rematch(["A", "B", "C"], ["C", "A"]);
+	expect(remaining.map(m => m.source.wordCommentId)).toEqual(["2", "0"]);
+	expect(rematch(["A", "A", "B"], ["A", "B"]).map(m => m.source.wordCommentId)).toEqual([undefined, "2"]);
+	const partial = wordAnswers({ batchId: batch.batchId, scenes: [{ ...first, memos: remaining }],
+		replies: { [keys[0]!]: "A", [keys[1]!]: "B" } });
+	expect(partial).toMatchObject({ unlinked: 1, expected: 2 });
+
+	const edited = { ...base, source: { ...base.source, wordCommentId: undefined }, body: "Edited question" };
+	const changed = wordAnswers({ batchId: batch.batchId, scenes: [{ ...first, memos: [edited] }],
+		replies: { [keys[0]!]: "Hidden", [editorReplyKey(first.notePath, batch.batchId, edited)]: "Visible" } });
+	expect(changed.unlinked).toBe(1);
+	expect((await writeWordReplies(bytes, { ...options, replyFor: changed.answerFor })).placed).toBe(0);
+
+	for (const body of ["Issues: pacing drags", '"Keep the quotation marks."']) {
+		const labeled = await engine.inspectBatch(conv.text.replace(/^Body: .*$/gm, "Body: " + body));
+		const before = await Promise.all(notes.map(n => app.vault.read(app.vault.getAbstractFileByPath(n.path)!)));
+		const grouped = await engine.importBatch(labeled);
+		for (const [index, n] of notes.entries()) {
+			const text = await app.vault.read(app.vault.getAbstractFileByPath(n.path)!);
+			const literal = parser.parse(text).memos.filter(m => m.source.batchId === labeled.batchId);
+			expect(linkWordMemos(literal, n.path, n.frontmatter.id, () => wordMemoLinks(grouped))[0])
+				.toMatchObject({ body, source: { wordCommentId: String(index) } });
+			expect(removeImportedReviewBlocks(text, labeled.batchId).text).toBe(before[index]);
+		}
+	}
+
+	const legacy = scenes.map(scene => ({
+		...scene, memos: scene.memos.map(m => ({ ...m, source: { ...m.source, wordCommentId: undefined } })),
+	}));
+	const key = editorReplyKey(legacy[0]!.notePath, batch.batchId, legacy[0]!.memos[0]!);
+	const old = wordAnswers({ batchId: batch.batchId, scenes: legacy, replies: { [key]: "Ambiguous" } });
+	await expect(writeWordReplies(bytes, { ...options, replyFor: old.answerFor })).rejects.toThrow(/Several Word comments/);
+});
+
+it("refuses a different document at the saved path", async () => {
+	const expectedDigest = await wordDigest(SOURCE);
+	await expect(writeWordReplies(new Uint8Array([1, 2]), {
+		editor: ED, author: AUTHOR, date: new Date(), expectedDigest, replyFor: () => null,
+	})).rejects.toThrow(/file has changed/);
 });

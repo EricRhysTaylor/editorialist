@@ -135,6 +135,21 @@ describe("EditorResponseModal", () => {
 		expect(modal.querySelector(".editorialist-response__saved")?.textContent).toContain("from your device's Files app");
 	});
 
+	it("syncs a Studio reply even though the Word key no longer contains the prompt", async () => {
+		const respond = vi.fn(async () => 1);
+		const connected = { ...app, plugins: { plugins: { "radial-timeline": { studioThreadsV1: { respond } } } } };
+		const host = { ...plugin({ wordSource: true }), studioWordFolder: () => "Book" };
+		const data = response();
+		const key = "word-comment::batch-1::7";
+		Object.assign(data.scenes[0]!.items[0]!, { key, text: "Studio · Question · Why? — Reply: Check." });
+		const modal = new EditorResponseModal(connected as never, host as unknown as EditorialistPlugin, "batch-1", data);
+		modal.open();
+		typeInto(modal.modalEl.querySelector("textarea")!, "Agreed");
+		modal.close();
+		await flush();
+		expect(respond).toHaveBeenCalledWith("Book", [expect.objectContaining({ key, text: "Agreed" })]);
+	});
+
 	it("refreshes the panel when it closes", () => {
 		const host = plugin();
 		const modal = new EditorResponseModal(app as never, host as unknown as EditorialistPlugin, "batch-1", response());

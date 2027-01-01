@@ -37,13 +37,21 @@ const EXTENDED_TYPE = "application/vnd.openxmlformats-officedocument.wordprocess
 const COMMENTS_RELATIONSHIP = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
 const EXTENDED_RELATIONSHIP = "http://schemas.microsoft.com/office/2011/relationships/commentsExtended";
 
+export async function wordDigest(bytes: Uint8Array): Promise<string> {
+	const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
+	return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 // `replyFor` gives the author's text for one imported entry, or null to leave
 // it alone. The editor named by `editor` is the one whose changes were
 // imported; the same reading of the file finds the same entries.
 export async function writeWordReplies(
 	bytes: Uint8Array,
-	options: { editor: string; author: WordReplyAuthor; date: Date; replyFor: (placement: WordPlacement) => string | null },
+	options: { expectedDigest?: string; editor: string; author: WordReplyAuthor; date: Date; replyFor: (placement: WordPlacement) => string | null },
 ): Promise<WordRepliesResult> {
+	if (options.expectedDigest !== undefined && await wordDigest(bytes) !== options.expectedDigest) {
+		throw new Error("The Word file has changed. Restore the original copy before saving replies, or save a letter instead.");
+	}
 	let parts: Map<string, Uint8Array>;
 	try {
 		parts = await readZipEntries(bytes);
@@ -125,6 +133,7 @@ export async function writeWordReplies(
 
 	// A reply sits where its parent sits: Word threads it by the parent's
 	// paragraph id and shows it on the same passage.
+	const destinations = new Map<string, string>();
 	const reply = (parentId: string, text: string): boolean => {
 		if (!commentElements.has(parentId)) return false;
 		// A nested reply may have no reference of its own. Walk only verified
@@ -144,6 +153,7 @@ export async function writeWordReplies(
 		const referenceRunElement = reference && parents.get(reference);
 		if (!referenceRunElement) return false;
 		const id = addComment(text, parentId);
+		destinations.set(id, parentId);
 		const start = findAll(body, "commentRangeStart").find((element) => attribute(element, "id") === anchor);
 		const end = findAll(body, "commentRangeEnd").find((element) => attribute(element, "id") === anchor);
 		if (start) insertAfter(parents, start, marker("commentRangeStart", id));
@@ -189,6 +199,12 @@ export async function writeWordReplies(
 		if (createdExtended) register(types, rels, "/word/commentsExtended.xml", EXTENDED_TYPE, "commentsExtended.xml", EXTENDED_RELATIONSHIP);
 		out.set(CONTENT_TYPES_PART, encoder.encode(serializeXml(types)));
 		out.set(DOCUMENT_RELS_PART, encoder.encode(serializeXml(rels)));
+	}
+	if (destinations.size) {
+		const saved = readWordComments(commentsRoot, extendedRoot);
+		for (const [id, parent] of destinations) {
+			if (saved.get(id)?.parentId !== parent) throw new Error("A reply could not be linked to its original Word comment. Save a letter instead.");
+		}
 	}
 	return { bytes: writeZipEntries([...out].map(([entryName, data]) => ({ name: entryName, data }))), placed };
 }

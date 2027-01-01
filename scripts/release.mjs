@@ -5,6 +5,8 @@
 //
 //   Phase 1 — start a release:
 //     npm run release -- <patch|minor|major|x.y.z> [--notes <file>] [--title "<title>"]
+//       0. Stops unless Obsidian's scan of this main is on record as read
+//          (scripts/check-obsidian-scan.mjs; CLAUDE.md, "The scan").
 //       1. Runs the full check funnel (typecheck, lint, css, compliance, audits, tests, build).
 //       2. Bumps manifest.json + versions.json + package.json.
 //       3. Rebuilds the production bundle, commits, tags (bare version, no "v"),
@@ -538,7 +540,9 @@ async function startRelease(bumpArg, { notesFile = null, title = null, approvedV
 		process.exit(1);
 	}
 
-	// 1. Run the full check funnel.
+	// 1. Obsidian's scan of this exact main, read with nothing left to fix,
+	// then the full check funnel.
+	run("node scripts/check-obsidian-scan.mjs", "Checking that Obsidian's scan of main was read");
 	run("npm run release:check", "Running release:check (typecheck, lint, css, compliance, audit, tests, build)");
 
 	// 2. Bump versions in all three files.

@@ -1,4 +1,4 @@
-Editorialist's settings are organized into three tabs: **Core**, **Contributors**, and **Configuration**. Core is the dashboard; Configuration holds your manuscript, your name and Editorialist's folders, tracking, cut files, notes an AI writes into scenes, effort estimates, and maintenance.
+Editorialist's settings are organized into three tabs: **Core**, **Contributors**, and **Configuration**. Core is the dashboard; Configuration holds your manuscript, your name and Editorialist's folders, tracking, cut files, effort estimates, and maintenance.
 
 On Obsidian 1.13 or later, the search box in Obsidian's settings finds Editorialist's main settings, such as the manuscript target, the name on your comments, the cut folder, contributors, and backups. Choosing one opens Editorialist's settings at that section.
 
@@ -26,7 +26,7 @@ A table of tracked scenes or notes that have imported revision notes:
 |---|---|
 | Completion | Per-scene polish state, from `Editorialist.revision` / `Editorialist.revision_updated` frontmatter |
 | Scene | Scene name; with Radial Timeline installed, Status glyphs (**T**odo / **W**orking / **C**omplete) and Stage glyphs (**Z**ero / **A**uthor / **H**ouse / **P**ress) render from shared frontmatter |
-| Imports | Passes imported into the scene |
+| Imports | Passes with feedback for the scene |
 | Passes finished | Review passes finished in this scene |
 | Open / Done | Suggestion counts |
 
@@ -65,8 +65,8 @@ A card grid, one per contributor:
 
 ### Backup
 
-- **Save a backup** — saves everything Editorialist remembers to a file in **Editorialist/Backups**: your contributors, your accept and reject decisions, your replies to editors, your plans and goals, and your settings. The backup does not copy your note files, but it can contain full passages from suggestions and excerpts of your manuscript. Treat backups as private when sharing or syncing the vault.
-- **Restore a backup** — choose one of the backups in **Editorialist/Backups** to go back to. Everything Editorialist remembers returns to how it was then, and anything since is replaced. Your notes do not change. If you may want the current state back, save a backup first.
+- **Save a backup** — saves plugin data to a file in **Editorialist/Backups**: your contributors, your accept and reject decisions, your replies to editors, your plans and goals, and your settings. The backup does not copy your note files, but it can contain full passages from suggestions and excerpts of your manuscript. Treat backups as private when sharing or syncing the vault. Back up the whole vault separately for **Editorialist/Reviews** and **Editorialist/Review migration backups**. Neither folder is included in this command.
+- **Restore a backup** — choose one of the backups in **Editorialist/Backups** to go back to. This replaces the plugin data. Your notes, separate reviews and migration copies stay as they are. If you may want the current state back, save a backup first.
 - **Delete all contributors** — clears the contributor directory and saved contributor stats. Revision decisions and scene history stay in place.
 
 ---
@@ -97,11 +97,13 @@ Revision plans and deliveries still require a folder target (or a Radial Timelin
 ### You and your files
 
 - **Name on your comments** — the name on the comments Editorialist writes into an editor's Word file when you reply (see [Responding to your editor](Importing-Reviews#responding-to-your-editor)). The response window asks for it the first time if it is empty.
-- The folders Editorialist saves into, all inside your vault and never inside your scenes:
+- Editorialist uses these folders in your vault. Keep them private when syncing or sharing.
   - **Editorialist** — Editorialisms, the structural notes from an editor's letter.
   - **Editorialist/Word files** — a copy of each Word file an editor sent you.
   - **Editorialist/Responses** — your responses to editors, as letters or in their Word file.
-  - **Editorialist/Backups** — backups you save from the Contributors tab.
+  - **Editorialist/Backups** — plugin data you save from the Contributors tab.
+  - **Editorialist/Reviews** — separate reviews with private comments and manuscript passages.
+  - **Editorialist/Review migration backups** — private JSON copies of complete scenes made when moving older reviews. Both folders may sync.
 
 ### Tracking
 
@@ -132,9 +134,7 @@ Obsidian generally — the built-in Properties editor and other plugins that wri
 frontmatter behave the same way — but it is worth knowing if you keep comments or a
 hand-ordered layout in your scene YAML.
 
-Note *body* text is never reformatted. Importing a review block appends it and
-leaves the rest of the file, including trailing blank lines, exactly as it was;
-cleaning one removes the block and repairs only the join.
+Earlier imports could append review blocks to scene notes. New Word and pasted reviews stay in separate files. Moving older reviews removes only verified blocks after making full copies. Accepting an edit still changes the selected passage.
 
 ### Cut location
 
@@ -152,12 +152,6 @@ The archive is a per-scene cut file — one per scene, named after the scene and
 - **Save** / **Use default** buttons apply your folder or go back to the default.
 - If a scene sits outside the active book folder, cut files fall back to that scene's own folder.
 
-### Notes an AI writes into a scene
-
-Off by default. If an AI can edit your vault, it may write its revision notes straight into a scene instead of giving you text to paste. With **Look for notes an AI wrote into a scene** on, opening the launcher on such a scene offers to bring those notes in for review. It never changes your writing on its own.
-
-When you import a typed review block, Editorialist updates that block in the scene to identify the pass. If saving the import fails, it tries to put the original block back. If the imported block changed or cannot be found, the original may not be restored. Check the scene before retrying after an error.
-
 ### Revision effort estimate
 
 How Editorialist estimates the time an Editorialism's work will take, for planning: **Words per new scene**, **Drafting rate (words / hour)** for new prose, **Minutes per Editorialism item**, and **Daily writing hours**. Each must be a positive number; anything else is put back to its previous value.
@@ -170,7 +164,7 @@ For a finished pass with an editor to reply to, you may see an extra warning aft
 
 <p align="center"><img src="images/release-3-9-clear-feedback-warning.webp" alt="Extra warning that clearing feedback removes the basis for your reply to the editor" width="460"></p>
 
-Cleanup actions ask for confirmation before removing review blocks.
+Cleanup actions ask for confirmation before removing review blocks. Clean all and Clean completed in Settings clear only the active book. The question names that book.
 
 - **Clean all scenes/notes** — remove imported review blocks from tracked scenes or notes. Accepted manuscript edits and saved history stay in place.
 - **Clean completed scenes/notes** — remove imported review blocks only from completed scenes or notes.
@@ -189,7 +183,7 @@ That count reaches every cleanup route, including **Clean all scenes**, so a cle
 
 **About saved decisions.** As in 3.8.1, plugin data can include a suggestion’s full original and proposed wording and the reviewer’s explanation. To recognize an accepted edit after a restart, Editorialist can also save up to 480 characters of changed and surrounding text per recovery record. This limit applies only to that extra excerpt. Saved Editorialist backups in your vault also contain decision data. Treat both as manuscript material when sharing or syncing.
 
-- Importing feedback appends review blocks to scene notes; accepting suggestions is what changes manuscript prose.
+- Importing feedback creates a separate review file. Accepting suggestions changes your prose.
 - Cleaning review blocks removes imported blocks from notes but keeps accepted edits and saved history.
 - Resetting saved history clears Editorialist's saved decisions and pass tracking, not review blocks still written into notes.
 

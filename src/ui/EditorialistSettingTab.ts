@@ -1,6 +1,6 @@
 import { setAccessibleLabel, setHoverLabel } from "./primitives/AccessibleLabel";
 import { enterTabListOnTab, renderTabList, tabElementId } from "./primitives/TabList";
-import { ButtonComponent, Component, Notice, PluginSettingTab, SettingPage, requireApiVersion, setIcon, TFile, ToggleComponent, type App, type SettingDefinitionItem } from "obsidian";
+import { ButtonComponent, Component, Notice, PluginSettingTab, SettingPage, requireApiVersion, setIcon, TFile, type App, type SettingDefinitionItem } from "obsidian";
 import { contributorRoles, formatReviewerTypeLabel } from "../core/ContributorIdentity";
 import { sweepStatusLabel } from "../core/status/ReviewStatusModel";
 import {
@@ -16,6 +16,8 @@ import type { ReviewSweepRegistryEntry } from "../models/ReviewImport";
 import type { EditorialistEffortSettings, SceneReviewRecord } from "../models/ContributorProfile";
 import type EditorialistPlugin from "../main";
 import { openEditorialistChoiceModal } from "./EditorialistChoiceModal";
+import { EXTERNAL_REVIEWS_FOLDER } from "../core/review/ExternalReviewPackage";
+import { REVIEW_MIGRATION_BACKUPS_FOLDER } from "../services/ReviewMigration";
 import { BACKUPS_FOLDER, EDITORIALISM_FOLDER_NAME, RESPONSES_FOLDER, WORD_FILES_FOLDER } from "../services/EditorialismService";
 import { describeUnremovedBlocksSuffix } from "../orchestrators/ReviewBatchProcessor";
 import { EDITORIALIST_ICON_ID } from "./EditorialistLogoIcon";
@@ -39,7 +41,6 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			{ name: "Manuscript target and book folder", tab: "configuration", section: "Manuscript target" },
 			{ name: "Name on your comments and files", tab: "configuration", section: "You and your files" },
 			{ name: "Cut folder and copy to cut file", tab: "configuration", section: "Cut location" },
-			{ name: "Notes an AI writes into a scene", tab: "configuration", section: "Notes an AI writes into a scene" },
 			...[
 				"Revision effort estimate", "Words per new scene", "Drafting rate words per hour",
 				"Minutes per Editorialism item", "Daily writing hours",
@@ -223,7 +224,6 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		this.renderTrackingSection(configurationContent, activeBook);
 		this.renderAuthorSection(configurationContent);
 		this.renderCutLocationSection(configurationContent, activeBook);
-		this.renderFileWriteDetectionSection(configurationContent);
 		this.renderEffortSection(configurationContent);
 		this.renderMaintenanceSection(configurationContent, activeBook.label);
 	}
@@ -310,7 +310,9 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			[EDITORIALISM_FOLDER_NAME, "Editorialisms with detailed feedback from readers, editors or AI"],
 			[WORD_FILES_FOLDER, "A copy of each Word file an editor sent you"],
 			[RESPONSES_FOLDER, "Your responses to editors, as letters or in their Word file"],
-			[BACKUPS_FOLDER, "Backups you save from the Contributors tab"],
+			[BACKUPS_FOLDER, "Plugin data you save from the Contributors tab"],
+			[EXTERNAL_REVIEWS_FOLDER, "Private comments and passages from reviews. This folder may sync."],
+			[REVIEW_MIGRATION_BACKUPS_FOLDER, "Full scene copies from moving older reviews. These private JSON files may sync."],
 		]) {
 			const item = list.createEl("li");
 			item.createEl("code", { text: folder });
@@ -371,43 +373,6 @@ export class EditorialistSettingTab extends PluginSettingTab {
 				: activeBook.sourceFolder
 					? `Cut files are saved in ${defaultFolder}, or beside the scene when it is outside the book.`
 					: "Cut files are saved in a Cut folder beside each scene.",
-		});
-	}
-
-	private renderFileWriteDetectionSection(parent: HTMLElement): void {
-		const body = this.createSection(
-			parent,
-			"Notes an AI writes into a scene",
-			"If an AI can edit your vault, it may write its revision notes straight into a scene instead of giving you text to paste. Turn this on and the launcher offers to bring those notes in for review. It never changes your writing on its own. Most writers leave this off.",
-			"file-input",
-		);
-		body.parentElement?.addClass("editorialist-settings__section--utility");
-
-		const fieldRow = body.createDiv({ cls: "editorialist-settings__cut-row" });
-		fieldRow.createDiv({
-			cls: "editorialist-settings__cut-label",
-			text: "Look for notes an AI wrote into a scene",
-		});
-
-		const control = fieldRow.createDiv({ cls: "editorialist-settings__cut-actions" });
-		new ToggleComponent(control)
-			.setValue(this.plugin.getDetectFileWrittenReviewBlocks())
-			.onChange(async (value) => {
-				await this.plugin.setDetectFileWrittenReviewBlocks(value);
-				new Notice(
-					value
-						? "On: the launcher offers to bring in notes an AI wrote into a scene."
-						: "Off: revision notes come in only through the launcher.",
-				);
-				void this.displayAsync(false);
-			});
-
-		const note = body.createDiv({ cls: "editorialist-settings__cut-note" });
-		note.createDiv({
-			cls: "editorialist-settings__maintenance-note",
-			text: this.plugin.getDetectFileWrittenReviewBlocks()
-				? "On: when a scene holds notes an AI wrote there, opening the launcher offers to bring them in for review."
-				: "Off (default): revision notes come in only through the launcher, from a Word file or a pasted reply.",
 		});
 	}
 
@@ -1265,7 +1230,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		const body = this.createSection(
 			parent,
 			"Backup",
-			"Save everything Editorialist remembers, and bring it back later. Your notes are never in a backup and never change.",
+			"Save or restore plugin data. Back up your vault separately for your scenes, Editorialist/Reviews and Editorialist/Review migration backups.",
 			"database-backup",
 		);
 		body.parentElement?.addClass("editorialist-settings__section--utility");
@@ -1300,7 +1265,7 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			if (!file) return;
 			if (!(await this.confirmDestructiveAction({
 				title: `Restore ${file.basename}?`,
-				description: "Everything Editorialist remembers goes back to how it was in this backup. Anything since, such as decisions, replies and plan changes, is replaced. Your notes do not change. Save a backup first if you may want today's state back.",
+				description: "This replaces your saved plugin data, including decisions, replies and plans. Your scene notes, review files and migration copies stay as they are. Save a backup first if you may want today's state back.",
 				confirmLabel: "Restore",
 			}))) return;
 			if (await this.plugin.backups.restore(file)) void this.displayAsync(false);
@@ -1357,10 +1322,12 @@ export class EditorialistSettingTab extends PluginSettingTab {
 		});
 
 		const cleanupActions = cleanupRow.createDiv({ cls: "editorialist-settings__maintenance-actions" });
+		// Read when the question is asked: Radial Timeline can switch books while Settings is open.
+		const inBook = () => { const { label } = this.plugin.getActiveBookScopeInfo(); return label ? ` in ${label}` : ""; };
 		this.createActionButton(cleanupActions, "brush-cleaning", `Clean all ${vocabulary.pluralLabelLower}`, async () => {
-			const outcome = await this.plugin.cleanupAllSceneReviewNotes(this.activeBookOnly, () => this.confirmDestructiveAction({
+			const outcome = await this.plugin.cleanupAllSceneReviewNotes(() => this.confirmDestructiveAction({
 				title: `Clean all ${vocabulary.pluralLabelLower}`,
-				description: `This removes imported Editorialist review blocks from tracked ${vocabulary.pluralLabelLower}. Accepted manuscript edits and saved review history stay in place.`,
+				description: `This removes imported Editorialist review blocks from tracked ${vocabulary.pluralLabelLower}${inBook()}. Accepted manuscript edits and saved review history stay in place.`,
 				confirmLabel: `Clean all ${vocabulary.pluralLabelLower}`,
 			}));
 			if (!outcome) return;
@@ -1372,9 +1339,9 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			);
 		});
 		this.createActionButton(cleanupActions, "archive-x", `Clean completed ${vocabulary.pluralLabelLower}`, async () => {
-			const outcome = await this.plugin.cleanupCompletedSceneReviewNotes(this.activeBookOnly, () => this.confirmDestructiveAction({
+			const outcome = await this.plugin.cleanupCompletedSceneReviewNotes(() => this.confirmDestructiveAction({
 				title: `Clean completed ${vocabulary.pluralLabelLower}`,
-				description: `This removes imported Editorialist review blocks only from completed ${vocabulary.pluralLabelLower}. Accepted manuscript edits and saved review history stay in place.`,
+				description: `This removes imported Editorialist review blocks only from completed ${vocabulary.pluralLabelLower}${inBook()}. Accepted manuscript edits and saved review history stay in place.`,
 				confirmLabel: `Clean completed ${vocabulary.pluralLabelLower}`,
 			}));
 			if (!outcome) return;
@@ -1451,7 +1418,11 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			return;
 		}
 
-		const result = await this.plugin.resetBatchHistory(batchId);
+		const result = await this.plugin.resetBatchHistory(batchId).catch((error: unknown) => {
+			new Notice(error instanceof Error ? error.message : "Could not reset review history. Try again.");
+			return null;
+		});
+		if (!result) return;
 		void this.displayAsync(false);
 		new Notice(
 			result.removedDecisions > 0 || result.removedSignals > 0 || result.removedSweep
@@ -1461,9 +1432,11 @@ export class EditorialistSettingTab extends PluginSettingTab {
 	}
 
 	private async handleResetAllHistory(): Promise<void> {
+		const missing = await this.plugin.getMissingReviewIds();
+		const warning = missing.length === 0 ? "" : `${missing.length === 1 ? "One review’s file is" : `The files of ${missing.length} reviews are`} missing on this device. If sync is still running, cancel and wait. Resetting deletes the saved history of ${missing.length === 1 ? "that review" : "those reviews"} too. `;
 		const confirm = await openEditorialistChoiceModal(this.app, {
 			title: "Reset all revision history",
-			description: "This clears Editorialist’s saved pass history and decision stats. Review blocks still present in notes will be discovered again.",
+			description: warning + "This clears Editorialist’s saved pass history and decision stats. Review blocks still present in notes will be discovered again.",
 			choices: [
 				{ label: "Reset all history", value: "reset" },
 				{ label: "Cancel", value: "cancel" },
@@ -1473,7 +1446,11 @@ export class EditorialistSettingTab extends PluginSettingTab {
 			return;
 		}
 
-		const result = await this.plugin.resetAllRevisionHistory();
+		const result = await this.plugin.resetAllRevisionHistory(missing).catch((error: unknown) => {
+			new Notice(error instanceof Error ? error.message : "Could not reset review history. Try again.");
+			return null;
+		});
+		if (!result) return;
 		void this.displayAsync(false);
 		new Notice(
 			result.removedDecisions > 0 || result.removedSignals > 0 || result.removedSweeps > 0

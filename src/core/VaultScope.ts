@@ -121,13 +121,18 @@ export function isCutArchivePath(filePath: string, cutFolderOverride: string): b
 //     all; demanding it there would disable the feature for those vaults.
 //   - Folder membership is checked whenever the scope declares a root, so a
 //     note from another book cannot impersonate one in this book.
+/** Whether a note is a cut file, by its place or its class. */
+export function isCutNote(app: App, file: TFile, cutFolderOverride: string): boolean {
+	return isCutArchivePath(file.path, cutFolderOverride) || isCutClassFile(app, file);
+}
+
 export function isSceneNoteForScope(
 	app: App,
 	file: TFile,
 	scope: Pick<ActiveBookScopeInfo, "sourceFolder" | "structured" | "target" | "unavailableReason">,
 	cutFolderOverride: string,
 ): boolean {
-	if (isCutArchivePath(file.path, cutFolderOverride) || isCutClassFile(app, file)) {
+	if (isCutNote(app, file, cutFolderOverride)) {
 		return false;
 	}
 	if (!isPathInManuscriptScope(file.path, scope)) {
@@ -137,6 +142,22 @@ export function isSceneNoteForScope(
 		return isSceneClassFile(app, file);
 	}
 	return true;
+}
+
+/**
+ * Whether a note is part of the manuscript in a folder, or in any folder when
+ * that is empty. Only the open manuscript's rules are known, so they count
+ * where the two overlap, and its excluded folders do too. A cut file or a copy
+ * in an excluded folder keeps its scene's id but is never the scene.
+ */
+export function isManuscriptNote(app: App, file: TFile, bookFolder: string, open: ActiveBookScopeInfo | undefined, cutFolderOverride: string): boolean {
+	if (!isSceneNoteForScope(app, file, { sourceFolder: bookFolder, structured: false }, cutFolderOverride)) return false;
+	if (!open) return true;
+	const { sourceFolder, target } = open;
+	// Leaving out the whole book says nothing about the notes in it.
+	if (target?.excludedFolders.some((folder) => !isPathInFolderScope(bookFolder, folder) && isPathInFolderScope(file.path, folder))) return false;
+	const isOpenPart = sourceFolder && (!bookFolder || isPathInFolderScope(sourceFolder, bookFolder)) && isPathInFolderScope(file.path, sourceFolder);
+	return !isOpenPart || isSceneNoteForScope(app, file, open, cutFolderOverride);
 }
 
 const SCENE_ID_KEYS = [
@@ -153,9 +174,29 @@ const SCENE_ID_KEYS = [
 	"Scene_ID",
 ];
 
+// Obsidian briefly drops the cache after a note write. As with Class, keep
+// the last known values for this file object only until a fresh cache arrives.
+// A fresh cache with no ID explicitly clears the old identity.
+const lastSceneIds = new WeakMap<TFile, string[]>();
+function sceneIdsFor(app: App, file: TFile): string[] {
+	const cache = app.metadataCache.getFileCache(file);
+	if (!cache) return lastSceneIds.get(file) ?? [];
+	const ids = getFrontmatterStringValues(cache.frontmatter, SCENE_ID_KEYS);
+	lastSceneIds.set(file, ids);
+	return ids;
+}
+
 export function getSceneIdForFile(app: App, file: TFile): string | undefined {
-	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-	return getFrontmatterStringValues(frontmatter, SCENE_ID_KEYS)[0]?.trim() || undefined;
+	return sceneIdsFor(app, file)[0]?.trim() || undefined;
+}
+
+/** Every id a note has, its own first. */
+export function getSceneIdsForFile(app: App, file: TFile): string[] {
+	return [...sceneIdsFor(app, file)];
+}
+
+export function hasSceneId(app: App, file: TFile, id: string): boolean {
+	return sceneIdsFor(app, file).some(value => value.trim().toLowerCase() === id.trim().toLowerCase());
 }
 
 export function matchesSceneId(app: App, file: TFile, sceneId: string): boolean {

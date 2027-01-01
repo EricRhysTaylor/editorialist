@@ -16,7 +16,7 @@
 
 ## What it does
 
-Editorialist turns outside feedback into a controlled revision workflow inside Obsidian. An editor's Word file with tracked changes and comments comes in directly, with no AI. Other feedback arrives as passes in Editorialist's format, packaged by an AI: either the AI's own review, or a human editor's or beta reader's notes that an AI has converted. Editorialist imports each pass into the scene notes you are already editing, matches suggestions conservatively against note content, and lets you accept, reject, rewrite, defer, or archive each change. Long-form editorial agendas become Editorialisms, checklists pinned to the passages they concern, and **Editor engagement** schedules all of it, along with your own pending edits, against your deadline while tracking progress across the whole book.
+Editorialist turns outside feedback into a controlled revision workflow inside Obsidian. An editor's Word file with tracked changes and comments comes in directly, with no AI. Other feedback arrives as passes in Editorialist's format, packaged by an AI: either the AI's own review, or a human editor's or beta reader's notes that an AI has converted. Editorialist saves each pass in its own review file, matches suggestions conservatively against your scenes, and lets you accept, reject, rewrite, defer, or archive each change. Long-form editorial agendas become Editorialisms, checklists pinned to the passages they concern, and **Editor engagement** schedules all of it, along with your own pending edits, against your deadline while tracking progress across the whole book.
 
 Version **3.8.0** works with Radial Timeline’s Writing Studio. Notes you mark in a review pass arrive as an Editorialism, each on its scene, and an editor’s Word replies come in beside the notes they answer.
 
@@ -43,7 +43,7 @@ An editor's round from start to finish: the notes come in, the AI you choose for
 - In the review launcher, choose your editor's Word file with tracked changes, or copy the instructions for AI, send them with the prose or notes you want reviewed, then paste the formatted response back into Editorialist.
 - A **pass** is one person's or one AI's go-through of your manuscript: the set of changes to review (line edits, cuts, moves, condenses, expands, and memos), from the Word file's tracked changes and comments or from the AI's formatted response.
 - A **round** is one stretch of revision, from when you start until you archive it and start fresh. A round can hold several passes.
-- Importing a pass appends **review blocks** to the bottom of the targeted scene notes. Nothing is applied to the prose until you act on a suggestion.
+- Each imported pass has a separate review file in your vault. To move older imports, see [Moving reviews](https://github.com/EricRhysTaylor/editorialist/wiki/Importing-Reviews#move-earlier-imports-once-per-book). Nothing is applied to the prose until you act on a suggestion.
 - The Line edits view walks those suggestions scene by scene and records contributor stats, revision history, and per-scene progress as you finish. A scene's small copy edits show as one ticked list to accept together, with **Undo all**.
 - For a pass from a person, **Reply** answers their comments and **Say why you kept it** explains a change you kept. **Write your response** saves those answers into a copy of the editor's Word file, as replies to their comments, or as a separate letter.
 - When a suggestion bears on other scenes, the selected suggestion card shows them under **Across scenes**; **Open beside** opens that scene in a side pane without losing your place.
@@ -73,15 +73,17 @@ From there, Editorialist runs the workflow: it matches each suggestion to its pa
 ## Commands
 
 - `Open today` — opens Today: the scheduled session to work on now, the rest of today, what is coming up, and your goals under way, across all your books. Each session names its book, and **Start** switches to it. The Ed ribbon icon opens it too, and the panel shows it the first time Obsidian starts each day.
+- `Move reviews out of scenes` — preview the move for the selected book, back up the affected scenes and move verified imports into separate review files.
+- `Archive or restore a separate review` — hide or show an imported pass without changing your scenes.
 - `Open review launcher` — opens the launcher modal to import feedback or start pending-edits review.
 - `Open line edits` — opens the line edits panel (the passes under review in each scene) for the active note.
 - `Open editorialisms` — opens the Editorialisms panel for structural guidance documents.
 - `Open editor engagement` — orders mixed revision work and plans author estimates against daily capacity and a deadline.
 - `Open author planner` — vault-wide writing goals on one page, with your days drawn as squares. **Fill my days** plans your goals and what is due to your editor together, against one set of weekly hours.
-- `Open editorial project in workspace` — opens the planner in a full workspace tab. Use **Create engagement** to record agreed dates, the documents you send, tasks, shared milestones, and editorial activity history.
+- `Open editorial project in sidebar` — opens the active book's engagement in the sidebar. Use **Create engagement** to record agreed dates, the documents you send, tasks, shared milestones, and editorial activity history.
 - `Open pending edits` — opens the Pending edits panel for author notes and Inquiry follow-ups.
 - `Review pending edits in active book` — starts the pending-edits review flow across the active book.
-- `Clear feedback from scenes` — removes the review blocks of the current pass, or of all remaining passes in the book, from their scenes, keeping your manuscript edits and decisions. Unfinished feedback is marked ended early; the round itself carries on, and no archive is created.
+- `Clear feedback from scenes` — for earlier imports still in your scenes. It removes the feedback of the current pass, or of all remaining passes in the book, and keeps your manuscript edits and decisions. If a finished pass came from a person, Editorialist asks once more before clearing it. Unfinished feedback is marked ended early; the round itself carries on, and no archive is created.
 - `Rescan review blocks for cleanup` — re-scans scene notes for review blocks ready to be cleaned.
 - `Copy selection to cut file` — copies the selected text into the scene's cut file without changing the manuscript. Also available from the editor right-click menu when text is selected.
 - `Write your response to the editor` — opens the response window for a pass from a person: reply to their comments, say why you kept changes, then save it into a copy of their Word file or as a letter.
@@ -94,16 +96,16 @@ Editorialist ships no default hotkeys. Assign your own from Obsidian's hotkey se
 
 ## License
 
-Editorialist Source-Available Non-Commercial License. Free for personal,
-educational, and professional creative work — including manuscripts and other
-commercial creative output produced with the plugin. Commercial use of the
-software itself, redistribution, and forks for public distribution require
-written permission. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for full terms.
+You can use Editorialist for free in your personal, educational, or professional creative work. You own what you write and can publish, license, and sell it.
+
+You may fork this repository on GitHub and [submit a pull request](CONTRIBUTING.md). You need written permission from Eric Rhys Taylor to redistribute the plugin, publish a separate edition, sell or host the software, or use it to build a competing product.
+
+See the [Editorialist Source-Available License](LICENSE) and [NOTICE](NOTICE) for full terms.
 
 <p align="center">
   <a href="https://github.com/EricRhysTaylor/Editorialist/stargazers" target="_blank" rel="noopener"><img src="https://img.shields.io/github/stars/EricRhysTaylor/Editorialist?colorA=363a4f&colorB=e0ac00&style=for-the-badge" alt="GitHub star count"></a>
   <a href="https://obsidian.md/plugins?id=editorialist" target="_blank" rel="noopener"><img src="https://img.shields.io/badge/dynamic/json?url=https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/community-plugin-stats.json&query=$.editorialist.downloads&label=Downloads&style=for-the-badge&colorA=363a4f&colorB=d53984" alt="Plugin Downloads"/></a>
-  <a href="https://github.com/EricRhysTaylor/Editorialist/blob/main/LICENSE" target="_blank" rel="noopener"><img src="https://img.shields.io/static/v1.svg?style=for-the-badge&label=LICENSE&message=NON-COMMERCIAL%20SOFTWARE%20LICENSE&colorA=363a4f&colorB=b7bdf8" alt="LICENSE — NON-COMMERCIAL SOFTWARE LICENSE"/></a>
+  <a href="https://github.com/EricRhysTaylor/Editorialist/blob/main/LICENSE" target="_blank" rel="noopener"><img src="https://img.shields.io/static/v1.svg?style=for-the-badge&label=LICENSE&message=SOURCE-AVAILABLE&colorA=363a4f&colorB=b7bdf8" alt="Source-Available License"/></a>
   <br/>
   <a href="https://github.com/EricRhysTaylor/Editorialist/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement" target="_blank" rel="noopener"><img src="https://img.shields.io/github/issues/EricRhysTaylor/Editorialist/enhancement?colorA=363a4f&colorB=00bfa5&style=for-the-badge&label=enhancements" alt="Open enhancements on GitHub"></a>
   <a href="https://github.com/EricRhysTaylor/Editorialist/issues?q=is%3Aclosed+label%3Aenhancement" target="_blank" rel="noopener"><img src="https://img.shields.io/github/issues-closed/EricRhysTaylor/Editorialist/enhancement?colorA=363a4f&colorB=4a90e2&style=for-the-badge&label=closed%20enhancements" alt="Closed enhancements on GitHub"></a>

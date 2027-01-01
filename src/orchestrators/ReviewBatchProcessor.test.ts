@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from "vitest";
 import { ReviewBatchProcessor, describeImportedEntries, type ReviewBatchProcessorHost } from "./ReviewBatchProcessor";
 import type { ReviewImportBatch, ReviewImportNoteGroup } from "../models/ReviewImport";
 import { buildReviewTemplate } from "../core/ReviewTemplate";
-import { classifyNoteReviewBlocks, createReviewBlock, removeImportedReviewBlocks } from "../core/ReviewBlockFormat";
+import { createReviewBlock, removeImportedReviewBlocks } from "../core/ReviewBlockFormat";
 
 function makeHost(overrides: Partial<ReviewBatchProcessorHost> = {}) {
 	const calls: string[] = [];
@@ -31,7 +31,6 @@ function makeHost(overrides: Partial<ReviewBatchProcessorHost> = {}) {
 		refreshReviewPanel: () => calls.push("refreshPanel"),
 		findDuplicateSweep: () => null,
 		recordImportedBatch: async () => { calls.push("recordImportedBatch"); },
-		saveRawAcceptances: () => ({ saved: Promise.resolve(), undo: () => undefined }),
 		getSweepRegistryEntry: () => null,
 		updateSweepRegistry: async () => { calls.push("updateSweepRegistry"); },
 		syncSceneInventory: async () => { calls.push("syncSceneInventory"); },
@@ -154,214 +153,57 @@ describe("ReviewBatchProcessor.importReviewBatch", () => {
 	});
 });
 
-describe("ReviewBatchProcessor.formalizeAuthoredReviewBlockInActiveNote", () => {
-	const rawNote = [
-		"Scene prose.",
-		"",
-		"```editorialist-review",
-		"Template: Editorialist advanced",
-		"Reviewer: GPT-5.4",
-		"",
-		"=== EDIT ===",
-		"SceneId: scn_x",
-		"Original: a",
-		"Revised: b",
-		"```",
-		"",
-	].join("\n");
+describe("ReviewBatchProcessor.importReviewBatchToActiveNote with separate review files", () => {
+	const raw = "```editorialist-review\nReviewer: Editor\n=== EDIT ===\nOriginal: Before\nRevised: After\n```";
+	const here = { filePath: "Book/Open.md", isReady: true, suggestions: [{}], memos: [] };
+	const elsewhere = { ...here, filePath: "Book/Other.md" };
+	const earlier = {
+		batchId: "previous", contentHash: "same", importedAt: 1,
+		importedNotePaths: [here.filePath], sceneOrder: [here.filePath],
+		status: "in_progress" as const, totalSuggestions: 1, updatedAt: 1,
+	};
 
-	function formalizeBatch(groups: unknown[] = []) {
-		return {
-			batchId: "fb1",
-			createdAt: 777,
-			summary: {
-				totalSuggestions: 1,
-				totalExactMatches: 1,
-				totalDeclaredRoutes: 1,
-				totalInferredRoutes: 0,
-				totalAdvisoryOnly: 0,
-				totalUnresolvedMatches: 0,
-				totalMismatches: 0,
-			},
-			results: [{ routeStrategy: "declared", verificationStatus: "exact" }],
-			groups,
-		} as unknown as ReviewImportBatch;
-	}
-
-	function activeNoteHost(note: string, capture: { written: string | null }, overrides = {}) {
-		return makeHost({
-			getActiveNoteContext: () =>
-				({
-					filePath: "n.md",
-					text: note,
-					view: {
-						file: { basename: "n", path: "n.md" },
-						editor: editorOf(() => note, (value) => { capture.written = value; }),
-					},
-				}) as never,
+	function separateHost(groups: unknown[], overrides: Partial<ReviewBatchProcessorHost> = {}, unroutedMemos: unknown[] = []) {
+		const write = vi.fn();
+		const view = { file: { path: here.filePath }, editor: editorOf(() => "Author prose.", write) };
+		const made = makeHost({
+			getActiveNoteContext: () => ({ filePath: here.filePath, text: "Author prose.", view }) as never,
 			...overrides,
 		});
+		Object.assign(made.importEngine, { externalReviews: {} });
+		made.importEngine.inspectBatch.mockResolvedValue({ ...batch, groups, unroutedMemos });
+		made.importEngine.importBatch.mockResolvedValue(groups);
+		return { ...made, write };
 	}
 
-	it("does not stamp an identical block in a different note opened during validation", async () => {
-		const capture = { written: null as string | null };
-		const { host, calls, importEngine } = activeNoteHost(rawNote, capture);
-		const context = host.getActiveNoteContext()!;
-		host.getActiveNoteContext = () => context;
-		importEngine.inspectBatch.mockResolvedValue({ ...formalizeBatch(), targetSnapshot: { key: "note", label: "n", paths: ["n.md"] } });
-		importEngine.validateImportTarget.mockImplementation(async () => { context.view.file = { path: "other.md" } as never; });
-		await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(true);
-		expect(capture.written).toBeNull();
-		expect(calls).not.toContain("recordImportedBatch");
+	it.each([
+		["matches another scene", [elsewhere], []],
+		["matches several scenes", [here, elsewhere], []],
+		["has a memo with nowhere to go", [here], [{}]],
+	])("asks for a destination check, before any duplicate prompt, when the feedback %s", async (_case, groups, unroutedMemos) => {
+		const openChoiceModal = vi.fn(async () => null);
+		const { host, calls, importEngine, write } = separateHost(groups, { findDuplicateSweep: () => earlier, openChoiceModal }, unroutedMemos);
+		expect(await new ReviewBatchProcessor(host).importReviewBatchToActiveNote(raw, true)).toBe("check_destinations");
+		expect(openChoiceModal).not.toHaveBeenCalled();
+		expect(importEngine.importBatch).not.toHaveBeenCalled();
+		expect(calls).toEqual(["persistProfiles"]);
+		expect(write).not.toHaveBeenCalled();
 	});
 
-	it("stamps the existing block in place — no duplicate append — then records and starts review", async () => {
-		const capture = { written: null as string | null };
-		const { host, calls, importEngine } = activeNoteHost(rawNote, capture);
-		importEngine.inspectBatch.mockResolvedValue(formalizeBatch());
-		await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(true);
-
-		expect(capture.written).not.toBeNull();
-		// Stamped in place: the batch metadata now lives on the existing block.
-		expect(capture.written).toContain("BatchId: fb1");
-		expect(capture.written).toContain("ImportedBy: Editorialist");
-		// The original body survives, and the block is NOT duplicated.
-		expect(capture.written).toContain("=== EDIT ===");
-		expect(capture.written!.match(/```editorialist-review/g)).toHaveLength(1);
-		// inspectReviewBatch persists contributor profiles before the record/sweep.
+	it("imports feedback for the open scene without writing in it", async () => {
+		const { host, calls, write } = separateHost([here]);
+		expect(await new ReviewBatchProcessor(host).importReviewBatchToActiveNote(raw, true)).toBe("done");
 		expect(calls).toEqual(["persistProfiles", "recordImportedBatch", "startGuidedSweep"]);
+		expect(write).not.toHaveBeenCalled();
 	});
 
-	it("records but does not start a sweep when startReview is false", async () => {
-		const capture = { written: null as string | null };
-		const { host, calls, importEngine } = activeNoteHost(rawNote, capture);
-		importEngine.inspectBatch.mockResolvedValue(formalizeBatch());
-		await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(false);
-
-		expect(capture.written).toContain("BatchId: fb1");
-		expect(calls).toContain("recordImportedBatch");
-		expect(calls).not.toContain("startGuidedSweep");
-	});
-
-	it("refuses to write when every resolved route targets a different note", async () => {
-		const capture = { written: null as string | null };
-		const { host, calls, importEngine } = activeNoteHost(rawNote, capture);
-		importEngine.inspectBatch.mockResolvedValue(
-			formalizeBatch([{ isReady: true, filePath: "other.md" }]),
-		);
-		await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(true);
-
-		// Guard: the active note is never mutated and nothing is recorded.
-		expect(capture.written).toBeNull();
-		expect(calls).not.toContain("recordImportedBatch");
-		expect(calls).not.toContain("startGuidedSweep");
-	});
-
-	it("refuses a mixed block — one route to the active note, one elsewhere", async () => {
-		const capture = { written: null as string | null };
-		const { host, calls, importEngine } = activeNoteHost(rawNote, capture);
-		// buildActiveNoteGroup would collapse BOTH results onto n.md, mis-filing
-		// the off-note edit — so any off-note route must disqualify the block.
-		importEngine.inspectBatch.mockResolvedValue(
-			formalizeBatch([
-				{ isReady: true, filePath: "n.md" },
-				{ isReady: true, filePath: "other.md" },
-			]),
-		);
-		await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(true);
-
-		expect(capture.written).toBeNull();
-		expect(calls).not.toContain("recordImportedBatch");
-		expect(calls).not.toContain("startGuidedSweep");
-	});
-
-	it("canonicalizes a generic ``` fence to an editorialist-review block when stamping", async () => {
-		const genericNote = [
-			"Scene prose.",
-			"",
-			"```",
-			"Template: Editorialist advanced",
-			"Reviewer: GPT-5.4",
-			"",
-			"=== EDIT ===",
-			"SceneId: scn_x",
-			"Original: a",
-			"Revised: b",
-			"```",
-			"",
-		].join("\n");
-		const capture = { written: null as string | null };
-		const { host, importEngine } = activeNoteHost(genericNote, capture);
-		importEngine.inspectBatch.mockResolvedValue(formalizeBatch());
-		await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(true);
-
-		expect(capture.written).not.toBeNull();
-		// The generic fence is rewritten to the canonical token and stamped, so
-		// cleanup (which matches by the editorialist-review fence) can find it.
-		expect(capture.written!.match(/```editorialist-review/g)).toHaveLength(1);
-		expect(capture.written).toContain("BatchId: fb1");
-		expect(capture.written).toContain("ImportedBy: Editorialist");
-		expect(capture.written).toContain("=== EDIT ===");
-	});
-
-	// A fenced block is found from the line break before it. That break stays in the note.
-	describe.each([
-		["right under a sentence", "She grinned widely.\n"],
-		["after a blank line", "She grinned widely.\n\n"],
-		["right under a sentence, with Windows line ends", "She grinned widely.\r\n"],
-		["under a line of spaces", "She grinned widely.\n  \n"],
-		["at the top of the note", ""],
-	])("a block %s", (_where, above) => {
-		const fenced = (fence: string) => [fence, "Reviewer: GPT-5.4", "", "=== EDIT ===", "Original: She grinned widely.", "Revised: She smiled.", "```"].join("\n");
-		const stamped = createReviewBlock("BatchId: fb1\nImportedBy: Editorialist\nReviewer: GPT-5.4\n\n=== EDIT ===\nOriginal: She grinned widely.\nRevised: She smiled.");
-		const below = "\n\nThe end.\n";
-
-		it.each(["```editorialist-review", "```"])("keeps its own lines when it is formalized (%s)", async (fence) => {
-			const capture = { written: null as string | null };
-			const { host, importEngine } = activeNoteHost(above + fenced(fence) + below, capture);
-			importEngine.inspectBatch.mockResolvedValue(formalizeBatch());
-			await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(false);
-
-			expect(capture.written).toBe(above + stamped + below);
-			// The plugin reads it as an imported block, and clean-up takes only the block.
-			expect(classifyNoteReviewBlocks(capture.written!)).toBe("registered");
-			const cleaned = removeImportedReviewBlocks(capture.written!, "fb1");
-			expect(cleaned).toMatchObject({ removedCount: 1, skippedUnfencedCount: 0 });
-			expect(cleaned.text).not.toContain("BatchId");
-			expect(cleaned.text.startsWith(above.trimEnd())).toBe(true);
-			expect(cleaned.text).toContain("The end.");
+	it.each([["open", "done"], [null, "stopped"]])("reports a duplicate answered with %s as %s", async (choice, result) => {
+		const { host, importEngine } = separateHost([here], {
+			findDuplicateSweep: () => earlier,
+			openChoiceModal: async (options) => options.choices.find(option => option.value === choice)?.value ?? null,
 		});
-
-		it("is as it was when the import can't be saved", async () => {
-			const note = { text: above + fenced("```editorialist-review") + below };
-			const before = note.text;
-			const context = {
-				filePath: "n.md",
-				get text() { return note.text; },
-				view: { file: { basename: "n", path: "n.md" }, editor: editorOf(() => note.text, (value) => { note.text = value; }) },
-			};
-			const { host, importEngine } = makeHost({
-				getActiveNoteContext: () => context as never,
-				getNoteContextByPath: () => context as never,
-				app: { vault: { getAbstractFileByPath: () => null } } as never,
-				recordImportedBatch: async () => { throw new Error("disk full"); },
-			});
-			importEngine.inspectBatch.mockResolvedValue(formalizeBatch());
-			await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(false);
-			expect(note.text).toBe(before);
-		});
-	});
-
-	it("no-ops when the note holds no unimported block", async () => {
-		const capture = { written: null as string | null };
-		const registeredNote =
-			"```editorialist-review\nBatchId: x\nImportedBy: Editorialist\n=== EDIT ===\nOriginal: a\nRevised: b\n```";
-		const { host, calls, importEngine } = activeNoteHost(registeredNote, capture);
-		await new ReviewBatchProcessor(host).formalizeAuthoredReviewBlockInActiveNote(true);
-
-		expect(importEngine.inspectBatch).not.toHaveBeenCalled();
-		expect(capture.written).toBeNull();
-		expect(calls).not.toContain("recordImportedBatch");
+		expect(await new ReviewBatchProcessor(host).importReviewBatchToActiveNote(raw, true)).toBe(result);
+		expect(importEngine.importBatch).not.toHaveBeenCalled();
 	});
 });
 
@@ -417,6 +259,19 @@ describe("ReviewBatchProcessor.cleanupReviewBatch", () => {
 			"syncSceneInventory",
 			"resync",
 		]);
+	});
+
+	it("does not call a pass cleaned while a block with a damaged fence is left in place", async () => {
+		const note = "```editorialist-review\nImportedBy: Editorialist\nBatchId: b1\n=== EDIT ===\nOriginal: a\n\nProse.\n\n```js\nconst x = 1;\n```\n";
+		const write = vi.fn();
+		const { host, calls } = makeHost({
+			getSweepRegistryEntry: () => ({ importedNotePaths: ["A.md"] }) as never,
+			getNoteContextByPath: (path) => ({ filePath: path, view: { editor: editorOf(() => note, write) } }) as never,
+		});
+		const outcome = await new ReviewBatchProcessor(host).cleanupReviewBatch("b1");
+		expect(outcome).toEqual({ removedCount: 0, skippedUnfencedCount: 1 });
+		expect(write).not.toHaveBeenCalled();
+		expect(calls).toEqual(["syncSceneInventory", "resync"]);
 	});
 
 	it("does not clear an unrelated guided sweep", async () => {

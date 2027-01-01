@@ -36,7 +36,7 @@ function drainEmittableOps(): Set<HostOp> {
 	host.canAcceptSuggestion();
 	host.canRejectSuggestion();
 	host.canMarkSuggestionRewritten();
-	host.hasActiveReviewSession();
+	host.canDeferSuggestion();
 	host.hasReviewSessionContext();
 	host.getSelectedSuggestionId();
 	host.getGuidedSweep();
@@ -237,7 +237,7 @@ describe("ReviewStateMachine production-driven replay", () => {
 
 	it("deferSuggestion — happy path, next exists", async () => {
 		const { host, sm } = run({
-			guards: { hasActiveReviewSession: true },
+			guards: { canDeferSuggestion: true },
 			session: { notePath: "n.md", suggestions: [editOpen("s1")] },
 			suggestionsById: { s0: editOpen("s0") },
 		});

@@ -1,3 +1,4 @@
+import { wordMemoLinks } from "../../core/word/WordMemoLinks";
 // Sweep-registry computation, extracted verbatim from ReviewRegistryService.
 // Stateless: the service still OWNS the persisted `sweepRegistry` map and all
 // persist/save orchestration — it passes the live registry into each method
@@ -10,11 +11,12 @@
 // batch-scoped even when several rounds share a scene.
 
 import type { SceneReviewRecord } from "../../models/ContributorProfile";
-import type {
-	ReviewImportBatch,
-	ReviewImportNoteGroup,
-	ReviewSweepRegistryEntry,
-	ReviewSweepStatus,
+import {
+	isExternalReviewPass,
+	type ReviewImportBatch,
+	type ReviewImportNoteGroup,
+	type ReviewSweepRegistryEntry,
+	type ReviewSweepStatus,
 } from "../../models/ReviewImport";
 import type { ActiveBookScopeInfo } from "../../core/VaultScope";
 import { getSceneBatchTally, getSweepStatus, isSweepCompleteFromTally, tallyReviewStatuses, type ReviewStatusTally } from "../../core/review/SweepCompletion";
@@ -26,6 +28,15 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
 export interface SweepRegistryManagerDeps {
 	getSceneReviewIndex: () => Record<string, SceneReviewRecord>;
 	getActiveBookScope: () => ActiveBookScopeInfo;
+	isArchivedReview?: (id: string) => boolean | undefined;
+	/** Scenes of a separate review that still have a note. Undefined when its files can't be read. */
+	liveSceneCount?: (id: string) => number | undefined;
+	hasSceneLeft?: (id: string) => boolean;
+	/** Whether the pass has suggestions that were never decided, those of deleted and cut scenes included. */
+	isPartlyDecided?: (id: string) => boolean;
+	/** A deleted or cut scene. Another book's keep their record until that book is open. */
+	isSceneGone?: (path: string) => boolean;
+	getSceneIdForNotePath?: (path: string) => string | undefined;
 	now?: () => number;
 }
 
@@ -57,7 +68,7 @@ export class SweepRegistryManager {
 	}
 
 	getEntries(registry: SweepRegistry): ReviewSweepRegistryEntry[] {
-		return Object.values(registry).sort((left, right) => right.updatedAt - left.updatedAt);
+		return Object.values(registry).filter(entry => this.getEntry(registry, entry.batchId)).sort((left, right) => right.updatedAt - left.updatedAt);
 	}
 
 	getEntry(registry: SweepRegistry, batchId?: string): ReviewSweepRegistryEntry | null {
@@ -65,6 +76,9 @@ export class SweepRegistryManager {
 			return null;
 		}
 
+		// Builds without package support keep synced records intact but never
+		// offer them as work or as duplicate inline imports.
+		if (isExternalReviewPass(batchId, registry[batchId]) && this.deps.isArchivedReview?.(batchId) === undefined) return null;
 		return registry[batchId] ?? null;
 	}
 
@@ -80,7 +94,7 @@ export class SweepRegistryManager {
 	// An open sweep wins when several match, so the resumable one is offered
 	// rather than an older finished pass over the same content.
 	findDuplicate(registry: SweepRegistry, batch: ReviewImportBatch): ReviewSweepRegistryEntry | null {
-		const matches = Object.values(registry).filter((entry) => entry.contentHash === batch.contentHash);
+		const matches = this.getEntries(registry).filter((entry) => entry.contentHash === batch.contentHash);
 		if (matches.length === 0) {
 			return null;
 		}
@@ -111,6 +125,14 @@ export class SweepRegistryManager {
 		const entry = registry[batchId];
 		if (!entry) {
 			return false;
+		}
+
+		// A scene that can't show its feedback now has no record to check below.
+		// An archived review shows none by choice: only feedback written in a note counts.
+		if (this.deps.liveSceneCount && isExternalReviewPass(batchId, entry) && !this.deps.isArchivedReview?.(batchId)) {
+			const live = this.deps.liveSceneCount(batchId);
+			const shown = Object.values(this.deps.getSceneReviewIndex()).filter((record) => record.batchIds.includes(batchId)).length;
+			if (live === undefined || shown < live) return false;
 		}
 
 		const sweepPaths = entry.sceneOrder.length > 0 ? entry.sceneOrder : entry.importedNotePaths;
@@ -149,6 +171,7 @@ export class SweepRegistryManager {
 			activeBookSourceFolder: activeBookScope.sourceFolder ?? undefined,
 			batchId: batch.batchId,
 			contentHash: batch.contentHash,
+			wordMemoLinks: wordMemoLinks(importedGroups, this.deps.getSceneIdForNotePath),
 			importedAt: batch.createdAt,
 			importedNotePaths: importedGroups.map((group) => group.filePath),
 			currentNotePath: currentNotePath ?? importedGroups[0]?.filePath,
@@ -175,6 +198,7 @@ export class SweepRegistryManager {
 		let changed = false;
 		for (const [batchId, entry] of Object.entries(registry)) {
 			const touches =
+				entry.wordMemoLinks?.some(link => link.path === oldPath) ||
 				entry.importedNotePaths.includes(oldPath) ||
 				entry.sceneOrder.includes(oldPath) ||
 				entry.currentNotePath === oldPath ||
@@ -184,6 +208,7 @@ export class SweepRegistryManager {
 			}
 			registry[batchId] = {
 				...entry,
+				wordMemoLinks: entry.wordMemoLinks?.map(link => ({ ...link, path: remap(link.path) })),
 				importedNotePaths: remapList(entry.importedNotePaths),
 				sceneOrder: remapList(entry.sceneOrder),
 				currentNotePath: entry.currentNotePath === undefined ? undefined : remap(entry.currentNotePath),
@@ -232,6 +257,18 @@ export class SweepRegistryManager {
 		const nextRegistry: SweepRegistry = {};
 		for (const entry of Object.values(registry)) {
 			const currentPaths = [...(batchPresence.get(entry.batchId) ?? new Set<string>())].sort();
+			// A package can arrive after the manuscript on a second device.
+			// Keep absent packages until an explicit archive. For a partial
+			// scan, update the remaining scenes without marking the pass done.
+			const archived = this.deps.isArchivedReview?.(entry.batchId);
+			const separate = archived !== undefined || isExternalReviewPass(entry.batchId, entry);
+			if (separate && (archived === undefined || (!archived && currentPaths.length === 0))) {
+				const kept = archived !== undefined && !entry.separateReview ? { ...entry, separateReview: true } : entry;
+				// It was completed without a scene that was gone. That scene is back, and has no record.
+				const isReopened = archived === false && entry.status === "completed" && this.deps.isPartlyDecided?.(entry.batchId) && this.deps.hasSceneLeft?.(entry.batchId);
+				nextRegistry[entry.batchId] = isReopened ? { ...kept, status: "in_progress" } : kept;
+				continue;
+			}
 			const resolveCurrentPath = (previousPath: string | undefined): string | undefined => {
 				if (!previousPath) {
 					return undefined;
@@ -301,8 +338,15 @@ export class SweepRegistryManager {
 				}
 			}
 
+			// A scene that exists but can't show its feedback keeps the pass open. A deleted one does not.
+			const live = this.deps.liveSceneCount?.(entry.batchId) ?? nextSceneOrder.length;
+			const shown = this.deps.isPartlyDecided?.(entry.batchId) ? currentPaths.filter((path) => !this.deps.isSceneGone?.(path)) : currentPaths;
+			if (separate && currentPaths.length > 0 && shown.length < live) {
+				nextStatus = "in_progress";
+			}
 			const candidate: ReviewSweepRegistryEntry = {
 				...entry,
+				...(archived === undefined ? {} : { separateReview: true }),
 				activeBookLabel: entry.activeBookLabel ?? activeBookScope.label ?? undefined,
 				activeBookSourceFolder: entry.activeBookSourceFolder ?? activeBookScope.sourceFolder ?? undefined,
 				cleanedAt: currentPaths.length === 0 ? entry.cleanedAt ?? now : undefined,
@@ -367,6 +411,8 @@ export class SweepRegistryManager {
 				rejectedCount: tally.rejected,
 				rewrittenCount: tally.rewritten,
 				deferredCount: tally.deferred,
+				// A saved package answers with its archive state; anything else is a scene's own block.
+				...(this.deps.isArchivedReview?.(batchId) === undefined ? {} : { separateReview: true }),
 			};
 		}
 

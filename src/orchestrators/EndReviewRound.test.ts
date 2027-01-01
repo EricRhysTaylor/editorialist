@@ -123,6 +123,13 @@ describe("endReviewRound", () => {
 		await expect(endReviewRound(host, ["old"], "Book")).rejects.toThrow("Unfenced feedback");
 		expect(process).not.toHaveBeenCalled();
 	});
+	it("stops before any mutation when a block's closing fence is missing", async () => {
+		const { host, notes, process, entries } = fixture();
+		notes.set("Book/B.md", "```editorialist-review\nBatchId: old\nImportedBy: Editorialist\n\n=== EDIT ===\nOriginal: Before\nRevised: After\n\nProse.\n\n```js\nconst x = 1;\n```\n");
+		await expect(endReviewRound(host, ["old"], "Book")).rejects.toThrow("Unfenced feedback");
+		expect(process).not.toHaveBeenCalled();
+		expect(entries.old!.status).toBe("in_progress");
+	});
 	it("rolls back earlier scenes after a write failure", async () => {
 		const { host, notes, originals, process, entries } = fixture();
 		process.mockImplementationOnce(async (file, transform) => { notes.set(file.path, transform(notes.get(file.path)!)); });

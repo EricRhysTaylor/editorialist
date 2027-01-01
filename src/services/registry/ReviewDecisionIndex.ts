@@ -279,15 +279,6 @@ export class ReviewDecisionIndex {
 		return true;
 	}
 
-	// Saves what was accepted in a raw block under the batch the block is given,
-	// and touches nothing else: what is filed under the words alone may be
-	// another entry's. Returns the record's key.
-	saveAcceptance(index: Index, notePath: string, suggestion: ReviewSuggestion, batchId: string, applied?: AppliedChange): string | undefined {
-		const key = this.acceptanceKeys(notePath, suggestion)[0];
-		if (key) index[key] = { key, status: "accepted", updatedAt: this.now(), sessionId: batchId, ...(applied ? { applied } : {}) };
-		return key;
-	}
-
 	// Ends an acceptance whose change was undone, an older one filed under the
 	// entry's words alone included. Any other decision there stays: it may be
 	// another pass's. What was accepted in a raw block has no record to end.

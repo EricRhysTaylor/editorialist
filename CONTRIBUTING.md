@@ -17,9 +17,10 @@ Open an issue at
 
 ## Pull requests
 
-Editorialist is source-available under a non-commercial license (see
-[LICENSE](LICENSE)), and the codebase is held to strict quality gates
-([docs/CODE-STANDARDS.md](docs/CODE-STANDARDS.md)).
+Under the [Editorialist Source-Available License](LICENSE), you may fork the
+repository on GitHub and submit changes by pull request. Publishing your own
+edition of the plugin requires written permission from Eric Rhys Taylor. See
+[code standards](docs/CODE-STANDARDS.md) for the quality checks.
 
 **Please open an issue to discuss any change before submitting a pull
 request.** Unsolicited PRs may be declined regardless of quality if they don't
