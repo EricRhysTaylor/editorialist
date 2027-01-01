@@ -204,6 +204,7 @@ export function normalizeSweepRegistry(
 					rejectedCount: entry?.rejectedCount,
 					rewrittenCount: entry?.rewrittenCount,
 					deferredCount: entry?.deferredCount,
+					...(entry?.clearedTallies && typeof entry.clearedTallies === "object" ? { clearedTallies: structuredClone(entry.clearedTallies) } : {}),
 					...(typeof entry?.wordSource?.path === "string" && typeof entry.wordSource.editor === "string"
 						? { wordSource: { path: entry.wordSource.path, editor: entry.wordSource.editor, ...(typeof entry.wordSource.digest === "string" ? { digest: entry.wordSource.digest } : {}) } }
 						: {}),

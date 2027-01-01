@@ -535,7 +535,8 @@ export function renderRecentActivityBlock(
 	parent: HTMLElement,
 ): void {
 	const eligible = new Set(plugin.getManuscriptFiles().map((file) => file.path));
-	const allEntries = plugin.getSweepRegistryEntries().filter((entry) => entry.importedNotePaths.some((path) => eligible.has(path)));
+	// sceneOrder keeps the scenes a pass was cleaned from; importedNotePaths is empty by then.
+	const allEntries = plugin.getSweepRegistryEntries().filter((entry) => [...entry.sceneOrder, ...entry.importedNotePaths].some((path) => eligible.has(path)));
 	const scopeFolder = plugin.getActiveBookScopeInfo().sourceFolder;
 	const allGroups = groupRecentReviews(allEntries, scopeFolder);
 	renderLibraryHeading(parent, "Recent passes", "history", allEntries.length);

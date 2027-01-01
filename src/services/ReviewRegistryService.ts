@@ -777,11 +777,12 @@ export class ReviewRegistryService {
 		);
 
 		// A cleared pass keeps its final counts even while stale per-note signals
-		// are pruned. A pass cleaned one scene at a time saved only its last scenes'
-		// counts, so there the signals stand while they know of more decisions.
+		// are pruned, and so does one cleaned from some of its scenes. Before 2027 a
+		// pass cleaned one scene at a time saved only its last scenes' counts, so
+		// the signals stand while they know of more decisions.
 		const savedCount = (entry?.acceptedCount ?? 0) + (entry?.rejectedCount ?? 0) + (entry?.rewrittenCount ?? 0) + (entry?.deferredCount ?? 0);
 		const signalCount = signalTotals.accepted + signalTotals.rejected + signalTotals.rewritten + signalTotals.deferred;
-		const useSavedCounts = entry?.status === "ended_early" || (entry?.status === "cleaned" && savedCount >= signalCount);
+		const useSavedCounts = entry?.status === "ended_early" || ((entry?.status === "cleaned" || entry?.clearedTallies !== undefined) && savedCount >= signalCount);
 		if (signalTotals.totalSuggestions > 0 && !useSavedCounts) {
 			return {
 				accepted: signalTotals.accepted,
@@ -1273,12 +1274,14 @@ export class ReviewRegistryService {
 			return;
 		}
 
+		// Before the index moves on: a pass that just left this note is counted
+		// from the note's earlier record.
+		this.sweepManager.reconcileStatus(this.sweepRegistry, nextRecord);
+
 		this.sceneReviewIndex = {
 			...this.sceneReviewIndex,
 			[session.notePath]: nextRecord,
 		};
-
-		this.sweepManager.reconcileStatus(this.sweepRegistry, nextRecord);
 
 		if (options?.persist !== false) {
 			await this.persistData();

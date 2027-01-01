@@ -1202,7 +1202,40 @@ describe("invariant: hand-removed blocks and deleted notes reconcile on the next
 			texts.set(path, "Prose.\n");
 			await service.syncSceneInventory();
 		}
-		expect(service.getSweepRegistryEntry("a")).toMatchObject({ status: "cleaned", acceptedCount: 0, rejectedCount: 1 });
+		expect(service.getSweepRegistryEntry("a")).toMatchObject({ status: "cleaned", acceptedCount: 1, rejectedCount: 1 });
+		expect(service.getBatchDecisionStats("a")).toEqual({ accepted: 1, rejected: 1, rewritten: 0, deferred: 0 });
+	});
+
+	it("keeps a cleaned scene's counts when that scene is read again for another pass", async () => {
+		const from = (batchId: string, blockIndex: number) => ({ source: { blockIndex, entryIndex: 0, batchId } });
+		const shared = [suggestion("r1", "accepted", from("a", 0)), suggestion("r2", "pending", from("b", 1))];
+		const other = [suggestion("r1", "rejected", from("a", 0))];
+		const suggestions: Record<string, ReviewSuggestion[]> = { "1.md": shared, "2.md": other };
+		const texts = new Map([
+			["1.md", `Prose.\n\n${reviewNote("a")}\n\n${reviewNote("b")}\n`],
+			["2.md", `Prose.\n\n${reviewNote("a")}\n`],
+		]);
+		const { service } = makeService({ app: mutableApp(texts), engine: makeEngine(suggestions) });
+		await service.recordImportedBatch(batch("a", 2), [group("1.md"), group("2.md")], "in_progress", "1.md");
+		await service.recordImportedBatch(batch("b", 1), [group("1.md")], "in_progress", "1.md");
+		await service.syncReviewerSignalsForSession(session("1.md", shared), { persist: false });
+		await service.syncReviewerSignalsForSession(session("2.md", other), { persist: false });
+		await service.syncSceneInventory();
+
+		// Pass a is cleaned from scene 1, and the open scene is read again with pass b only.
+		texts.set("1.md", `Prose.\n\n${reviewNote("b")}\n`);
+		suggestions["1.md"] = [shared[1]!];
+		await service.syncReviewerSignalsForSession(session("1.md", [shared[1]!]), { persist: false });
+		await service.syncSceneInventoryForSession(session("1.md", [shared[1]!]));
+		const open = service.getSweepRegistryEntry("a")!;
+		expect(open).toMatchObject({ status: "completed", importedNotePaths: ["2.md"], acceptedCount: 1, rejectedCount: 1 });
+		expect(service.getBatchDecisionStats("a")).toEqual({ accepted: 1, rejected: 1, rewritten: 0, deferred: 0 });
+		expect(isBatchReadyToClean(open, service.getBatchDecisionStats("a"))).toBe(true);
+
+		texts.set("2.md", "Prose.\n");
+		await service.syncReviewerSignalsForSession(session("2.md", []), { persist: false });
+		await service.syncSceneInventory();
+		expect(service.getSweepRegistryEntry("a")?.status).toBe("cleaned");
 		expect(service.getBatchDecisionStats("a")).toEqual({ accepted: 1, rejected: 1, rewritten: 0, deferred: 0 });
 	});
 
