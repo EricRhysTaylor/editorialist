@@ -117,7 +117,7 @@ everything up!"). Patches included:
   warnings themselves.
 - Give Eric the count and each warning that stays in the release message.
 
-`npm run release` stops, starting and finishing, without that record. After the scanned
+`npm run release` doesn't start a release without that record. After the scanned
 commit, only the version bump and files in `docs/releases/` may come. Two warnings stay
 on purpose: the license, and **Direct Filesystem Access** (Eric, 2026-12-20, "Keep it
 outside"), which shows only on a published version's scan. Adding one is his decision.

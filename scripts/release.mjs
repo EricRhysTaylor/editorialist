@@ -401,9 +401,6 @@ function queueDirectoryScan() {
 // is public (Radial Timeline 7.3.0 sat that way on 2026-09-23). Any failure
 // below exits non-zero, loudly.
 async function finishRelease(version, isDraft) {
-	// The tag is what goes out, and main may have moved since. Repairing a
-	// public release rebuilds the same tag, so there is nothing new to scan.
-	if (isDraft) run(`node scripts/check-obsidian-scan.mjs --release ${version}`, `Checking that Obsidian's scan of ${version} was read`);
 	runReleaseWorkflowAndWait(version);
 
 	if (isDraft) {

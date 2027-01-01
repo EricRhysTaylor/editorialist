@@ -10,9 +10,8 @@
 //              --finding "The repository does not have a recognized license." [--finding "…"]
 //            One --finding for each warning or error on the scan page, in its
 //            words. --warnings is the page's own count: the two must agree.
-//   Check:   node scripts/check-obsidian-scan.mjs                      before a release starts: this checkout's main
-//            node scripts/check-obsidian-scan.mjs --release 3.10.1     before a draft is published: that release's tag
-//            (npm run release does both)
+//   Check:   node scripts/check-obsidian-scan.mjs   (npm run release does this before a release starts;
+//            a draft that exists has passed it)
 //
 // The record is a status on the commit at GitHub (`obsidian-scan`), so every
 // agent and computer sees it and it can't drift to another commit. A status is
@@ -103,14 +102,8 @@ function record() {
 	return result.state === 'success';
 }
 
-/** The commit a release is made of: its tag's when it is being finished (main may have moved on), this checkout's when it starts. */
+/** The commit a release starts from. */
 function releaseCommit() {
-	const version = option('release')[0];
-	if (version !== undefined) {
-		if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Give --release with the version, such as 3.10.1.');
-		run('git', ['fetch', '--quiet', 'origin', `refs/tags/${version}`]);
-		return run('git', ['rev-parse', 'FETCH_HEAD^{commit}']);
-	}
 	// The release builds and commits what is in this folder, so an edit that isn't committed would go out unscanned.
 	const edited = run('git', ['status', '--porcelain', '--untracked-files=no']);
 	if (edited) throw new Error(`Files here have changes that aren't committed (${edited.split('\n').map(line => line.trim().split(/\s+/).at(-1)).join(', ')}). Commit or undo them, then scan main.`);
