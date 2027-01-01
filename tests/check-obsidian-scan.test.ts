@@ -62,7 +62,7 @@ describe('a release after the scan', () => {
 			'package.json': { ...before['package.json'], version: '9.7.1' },
 			'package-lock.json': { version: '9.7.1', packages: { '': { version: '9.7.1' }, 'node_modules/yaml': { version: '2.0.0' } } },
 		};
-		const allowed = (changes: Record<string, unknown>) => onlyReleaseChanges([...Object.keys(changes)], (file, when) =>
+		const allowed = (changes: Record<string, unknown>) => onlyReleaseChanges([...Object.keys(changes)], (file: string, when: string) =>
 			JSON.stringify((when === 'then' ? before : { ...bumped, ...changes })[file as keyof typeof before]));
 		expect(allowed({})).toBe(true);
 		expect(allowed(bumped)).toBe(true);
