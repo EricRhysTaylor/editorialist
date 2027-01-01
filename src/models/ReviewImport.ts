@@ -143,13 +143,6 @@ export function isLocalNoteBatch(batch: ReviewImportBatch): boolean {
 	return !memos.some((memo) => hasRouting(memo.routing));
 }
 
-export interface ClearedSceneTally {
-	totalSuggestions: number;
-	accepted: number;
-	rejected: number;
-	rewritten: number;
-}
-
 export interface ReviewSweepRegistryEntry {
 	separateReview?: boolean;
 	batchId: string;
@@ -177,9 +170,6 @@ export interface ReviewSweepRegistryEntry {
 	rejectedCount?: number;
 	rewrittenCount?: number;
 	deferredCount?: number;
-	// Decisions of scenes this pass was cleaned from while others still carry it,
-	// by note path. The counts above are the scenes' own plus these.
-	clearedTallies?: Record<string, ClearedSceneTally>;
 	// The editor's Word file this pass was imported from, kept in the vault so
 	// the author's replies can be written into a copy of it. `editor` is the
 	// name Word gives their changes.

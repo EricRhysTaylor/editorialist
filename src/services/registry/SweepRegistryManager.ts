@@ -13,7 +13,6 @@ import { wordMemoLinks } from "../../core/word/WordMemoLinks";
 import type { SceneReviewRecord } from "../../models/ContributorProfile";
 import {
 	isExternalReviewPass,
-	type ClearedSceneTally,
 	type ReviewImportBatch,
 	type ReviewImportNoteGroup,
 	type ReviewSweepRegistryEntry,
@@ -203,8 +202,7 @@ export class SweepRegistryManager {
 				entry.importedNotePaths.includes(oldPath) ||
 				entry.sceneOrder.includes(oldPath) ||
 				entry.currentNotePath === oldPath ||
-				(entry.editorialRevisionUpdatedNotePaths ?? []).includes(oldPath) ||
-				entry.clearedTallies?.[oldPath] !== undefined;
+				(entry.editorialRevisionUpdatedNotePaths ?? []).includes(oldPath);
 			if (!touches) {
 				continue;
 			}
@@ -217,9 +215,6 @@ export class SweepRegistryManager {
 				editorialRevisionUpdatedNotePaths: entry.editorialRevisionUpdatedNotePaths
 					? remapList(entry.editorialRevisionUpdatedNotePaths)
 					: undefined,
-				...(entry.clearedTallies
-					? { clearedTallies: Object.fromEntries(Object.entries(entry.clearedTallies).map(([path, tally]) => [remap(path), tally])) }
-					: {}),
 			};
 			changed = true;
 		}
@@ -312,58 +307,27 @@ export class SweepRegistryManager {
 			)];
 
 			// Recompute decision counts from the scenes currently carrying this
-			// batch's review block, plus those it was already cleaned from. Once the
-			// batch has no scenes left (cleaned / replaced), preserve the previously
-			// recorded counts so Recent Reviews keeps the historical stats instead
-			// of showing zeros.
+			// batch's review block. Once the batch has no scenes left (cleaned /
+			// replaced), preserve the previously recorded counts so Recent Reviews
+			// keeps the historical stats instead of showing zeros.
 			let acceptedCount = entry.acceptedCount;
 			let rejectedCount = entry.rejectedCount;
 			let rewrittenCount = entry.rewrittenCount;
 			let deferredCount = entry.deferredCount;
 			let totalSuggestions = entry.totalSuggestions;
-			let clearedTallies = entry.clearedTallies;
 			// Status is re-derived from live scene counts when scenes still carry the
 			// block. Preserving entry.status would pin a stale "cleaned" forever: a
 			// block that reappears (re-import, or a detection bug that hid it) must
 			// resurrect to completed/in_progress, or cleanup — which bails on
 			// "cleaned" — could never act on it again.
 			let nextStatus: ReviewSweepStatus = currentPaths.length === 0 ? (entry.status === "ended_early" ? "ended_early" : "cleaned") : entry.status;
-			// A separate review is never cleaned out of scenes, so it has none of these.
-			if (!separate) {
-				// Scenes that gave up the pass earlier, then those that did since the last
-				// scan. One that carries it again is counted from its note.
-				const isGone = (path: string): boolean => resolveCurrentPath(path) === undefined;
-				const earlier = Object.entries(entry.clearedTallies ?? {}).filter(([path]) => isGone(path));
-				const latest = entry.importedNotePaths.filter(isGone).flatMap((path): [string, ClearedSceneTally][] => {
-					const before = previousSceneIndex[path];
-					const tally = before && getSceneBatchTally(before, entry.batchId);
-					if (!tally) return [];
-					const { totalSuggestions: total, accepted, rejected, rewritten } = tally;
-					return [[path, { totalSuggestions: total, accepted, rejected, rewritten }]];
-				});
-				// More suggestions than the pass came with means that feedback moved to
-				// another scene, where it is counted. The counts can't say which scene's,
-				// so that whole group is dropped rather than guessed.
-				const live = sumBatchTallies(currentPaths.flatMap((path) => sceneIndex[path] ?? []), entry.batchId);
-				let room = entry.totalSuggestions - (live?.totalSuggestions ?? 0);
-				const kept = [earlier, latest].flatMap((group) => {
-					const size = group.reduce((sum, [, tally]) => sum + tally.totalSuggestions, 0);
-					if (size > room) return [];
-					room -= size;
-					return group;
-				});
-				clearedTallies = kept.length > 0 ? Object.fromEntries(kept) : undefined;
-			}
 			if (currentPaths.length > 0) {
 				const records = currentPaths.map((path) => sceneIndex[path]).filter((record): record is SceneReviewRecord => Boolean(record));
 				const tally = sumBatchTallies(records, entry.batchId);
 				if (tally) {
-					const cleared = Object.values(clearedTallies ?? {});
-					acceptedCount = cleared.reduce((sum, scene) => sum + scene.accepted, tally.accepted);
-					rejectedCount = cleared.reduce((sum, scene) => sum + scene.rejected, tally.rejected);
-					rewrittenCount = cleared.reduce((sum, scene) => sum + scene.rewritten, tally.rewritten);
-					// Only scenes that still carry the pass: a deferred suggestion keeps
-					// Clean away, and one in a cleaned scene can't be answered any more.
+					acceptedCount = tally.accepted;
+					rejectedCount = tally.rejected;
+					rewrittenCount = tally.rewritten;
 					deferredCount = tally.deferred;
 					// Repair inflated recovery totals only while every historical scene
 					// still carries the batch. Partial cleanup retains its original total.
@@ -397,7 +361,6 @@ export class SweepRegistryManager {
 				rewrittenCount,
 				deferredCount,
 				totalSuggestions,
-				clearedTallies,
 			};
 
 			// Only stamp a fresh updatedAt when something material actually

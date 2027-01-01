@@ -33,7 +33,7 @@ function fixture() {
 	data.reviewDecisionIndex["Old/Chapter.md::signature"] = { key: "Old/Chapter.md::signature", status: "accepted", updatedAt: 10 };
 	data.authorQueryDecisions["Old/Chapter.md::question"] = { key: "Old/Chapter.md::question", status: "resolved", updatedAt: 10 };
 	data.reviewerSignalIndex["Old/Chapter.md::batch::signature"] = { key: "Old/Chapter.md::batch::signature", reviewerId: "editor", status: "accepted", operation: "edit" };
-	data.sweepRegistry.batch = { batchId: "batch", contentHash: "hash", activeBookSourceFolder: "Old", activeBookLabel: "Old", importedAt: 10, importedNotePaths: ["Old/Chapter.md"], sceneOrder: ["Old/Chapter.md"], currentNotePath: "Old/Chapter.md", status: "completed", totalSuggestions: 1, updatedAt: 10, acceptedCount: 1, clearedTallies: { "Old/Cleaned.md": { totalSuggestions: 1, accepted: 1, rejected: 0, rewritten: 0 } } };
+	data.sweepRegistry.batch = { batchId: "batch", contentHash: "hash", activeBookSourceFolder: "Old", activeBookLabel: "Old", importedAt: 10, importedNotePaths: ["Old/Chapter.md"], sceneOrder: ["Old/Chapter.md"], currentNotePath: "Old/Chapter.md", status: "completed", totalSuggestions: 1, updatedAt: 10, acceptedCount: 1 };
 	registry.load(data);
 	const service = new ManuscriptReassociationService(app, registry, new EditorialismService(app));
 	return { mock, app, folders, registry, persist, service };
@@ -60,7 +60,6 @@ describe("folder-based manuscript recovery", () => {
 		expect(saved.reviewerSignalIndex["New/Chapter.md::batch::signature"]?.status).toBe("accepted");
 		expect(saved.sweepRegistry.batch?.acceptedCount).toBe(1);
 		expect(saved.sweepRegistry.batch?.activeBookSourceFolder).toBe("New");
-		expect(Object.keys(saved.sweepRegistry.batch?.clearedTallies ?? {})).toEqual(["New/Cleaned.md"]);
 		expect(mock.peek("New/Chapter.md")).toBe("Author prose.");
 		expect(mock.peek("Editorialist/Old/Letter.md")).toBe(agenda().replace("book: Old", 'book: "New"'));
 		expect(migratePluginData(saved).settings.manuscriptNames?.folders.New).toBe("New");

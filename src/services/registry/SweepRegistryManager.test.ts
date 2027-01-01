@@ -7,7 +7,6 @@
 
 import { describe, it, expect } from "vitest";
 import { SweepRegistryManager } from "./SweepRegistryManager";
-import { normalizeSweepRegistry } from "./ReviewRegistryNormalization";
 import type { SceneReviewRecord } from "../../models/ContributorProfile";
 import type { ReviewImportBatch, ReviewSweepRegistryEntry } from "../../models/ReviewImport";
 import type { ActiveBookScopeInfo } from "../../core/VaultScope";
@@ -376,69 +375,4 @@ it("finishes a guided pass when the only scene left out has no note, and its rev
 	const registry = { [batchId]: entry({ batchId, sceneOrder: ["s1.md", "s2.md"] }) };
 	expect(manager.isComplete(registry, batchId)).toBe(true);
 	expect(manager.buildFromSceneInventory(registry, new Map([[batchId, new Set(["s2.md"])]]), { "s2.md": left }, 999)[batchId]).toMatchObject({ status: "completed" });
-});
-
-describe("a pass cleaned one scene at a time", () => {
-	const scene = (notePath: string, over: Partial<SceneReviewRecord> = {}) => sceneRecord({ notePath, sceneId: notePath, ...over });
-	const pass = () => entry({ sceneOrder: ["s1.md", "s2.md"], importedNotePaths: ["s1.md", "s2.md"], totalSuggestions: 3 });
-	const full = { "s1.md": scene("s1.md", { acceptedCount: 2 }), "s2.md": scene("s2.md", { rejectedCount: 1 }) };
-
-	/** Each step is what one scan found; the last step's entry is returned. */
-	function scan(start: ReviewSweepRegistryEntry, ...steps: Record<string, SceneReviewRecord>[]): ReviewSweepRegistryEntry {
-		let index: Record<string, SceneReviewRecord> = {};
-		let registry: Record<string, ReviewSweepRegistryEntry> = { b1: start };
-		const manager = new SweepRegistryManager({ getSceneReviewIndex: () => index, getActiveBookScope: () => noScope });
-		for (const step of steps) {
-			registry = manager.buildFromSceneInventory(registry, new Map([["b1", new Set(Object.keys(step))]]), step, 999);
-			index = step;
-			// What is saved has to survive a restart.
-			registry = normalizeSweepRegistry(JSON.parse(JSON.stringify(registry)));
-		}
-		return registry.b1!;
-	}
-
-	it("keeps every scene's decisions, through repeated scans and a restart", () => {
-		const left = { "s2.md": full["s2.md"] };
-		expect(scan(pass(), full, left, left)).toMatchObject({ status: "completed", acceptedCount: 2, rejectedCount: 1, totalSuggestions: 3 });
-		expect(scan(pass(), full, left, {}, {})).toMatchObject({ status: "cleaned", acceptedCount: 2, rejectedCount: 1, totalSuggestions: 3 });
-	});
-
-	it("counts a scene once when its feedback comes back", () => {
-		const left = { "s2.md": full["s2.md"] };
-		expect(scan(pass(), full, left, full)).toMatchObject({ acceptedCount: 2, rejectedCount: 1 });
-		expect(scan(pass(), full, left, {}, left)).toMatchObject({ acceptedCount: 2, rejectedCount: 1 });
-	});
-
-	it("counts feedback moved to another scene once", () => {
-		const moved = { "s2.md": full["s2.md"], "s3.md": scene("s3.md", { acceptedCount: 2 }) };
-		expect(scan(pass(), full, moved)).toMatchObject({ acceptedCount: 2, rejectedCount: 1 });
-	});
-
-	it("never counts moved feedback in place of a decision in a scene cleaned at the same time", () => {
-		const two = () => ({ ...pass(), totalSuggestions: 2 });
-		const both = { "s1.md": scene("s1.md", { acceptedCount: 1 }), "s2.md": scene("s2.md", { rejectedCount: 1 }) };
-		const moved = { "s3.md": scene("s3.md", { acceptedCount: 1 }) };
-		// The counts can't say which scene's feedback moved, so neither is guessed.
-		const unsure = scan(two(), both, moved);
-		expect(unsure).toMatchObject({ acceptedCount: 1, rejectedCount: 0 });
-		expect(unsure.clearedTallies).toBeUndefined();
-		// Cleaned before the move, it is certain.
-		expect(scan(two(), both, { "s1.md": both["s1.md"] }, moved)).toMatchObject({ acceptedCount: 1, rejectedCount: 1 });
-	});
-
-	it("counts moved feedback once after an undecided scene was cleaned", () => {
-		const three = { ...full, "s1.md": scene("s1.md", { acceptedCount: 1 }), "s4.md": scene("s4.md", { pendingCount: 1 }) };
-		const start = { ...pass(), sceneOrder: Object.keys(three), importedNotePaths: Object.keys(three) };
-		const cleaned = { "s1.md": three["s1.md"], "s2.md": three["s2.md"] };
-		const moved = { "s2.md": three["s2.md"], "s3.md": scene("s3.md", { acceptedCount: 1 }) };
-		expect(scan(start, three, cleaned, moved)).toMatchObject({ acceptedCount: 1, rejectedCount: 1, totalSuggestions: 3 });
-	});
-
-	it("counts a renamed scene once", () => {
-		const renamed = { "new.md": scene("new.md", { sceneId: "s1.md", acceptedCount: 2 }), "s2.md": full["s2.md"] };
-		expect(scan(pass(), full, renamed)).toMatchObject({ acceptedCount: 2, rejectedCount: 1 });
-		const registry = { b1: scan(pass(), full, { "s2.md": full["s2.md"] }) };
-		makeManager().renameNotePath(registry, "s1.md", "new.md");
-		expect(scan(registry.b1, { "s2.md": full["s2.md"] }, renamed)).toMatchObject({ acceptedCount: 2, rejectedCount: 1 });
-	});
 });
