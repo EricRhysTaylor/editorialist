@@ -101,6 +101,27 @@ message gives the version, the draft notes, any step that can't be undone and wh
 could not be tested. A fix or a correction to the notes afterwards needs no second
 yes. A different version number, a new feature or a new step that can't be undone does.
 
+**The scan, before every release** (Eric, 2026-12-31: "we must not release until all
+new features in the release are checked on the main branch after you have pushed
+everything up!"). Patches included:
+
+- Merge everything the release holds into `main`, its notes and pictures too, and push.
+- In Claude in Chrome, open community.obsidian.md/account/plugins/editorialist, click
+  **Review branch**, paste the full 40-character commit ID of `main`, and click **Run
+  preview scan**. Run the other checks meanwhile.
+- When the row says **Completed**, read every line. Fix every warning, error and source
+  code recommendation, also one the last release had, then scan the new `main`.
+- Record what the page shows, one `--finding` for each warning or error:
+  `npm run release:scan -- --commit <full commit ID> --warnings 1 --finding "The repository does not have a recognized license."`
+  This writes a public status on the commit at GitHub: the count and the result, not the
+  warnings themselves.
+- Give Eric the count and each warning that stays in the release message.
+
+`npm run release` doesn't start a release without that record. After the scanned
+commit, only the version bump and files in `docs/releases/` may come. Two warnings stay
+on purpose: the license, and **Direct Filesystem Access** (Eric, 2026-12-20, "Keep it
+outside"), which shows only on a published version's scan. Adding one is his decision.
+
 1. **Version and notes.** The release message says why the version is a patch,
    minor or major release, with a link to the draft notes he can open on his
    phone. After his yes, run
