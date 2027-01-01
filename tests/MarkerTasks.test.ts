@@ -446,4 +446,41 @@ describe("MarkerTasks", () => {
 		await expect(service.relink(broken, "scn_12121212")).rejects.toThrow("Task changed");
 		expect(harness.processFrontMatter).not.toHaveBeenCalled();
 	});
+
+	it("treats a scene in an excluded or cut folder as no scene of the book", async () => {
+		const folder = "Books/Book One";
+		const scene = { Class: "Scene", id: "scn_1" };
+		const target = { version: 1 as const, kind: "radial" as const, path: "", includeSubfolders: true, excludedFolders: [`${folder}/Drafts`] };
+		const make = (scenes: string[]) => {
+			const harness = createVaultHarness({ activeBook: { id: "b1", title: "Book One", sourceFolder: folder }, scenes: scenes.map((path) => ({ path, frontmatter: scene })) });
+			const service = new MarkerTasks(harness.app, () => ({ label: "Book One", sourceFolder: folder, structured: true, target }), () => `${folder}/Removed`);
+			return { harness, service };
+		};
+		const task = { bookFolder: folder, sceneId: "scn_1", markerId: "mk_1", text: "Check the door" };
+
+		// A backup that keeps the scene's id doesn't get in the way.
+		const { harness, service } = make([`${folder}/1 Door.md`, `${folder}/Drafts/1 Door.md`, `${folder}/Removed/1 Door.md`]);
+		await service.create(task);
+		expect(await service.openScene(folder, "scn_1")).toBe(true);
+		expect(harness.openFile).toHaveBeenCalledWith(expect.objectContaining({ path: `${folder}/1 Door.md` }));
+
+		// Once only the retired draft is left, the task has no scene.
+		harness.files.delete(`${folder}/1 Door.md`);
+		expect(await service.listForActiveBook()).toMatchObject([{ sceneValid: false }]);
+		expect(await service.openScene(folder, "scn_1")).toBe(false);
+		await expect(make([`${folder}/Drafts/1 Door.md`]).service.create(task)).rejects.toThrow("could not be verified");
+	});
+
+	it("names the folder of scenes that share a name when a task is linked again", async () => {
+		const folder = "Books/Book One";
+		const harness = createVaultHarness({
+			activeBook: { id: "b1", title: "Book One", sourceFolder: folder },
+			scenes: ["1 Door", "Part 1/2 Return", "Part 2/2 Return", "3 Coda"].map((name, index) => ({ path: `${folder}/${name}.md`, frontmatter: { Class: "Scene", id: `scn_${index}` } })),
+		});
+		const service = new MarkerTasks(harness.app);
+		await service.create({ bookFolder: folder, sceneId: "scn_0", markerId: "mk_1", text: "Check the door" });
+		harness.files.delete(`${folder}/1 Door.md`);
+		const [broken] = await service.listForActiveBook();
+		expect((await service.relinkChoices(broken!)).map(({ title }) => title)).toEqual([`${folder}/Part 1/2 Return`, `${folder}/Part 2/2 Return`, "3 Coda"]);
+	});
 });

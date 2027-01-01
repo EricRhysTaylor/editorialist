@@ -3,8 +3,11 @@ import { sceneNumberFromName } from "../core/SceneRelevance";
 import { ensureVaultFolderPath } from "../core/VaultFolders";
 import {
 	getSceneIdForFile,
+	isManuscriptNote,
 	isPathInFolderScope,
-	isSceneNoteForScope,
+	isSceneClassFile,
+	noteRouteName,
+	type ActiveBookScopeInfo,
 } from "../core/VaultScope";
 
 export const PRIVATE_TASKS_FOLDER = "Editorialist/Private tasks";
@@ -377,7 +380,11 @@ export class MarkerTasks {
 	private writeQueue: Promise<void> = Promise.resolve();
 	private readonly listeners = new Set<() => void>();
 
-	constructor(private readonly app: App) {}
+	constructor(
+		private readonly app: App,
+		private readonly bookScope?: () => ActiveBookScopeInfo,
+		private readonly cutFolder: () => string = () => "",
+	) {}
 
 	/**
 	 * Creates a private revision task scoped to the active book and validated
@@ -528,8 +535,11 @@ export class MarkerTasks {
 	public async relinkChoices(task: ResolvedMarkerTask): Promise<{ id: string; title: string }[]> {
 		const active = await this.resolveActiveBook();
 		if (!active || active.sourceFolder !== task.bookFolder || task.sceneValid) return [];
-		return [...this.indexBookScenes(task.bookFolder)].flatMap(([id, files]) =>
-			files.length === 1 && files[0] ? [{ id, title: files[0].basename }] : []);
+		const scenes = [...this.indexBookScenes(task.bookFolder)].flatMap(([id, files]) =>
+			files.length === 1 && files[0] ? [{ id, file: files[0] }] : []);
+		const files = scenes.map(({ file }) => file);
+		// Scenes that share a name are told apart by their folders.
+		return scenes.map(({ id, file }) => ({ id, title: noteRouteName(file, files) }));
 	}
 
 	// Explicitly repair a broken private reference without changing a Marker.
@@ -626,6 +636,10 @@ export class MarkerTasks {
 		return true;
 	}
 
+	public getActiveBookId(): string | null {
+		return extractLiveActiveBook(this.app)?.id ?? null;
+	}
+
 	public async resolveActiveBookTitle(): Promise<string | null> {
 		return (await this.resolveActiveBook())?.title ?? null;
 	}
@@ -687,10 +701,13 @@ export class MarkerTasks {
 	}
 
 	private indexBookScenes(bookFolder: string): Map<string, TFile[]> {
-		const scope = { sourceFolder: bookFolder, structured: true };
+		// A cut scene, or a copy in a folder the author excluded, keeps its
+		// scene's ID but is never the scene.
+		const scope = this.bookScope?.();
+		const cutFolder = this.cutFolder();
 		const bySceneId = new Map<string, TFile[]>();
 		for (const file of this.app.vault.getMarkdownFiles()) {
-			if (!isSceneNoteForScope(this.app, file, scope, "")) {
+			if (!isSceneClassFile(this.app, file) || !isManuscriptNote(this.app, file, bookFolder, scope, cutFolder)) {
 				continue;
 			}
 			const sceneId = getSceneIdForFile(this.app, file);

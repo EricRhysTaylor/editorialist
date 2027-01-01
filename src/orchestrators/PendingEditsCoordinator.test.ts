@@ -433,9 +433,11 @@ describe("Pending edits availability", () => {
 		collectResult = { ok: true, session: session([inquirySegment("one")]) };
 		await coordinator.refreshPendingEditsSummary({ force: true });
 		expect(coordinator.getSourceBookTitle()).toBe("B");
-		collectResult = { ok: false, reason: "no_scenes_with_pending_edits", bookTitle: "Other Book" };
+		expect(coordinator.getSourceBookId()).toBe("b");
+		collectResult = { ok: false, reason: "no_scenes_with_pending_edits", bookId: "other", bookTitle: "Other Book" };
 		await coordinator.refreshPendingEditsSummary({ force: true });
 		expect(coordinator.getSourceBookTitle()).toBe("Other Book");
+		expect(coordinator.getSourceBookId()).toBe("other");
 		collectResult = { ok: false, reason: "radial_timeline_missing" };
 		await coordinator.refreshPendingEditsSummary({ force: true });
 		expect(coordinator.getSourceBookTitle()).toBeNull();

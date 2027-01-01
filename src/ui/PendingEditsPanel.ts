@@ -4,7 +4,7 @@ import { FuzzySuggestModal, ItemView, Notice, TFile, debounce, setIcon, type Deb
 import type EditorialistPlugin from "../main";
 import { EDITORIALIST_ICON_ID } from "./EditorialistLogoIcon";
 import type { PendingEditsSummary } from "../orchestrators/PendingEditsCoordinator";
-import { MarkerTasks, type ResolvedMarkerTask } from "../services/MarkerTasks";
+import type { ResolvedMarkerTask } from "../services/MarkerTasks";
 import { EditMatrixSlot } from "./EditMatrixSlot";
 import { pendingEditScenes } from "./PendingEditDots";
 import { renderPendingMarkerTasksSection } from "./PendingMarkerTasksSection";
@@ -21,7 +21,6 @@ export class PendingEditsPanel extends ItemView {
 	private summary: PendingEditsSummary | null = null;
 	private markerTasks: ResolvedMarkerTask[] = [];
 	private markerTaskBookTitle: string | null = null;
-	private fallbackMarkerTasks: MarkerTasks | null = null;
 	private unsubscribeMarkerTasks: (() => void) | null = null;
 	private refreshRun = 0;
 	// What the panel last drew; see refresh.
@@ -32,15 +31,6 @@ export class PendingEditsPanel extends ItemView {
 	constructor(leaf: WorkspaceLeaf, private readonly plugin: EditorialistPlugin) {
 		super(leaf);
 		this.editMatrix = new EditMatrixSlot(plugin, () => Promise.resolve({ scenes: pendingEditScenes(this.summary), startedAt: 0, rounds: [] }));
-	}
-
-	private getMarkerTasks(): MarkerTasks {
-		const shared = this.plugin.markerTasksV1;
-		if (shared) {
-			return shared;
-		}
-		this.fallbackMarkerTasks ??= new MarkerTasks(this.app);
-		return this.fallbackMarkerTasks;
 	}
 
 	getViewType(): string {
@@ -58,7 +48,7 @@ export class PendingEditsPanel extends ItemView {
 	async onOpen(): Promise<void> {
 		this.contentEl.addClass("editorialist-pending-panel");
 
-		const markerTasks = this.getMarkerTasks();
+		const markerTasks = this.plugin.markerTasksV1;
 		this.refreshDebounced = debounce(() => void this.refresh(), 600);
 		this.registerEvent(
 			this.app.vault.on("modify", (file) => {
@@ -122,20 +112,32 @@ export class PendingEditsPanel extends ItemView {
 	// that first click never arrived.
 	async refresh(): Promise<void> {
 		const run = ++this.refreshRun;
-		const markerTasks = this.getMarkerTasks();
-		await this.plugin.pendingEdits.refreshPendingEditsSummary({ force: true });
+		const markerTasks = this.plugin.markerTasksV1;
 		let tasks: ResolvedMarkerTask[] = [];
 		let activeBookTitle: string | null = null;
-		try {
-			[tasks, activeBookTitle] = await Promise.all([
-				markerTasks.listForActiveBook(),
-				markerTasks.resolveActiveBookTitle(),
-			]);
-		} catch (error) {
-			console.error("Editorialist: failed to load private marker tasks", error);
-		}
-		if (run !== this.refreshRun) {
-			return;
+		// The edits, the tasks and the heading are read one after another, and the
+		// author can switch books in between. Read again until all are of one book;
+		// private tasks never show among another book's edits.
+		for (let attempt = 0; attempt < 3; attempt++) {
+			const bookId = markerTasks.getActiveBookId();
+			if (this.plugin.getManuscriptTarget()?.kind === "radial") await this.plugin.refreshActiveBookScope();
+			await this.plugin.pendingEdits.refreshPendingEditsSummary({ force: true });
+			try {
+				[tasks, activeBookTitle] = await Promise.all([
+					markerTasks.listForActiveBook(),
+					markerTasks.resolveActiveBookTitle(),
+				]);
+			} catch (error) {
+				console.error("Editorialist: failed to load private marker tasks", error);
+			}
+			if (run !== this.refreshRun) {
+				return;
+			}
+			// Null when Radial Timeline could not give any edits: then none show.
+			const editsBookId = this.plugin.pendingEdits.getSourceBookId();
+			if (bookId === markerTasks.getActiveBookId() && (editsBookId === null || editsBookId === bookId)) break;
+			tasks = [];
+			activeBookTitle = null;
 		}
 		this.summary = this.plugin.pendingEdits.getPendingEditsSummary();
 		this.markerTasks = tasks;
@@ -208,7 +210,7 @@ export class PendingEditsPanel extends ItemView {
 
 	private async completeMarkerTask(task: ResolvedMarkerTask): Promise<void> {
 		try {
-			await this.getMarkerTasks().complete({
+			await this.plugin.markerTasksV1.complete({
 				bookFolder: task.bookFolder,
 				markerId: task.markerId,
 			});
@@ -222,7 +224,7 @@ export class PendingEditsPanel extends ItemView {
 
 	private async openMarkerTaskScene(task: ResolvedMarkerTask): Promise<void> {
 		if (!task.sceneValid) {
-			const tasks = this.getMarkerTasks();
+			const tasks = this.plugin.markerTasksV1;
 			const choices = await tasks.relinkChoices(task);
 			if (!choices.length) {
 				new Notice("No scenes with unique IDs are available in this book.");
@@ -239,7 +241,7 @@ export class PendingEditsPanel extends ItemView {
 			picker.open();
 			return;
 		}
-		const opened = await this.getMarkerTasks().openScene(task.bookFolder, task.sceneId);
+		const opened = await this.plugin.markerTasksV1.openScene(task.bookFolder, task.sceneId);
 		if (!opened) {
 			new Notice("Could not open that scene.");
 		}

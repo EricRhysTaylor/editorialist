@@ -34,8 +34,8 @@ interface AppWithPlugins extends App {
 
 export type CollectPendingEditsResult =
 	| { ok: true; session: PendingEditsSession }
-	// bookTitle: the book that was read, when one was and it had nothing pending.
-	| { ok: false; reason: CollectFailureReason; bookTitle?: string };
+	// bookId, bookTitle: the book that was read, when one was and it had nothing pending.
+	| { ok: false; reason: CollectFailureReason; bookId?: string; bookTitle?: string };
 
 export type CollectFailureReason =
 	| "radial_timeline_missing"
@@ -110,7 +110,7 @@ export async function collectPendingEdits(app: App, book?: RadialTimelineBookLik
 	const sceneItems = buildSceneItems(sceneInputs);
 
 	if (sceneItems.length === 0) {
-		return { ok: false, reason: "no_scenes_with_pending_edits", bookTitle: activeBook.title };
+		return { ok: false, reason: "no_scenes_with_pending_edits", bookId: activeBook.id, bookTitle: activeBook.title };
 	}
 
 	const firstSegmentId = sceneItems[0]?.segments[0]?.id ?? null;

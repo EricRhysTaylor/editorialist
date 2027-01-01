@@ -124,6 +124,7 @@ function createPanelHarness(options: {
 		getPendingEditsSummary: vi.fn(() => options.frontmatterSummary),
 		getUnavailableReason: vi.fn(() => options.unavailableReason ?? null),
 		getSourceBookTitle: vi.fn(() => activeBook?.title ?? null),
+		getSourceBookId: vi.fn(() => activeBook?.id ?? null),
 		startPendingEditsReview: vi.fn(async () => undefined),
 		startPendingEditsReviewForScene: vi.fn(async () => undefined),
 	};
@@ -133,6 +134,7 @@ function createPanelHarness(options: {
 		markerTasksV1,
 		pendingEdits,
 		getManuscriptTarget: () => ({ kind: "radial" as const }),
+		refreshActiveBookScope: vi.fn(async () => undefined),
 		getActiveBookScopeInfo: () => ({
 			label: activeBook?.title ?? null,
 			sourceFolder: activeBook?.sourceFolder ?? null,
@@ -302,6 +304,64 @@ describe("PendingEditsPanel private marker tasks", () => {
 		expect(harness.panel.contentEl.textContent ?? "").not.toContain("Keep the weather ominous");
 
 		await flushAsyncWork();
+		await harness.panel.onClose();
+	});
+
+	it.each(["radial", "folder"])("never shows one book's tasks with another book's edits when the book changes while loading (%s target)", async (kind) => {
+		const one = { id: "b1", title: "Book One", sourceFolder: "Books/Book One" };
+		const two = { id: "b2", title: "Book Two", sourceFolder: "Books/Book Two" };
+		const summary: PendingEditsSummary = {
+			sceneCount: 1, segmentCount: 1, humanCount: 1, inquiryCount: 0,
+			scenePaths: new Set(["Books/Book One/01 Opening.md"]),
+			segmentCountsByScene: new Map([["Books/Book One/01 Opening.md", 1]]),
+			scenes: [{ scenePath: "Books/Book One/01 Opening.md", title: "01 Opening", count: 1, firstExcerpt: "Tighten the opening line", segments: [] }],
+		};
+		const harness = createPanelHarness({
+			activeBook: two,
+			scenes: [{ path: "Books/Book Two/01 Sequel.md", frontmatter: { Class: "Scene", id: "scn_02020202" } }],
+			frontmatterSummary: null,
+		});
+		await harness.markerTasksV1.create({ bookFolder: two.sourceFolder, sceneId: "scn_02020202", markerId: "mk_two", text: "Book Two's secret" });
+		harness.setActiveBook(one);
+
+		// Like the real reader: each takes the active book when it starts, and the scope is read separately.
+		let scope = one, read = one;
+		let reads = 0;
+		const { plugin } = harness;
+		Object.assign(plugin, {
+			getManuscriptTarget: () => ({ kind }),
+			getActiveBookScopeInfo: () => ({ label: kind === "radial" ? scope.title : "A folder", sourceFolder: scope.sourceFolder, structured: true }),
+			refreshActiveBookScope: async () => { scope = reads === 0 ? one : two; },
+		});
+		Object.assign(plugin.pendingEdits, {
+			refreshPendingEditsSummary: async () => {
+				read = reads++ === 0 ? one : two;
+				harness.setActiveBook(two);
+			},
+			getPendingEditsSummary: () => (read === one ? summary : null),
+			getSourceBookTitle: () => read.title,
+			getSourceBookId: () => read.id,
+		});
+
+		await harness.panel.onOpen();
+		const text = harness.panel.contentEl.textContent ?? "";
+		expect(text).toContain("Book Two's secret");
+		expect(text).toContain("Book Two");
+		expect(text).not.toContain("Tighten the opening line");
+		expect(text).not.toContain("Book One");
+		await harness.panel.onClose();
+	});
+
+	it("leaves private tasks out while the edits still belong to another book", async () => {
+		const harness = createPanelHarness({
+			activeBook: { id: "b1", title: "Book One", sourceFolder: "Books/Book One" },
+			scenes: [{ path: "Books/Book One/01 Opening.md", frontmatter: { Class: "Scene", id: "scn_01010101" } }],
+			frontmatterSummary: null,
+		});
+		await harness.markerTasksV1.create({ bookFolder: "Books/Book One", sceneId: "scn_01010101", markerId: "mk_one", text: "Private wording" });
+		Object.assign(harness.plugin.pendingEdits, { getSourceBookId: () => "b2" });
+		await harness.panel.onOpen();
+		expect(harness.panel.contentEl.textContent ?? "").not.toContain("Private wording");
 		await harness.panel.onClose();
 	});
 });

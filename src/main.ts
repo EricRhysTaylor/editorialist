@@ -306,7 +306,7 @@ interface ConfirmedSceneCleanup {
 }
 
 export default class EditorialistPlugin extends Plugin {
-	readonly markerTasksV1 = new MarkerTasks(this.app);
+	readonly markerTasksV1 = new MarkerTasks(this.app, () => this.getActiveBookScopeInfo(), () => this.registry.getCutFolderOverride());
 	moveReviewsOutOfScenes?: () => Promise<void>;
 	manageSeparateReviews?: () => Promise<void>;
 

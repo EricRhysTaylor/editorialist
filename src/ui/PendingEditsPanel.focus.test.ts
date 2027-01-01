@@ -37,6 +37,7 @@ function mount(target: { kind: string; label: string } = { kind: "radial", label
 		getPendingEditsSummary: () => summary,
 		// The queue is always read from Radial Timeline's active book.
 		getSourceBookTitle: () => "Book",
+		getSourceBookId: () => "book",
 		getUnavailableReason: () => null,
 		startPendingEditsReview: vi.fn(async () => {}),
 		startPendingEditsReviewForScene: vi.fn(async () => {}),
@@ -52,6 +53,11 @@ function mount(target: { kind: string; label: string } = { kind: "radial", label
 	};
 	const plugin = {
 		pendingEdits,
+		markerTasksV1: {
+			getActiveBookId: () => "book", resolveActiveBookTitle: async () => "Book", listForActiveBook: async () => [],
+			isPrivateTaskPath: () => false, onChange: () => () => {},
+		},
+		refreshActiveBookScope: async () => {},
 		getActiveBookScopeInfo: () => ({ label: target.label, target }),
 		getManuscriptTarget: () => target,
 		getManuscriptFiles: () => [],
