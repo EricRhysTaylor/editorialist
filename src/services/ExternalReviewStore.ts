@@ -71,7 +71,7 @@ export interface HiddenScene {
 	sceneId?: string;
 	/** The note there has another id or none, no note is there, several notes have the id, or another scene of the review is recorded there too. */
 	reason: "id" | "missing" | "copies" | "place";
-	/** The notes that have the id, for copies. */
+	/** The notes that have the id, for copies. For id, where the other reviewed scene whose id the note has was saved. */
 	notes: string[];
 }
 
@@ -263,11 +263,21 @@ export class ExternalReviewStore {
 		// A pass is one unit for both inventory and editing. Never expose
 		// a subset under an unavailable pass identity.
 		if (archived || paths.includes(null) || (bookFolder && !isPathInFolderScope(notePath, bookFolder))) return undefined;
+		// A scene saved here without an id, and another one's id on the note: either can be the note.
+		if (this.otherClaim(record, notePath, noteId) !== undefined) return undefined;
 		const matches = review.scenes.filter((scene, index) => this.belongsTo(scene, paths[index] ?? null, notePath, noteId, bookFolder)
 			&& (normalizePath(paths[index] ?? "") === notePath || this.canHaveMovedTo(notePath, scene.sceneId, bookFolder)));
 		// Conflicting move events or two source scenes targeting one note
 		// cannot safely share a session or item IDs.
 		return matches.length === 1 ? matches[0]?.block : undefined;
+	}
+
+	/** Where another scene of the review was saved, when the note has its id and is the place of a scene saved without one. */
+	private otherClaim({ review, paths, bookFolder }: StoredReview, notePath: string, noteId: string): string | undefined {
+		const isHere = (index: number): boolean => normalizePath(paths[index] ?? "") === notePath;
+		if (!review.scenes.some((scene, index) => isHere(index) && !idKey(scene.sceneId))) return undefined;
+		const other = review.scenes.findIndex((scene, index) => !isHere(index) && this.belongsTo(scene, paths[index] ?? null, notePath, noteId, bookFolder));
+		return other < 0 ? undefined : normalizePath(paths[other] ?? "");
 	}
 
 	/**
@@ -777,7 +787,7 @@ export class ExternalReviewStore {
 		const isInBook = (file: { path: string }): boolean => !bookFolder || isPathInFolderScope(file.path, bookFolder);
 		// The author moved it out of the book. It can't be decided there, so it holds nothing open.
 		if (!isInBook({ path })) return "deleted";
-		const hidden = (reason: HiddenScene["reason"], among: TFile[] = []): HiddenScene => ({ path, sceneId, reason, notes: among.map((file) => file.path).sort() });
+		const hidden = (reason: HiddenScene["reason"], among: readonly string[] = []): HiddenScene => ({ path, sceneId, reason, notes: [...among].sort() });
 		const node = this.app.vault.getAbstractFileByPath(path);
 		const id = idKey(sceneId);
 		if (node instanceof TFile && !this.isCutFile(node)) {
@@ -785,6 +795,8 @@ export class ExternalReviewStore {
 			const noteId = idKey(getSceneIdForFile(this.app, node));
 			const isHere = (scene: ExternalReviewScene, at: number): boolean => normalizePath(record.paths[at] ?? "") === path && this.belongsTo(scene, path, path, noteId, bookFolder);
 			if (isHere(review.scenes[index]!, index) && review.scenes.filter(isHere).length > 1) return hidden("place");
+			const other = id ? undefined : this.otherClaim(record, path, noteId);
+			if (other !== undefined) return hidden("id", [other]);
 		}
 		if (!id) return !(node instanceof TFile) ? hidden("missing") : this.isCutFile(node) ? "deleted" : "shown";
 		const withId = notes.get(id) ?? [];
@@ -794,12 +806,17 @@ export class ExternalReviewStore {
 		const occupant = node instanceof TFile && !this.isCutFile(node) ? node : null;
 		const elsewhere = withId.filter((file) => this.canHaveMovedTo(file.path, sceneId, bookFolder));
 		const [only] = elsewhere;
-		if (elsewhere.length > 1) return hidden("copies", elsewhere);
+		if (elsewhere.length > 1) return hidden("copies", elsewhere.map((file) => file.path));
 		if (only && this.belongsTo(review.scenes[index]!, path, only.path, idKey(getSceneIdForFile(this.app, only)), bookFolder)) return "shown";
 		// A reviewed scene renamed onto a deleted one's place is still itself.
 		const isOtherScene = occupant && review.scenes.some((scene, other) => other !== index && idKey(scene.sceneId) !== ""
 			&& normalizePath(record.paths[other] ?? "") === path && hasSceneId(this.app, occupant, idKey(scene.sceneId)));
-		if (occupant && !isOtherScene) return hidden("id");
+		// Given another reviewed scene's id, or that scene renamed onto this place: the author knows which.
+		if (occupant && !isOtherScene) return hidden("id", review.scenes.flatMap((scene, other) => other !== index && idKey(scene.sceneId) !== ""
+			&& hasSceneId(this.app, occupant, idKey(scene.sceneId)) ? [normalizePath(record.paths[other] ?? "")] : []).slice(0, 1));
+		// The note with this id is at the place of another review's scene, so blockIn keeps this feedback from it.
+		const isPlaceHere = (place: string): boolean => record.paths.some((each) => normalizePath(each ?? "") === place);
+		if (withId.some((file) => !isPlaceHere(file.path) && this.isPlaceOfAnotherScene(file.path, sceneId, file.path))) return hidden("missing");
 		// A copy outside the manuscript can also be the scene, moved while its review could not be read.
 		// So can one at the place of a scene saved without an id. That scene's feedback shows there, so nothing else would tell the author.
 		return withId.some((file) => !this.isManuscriptNote(file, bookFolder) || elsewhere.includes(file) || (!occupant && this.isPlaceOfSceneWithoutId(file.path)))

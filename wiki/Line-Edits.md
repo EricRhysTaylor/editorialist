@@ -258,7 +258,7 @@ In the editor bar, **Undo** takes back the most recently applied change while yo
 
 ### Pass completion
 
-A pass finishes only when every suggestion in it has a resolved status (accepted, rejected, or rewritten). If pending, unresolved, or deferred items remain, Editorialist pauses and tells you what's left. On completion, the pass is recorded: per-scene polish frontmatter (`Editorialist.revision`, `Editorialist.revision_updated`), contributor acceptance stats, and the activity history all update.
+A pass finishes only when every suggestion in it has a resolved status (accepted, rejected, or rewritten). Scenes you deleted or cut don't count. If pending, unresolved, or deferred items remain, Editorialist pauses and tells you what's left. On completion, the pass is recorded: per-scene polish frontmatter (`Editorialist.revision`, `Editorialist.revision_updated`), contributor acceptance stats, and the activity history all update.
 
 The completion card depends on whether the whole pass is decided, not just the scene in front of you:
 
