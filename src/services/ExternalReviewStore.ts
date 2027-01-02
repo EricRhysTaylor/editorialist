@@ -280,6 +280,13 @@ export class ExternalReviewStore {
 		return other < 0 ? undefined : normalizePath(paths[other] ?? "");
 	}
 
+	/** Whether the renamed note is another scene of the review, by its id, back at its own place. A scene saved without an id at the old place didn't move. */
+	private isReturnOfAnotherScene({ review, paths }: StoredReview, index: number, destination: string): boolean {
+		const file = this.app.vault.getAbstractFileByPath(destination);
+		return !idKey(review.scenes[index]?.sceneId) && file instanceof TFile && review.scenes.some((scene, other) => other !== index
+			&& normalizePath(paths[other] ?? "") === destination && idKey(scene.sceneId) !== "" && hasSceneId(this.app, file, scene.sceneId ?? ""));
+	}
+
 	/**
 	 * Scenes of open reviews whose note can't be told for certain. Their
 	 * feedback is kept and shown to no note, so the author has to hear why.
@@ -487,7 +494,7 @@ export class ExternalReviewStore {
 						continue;
 					}
 					const destination = movedDestination(path);
-					if (!destination) continue;
+					if (!destination || this.isReturnOfAnotherScene(record, index, destination)) continue;
 					await recordMove(record.review.batchId, "move", String(index), savedPlace(destination), 1);
 				}
 			}

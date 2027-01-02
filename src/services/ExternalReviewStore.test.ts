@@ -1291,6 +1291,14 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		vault.ids.delete(TWO);
 		vault.scene(SCENE, "scn-1");
 		expect(store.blocksFor(SCENE, "scn-1")).toEqual(input().scenes.map((scene) => scene.block));
+		// The same when the author moves it back in Obsidian, which records the move.
+		await store.recordRename(TWO, SCENE);
+		for (const now of [store, await reload(vault.app)]) {
+			expect(now.blocksFor(SCENE, "scn-1")).toEqual(input().scenes.map((scene) => scene.block));
+			// Only the deleted scene is still named.
+			expect(now.hiddenScenes()).toEqual([{ path: TWO, sceneId: undefined, reason: "missing", notes: [] }]);
+			expect(now.liveSceneCount("batch-a")).toBe(1);
+		}
 	});
 
 	it("names where a scene was saved when it was renamed onto a deleted one's place while nobody saw it", async () => {
