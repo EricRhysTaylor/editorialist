@@ -48,3 +48,12 @@ it("names a place two scenes share once", () => {
 		"Feedback is hidden because more than one reviewed scene was saved at the same place: “Book/One.md”. Archive the review if you no longer need it.",
 	]);
 });
+
+it("says which reviewed scene a note can be, and both ways to settle it", () => {
+	expect(hiddenFeedbackNotices([scene("id", "Book/Two.md", "scn-2", ["Book/One.md"])])).toEqual([
+		"Feedback is hidden for “Book/Two.md” because it has the scene ID of “Book/One.md”. If you moved or renamed “Book/One.md” to this note, move it back. If not, change this note’s scene ID back to “scn-2”.",
+	]);
+	expect(hiddenFeedbackNotices([{ ...scene("id", "Book/Two.md", "", ["Book/One.md"]), sceneId: undefined }])).toEqual([
+		"Feedback is hidden for “Book/Two.md” because it has the scene ID of “Book/One.md”. If you moved or renamed “Book/One.md” to this note, move it back. If not, give this note a new scene ID.",
+	]);
+});

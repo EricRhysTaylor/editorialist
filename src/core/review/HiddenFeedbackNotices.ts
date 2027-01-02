@@ -9,9 +9,10 @@ export function hiddenFeedbackNotices(scenes: readonly HiddenScene[]): string[] 
 	const of = (reason: HiddenScene["reason"]) => scenes.filter((scene, index) =>
 		scene.reason === reason && scenes.findIndex((each) => each.reason === reason && each.path === scene.path && each.sceneId === scene.sceneId) === index);
 	const notices: string[] = [];
-	const changed = of("id"), missing = of("missing");
+	const changed = of("id").filter(({ notes }) => notes.length === 0), missing = of("missing");
 	if (changed.length === 1) notices.push(`Feedback is hidden because “${changed[0]!.path}” no longer has the scene ID “${changed[0]!.sceneId}”. Put the ID back to see it.`);
 	if (changed.length > 1) notices.push(`Feedback is hidden because these notes no longer have the scene IDs it was saved with: ${listed(changed.map(({ path, sceneId }) => `${path}: ${sceneId}`))}. Put the IDs back to see it.`);
+	for (const { path, sceneId, notes } of of("id")) if (notes[0]) notices.push(`Feedback is hidden for “${path}” because it has the scene ID of “${notes[0]}”. If you moved or renamed “${notes[0]}” to this note, move it back. If not, ${sceneId ? `change this note’s scene ID back to “${sceneId}”` : "give this note a new scene ID"}.`);
 	if (missing.length === 1) notices.push(`Feedback is hidden because there is no note at “${missing[0]!.path}”. Move the note back, or archive the review if you deleted it.`);
 	if (missing.length > 1) notices.push(`Feedback is hidden because there are no notes at ${listed(missing.map(({ path }) => path))}. Move the notes back, or archive the review if you deleted them.`);
 	for (const { notes } of of("copies")) notices.push(`Feedback is hidden because these notes have the same scene ID: ${quoted(notes)}. It shows again once only one of them has it.`);

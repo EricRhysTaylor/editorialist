@@ -77,7 +77,7 @@ export interface ReviewBatchProcessorHost {
 		status: ReviewSweepStatus,
 		currentNotePath?: string,
 	): Promise<void>;
-	isSeparateReviewPass?(batchId: string): boolean;
+	isSeparateReviewPass?: (batchId: string) => boolean;
 	getSweepRegistryEntry(batchId?: string): ReviewSweepRegistryEntry | null;
 	updateSweepRegistry(
 		batchId: string,

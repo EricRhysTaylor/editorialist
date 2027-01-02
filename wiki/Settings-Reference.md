@@ -158,13 +158,13 @@ How Editorialist estimates the time an Editorialism's work will take, for planni
 
 ### Maintenance
 
-Work on one book at a time. If a cleanup would include notes outside the active book, Editorialist stops before clearing anything. Select the active book and check the passes before confirming.
+Work on one book at a time. **Clean all** and **Clean completed** work on the active book only, and the question names that book. Other cleanups stop before clearing anything if a pass includes notes outside it.
 
 For a finished pass with an editor to reply to, you may see an extra warning after the usual confirmation. Write your response first. Once you clear that feedback, Editorialist can no longer build the response from those scenes. See [Responding to your editor](Importing-Reviews#responding-to-your-editor).
 
 <p align="center"><img src="images/release-3-9-clear-feedback-warning.webp" alt="Extra warning that clearing feedback removes the basis for your reply to the editor" width="460"></p>
 
-Cleanup actions ask for confirmation before removing review blocks. Clean all and Clean completed in Settings clear only the active book. The question names that book.
+Cleanup actions ask for confirmation before removing review blocks.
 
 - **Clean all scenes/notes** — remove imported review blocks from tracked scenes or notes. Accepted manuscript edits and saved history stay in place.
 - **Clean completed scenes/notes** — remove imported review blocks only from completed scenes or notes.

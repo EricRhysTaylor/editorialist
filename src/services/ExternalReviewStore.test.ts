@@ -937,7 +937,7 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		vault.ids.delete(SCENE);
 		setId(TWO, "scn-1");
 		expect(shown(TWO)).toBe(0);
-		expect(store.hiddenScenes()).toEqual([{ path: TWO, sceneId: "scn-2", reason: "id", notes: [] }]);
+		expect(store.hiddenScenes()).toEqual([{ path: TWO, sceneId: "scn-2", reason: "id", notes: [SCENE] }]);
 		await same();
 		setId(TWO, "scn-2");
 		expect(shown(TWO)).toBe(1);
@@ -956,7 +956,7 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		setId(TWO, "scn-1");
 		expect(store.blocksFor(TWO, "scn-1")).toEqual([]);
 		expect(store.hasBlockFor("batch-a", TWO, "scn-1")).toBe(false);
-		expect(store.hiddenScenes()).toEqual([{ path: TWO, sceneId: "scn-2", reason: "id", notes: [] }]);
+		expect(store.hiddenScenes()).toEqual([{ path: TWO, sceneId: "scn-2", reason: "id", notes: [SCENE] }]);
 		setId(TWO, "scn-2");
 		expect(store.blocksFor(TWO, "scn-2")).toHaveLength(1);
 		expect(store.hiddenScenes()).toEqual([]);
@@ -997,9 +997,11 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 			expect(now.blocksFor(TWO, "scn-1").filter((text) => text.includes("batch-a"))).toEqual([]);
 			expect(now.hasBlockFor("batch-a", TWO, "scn-1")).toBe(false);
 			expect(now.liveSceneCount("batch-a")).toBe(0);
-			expect(now.hiddenScenes()).toEqual(where === "another review" ? [{ path: TWO, sceneId: "scn-2", reason: "id", notes: [] }]
-				// The other scene has no ID, so its feedback still shows and says nothing about this one.
-				: where === "an archived review" ? [] : [{ path: SCENE, sceneId: "scn-1", reason: "missing", notes: [] }]);
+			expect(now.hiddenScenes()).toEqual([
+				// The note can also be this scene, renamed onto the other one's place, so the author hears where it was.
+				{ path: SCENE, sceneId: "scn-1", reason: "missing", notes: [] },
+				...where === "another review" ? [{ path: TWO, sceneId: "scn-2", reason: "id", notes: [] }] : [],
+			]);
 		}
 	});
 
@@ -1031,7 +1033,7 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 			const { store, setId } = await withCopy("Book/Backup/Two.md", "scn-2");
 			setId(TWO, "scn-1");
 			expect(store.blocksFor(TWO, "scn-1")).toEqual([]);
-			expect(store.hiddenScenes()).toEqual([{ path: TWO, sceneId: "scn-2", reason: "id", notes: [] }]);
+			expect(store.hiddenScenes()).toEqual([{ path: TWO, sceneId: "scn-2", reason: "id", notes: [SCENE] }]);
 		});
 
 		it("doesn't count a deleted scene for its copy, and shows it no feedback", async () => {
@@ -1267,6 +1269,43 @@ describe("ExternalReviewStore when a scene's note can't be told for certain", ()
 		expect(store.hiddenScenes()).toEqual([]);
 		expect(store.liveSceneCount("batch-a")).toBe(1);
 		expect(store.blocksFor(SCENE, "scn-2")).toHaveLength(1);
+	});
+
+	it("shows neither scene's feedback when a note with one's id is at the place of one saved without an id", async () => {
+		const vault = makeVault();
+		vault.scene(SCENE);
+		vault.scene(TWO);
+		vault.ids.set(TWO, "");
+		const store = await reload(vault.app);
+		await store.create({ ...input(), scenes: [...input().scenes, { path: TWO, block: block("batch-a", "Second") }] });
+		for (const path of [SCENE, TWO]) { vault.remove(path); vault.ids.delete(path); }
+		vault.scene(TWO, "scn-1");
+		for (const now of [store, await reload(vault.app)]) {
+			expect(now.blocksFor(TWO, "scn-1")).toEqual([]);
+			expect(now.hasBlockFor("batch-a", TWO, "scn-1")).toBe(false);
+			expect(now.hiddenScenes()).toContainEqual({ path: TWO, sceneId: undefined, reason: "id", notes: [SCENE] });
+			expect(now.liveSceneCount("batch-a")).toBeGreaterThan(0);
+		}
+		// Back at its own place, the scene shows its own feedback again.
+		vault.remove(TWO);
+		vault.ids.delete(TWO);
+		vault.scene(SCENE, "scn-1");
+		expect(store.blocksFor(SCENE, "scn-1")).toEqual(input().scenes.map((scene) => scene.block));
+	});
+
+	it("names where a scene was saved when it was renamed onto a deleted one's place while nobody saw it", async () => {
+		const { vault, store, shown, same } = await two();
+		for (const path of [SCENE, TWO]) { vault.remove(path); vault.ids.delete(path); }
+		vault.scene(TWO, "scn-1");
+		expect(shown(TWO)).toBe(0);
+		expect(store.hiddenScenes()).toEqual([{ path: TWO, sceneId: "scn-2", reason: "id", notes: [SCENE] }]);
+		expect(store.liveSceneCount("batch-a")).toBe(1);
+		await same();
+		vault.remove(TWO);
+		vault.ids.delete(TWO);
+		vault.scene(SCENE, "scn-1");
+		expect(shown(SCENE)).toBe(1);
+		expect(store.hiddenScenes()).toEqual([]);
 	});
 
 	it("says nothing and counts every scene until Obsidian has read the book's notes", async () => {
